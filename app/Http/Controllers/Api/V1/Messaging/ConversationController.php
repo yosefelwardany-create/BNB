@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -144,27 +145,41 @@ class ConversationController extends Controller
         $this->authorize('viewAny', Conversation::class);
 
         $userId = $this->currentUser()->getKey();
+        $count = fn (Builder $query) => $query->toBase()->selectRaw('count(*)');
+
+        /*
+         * One statement, one round trip. The whole app polls this for the
+         * inbox badge, and the database is far enough away that eight
+         * separate counts took most of a second. Each number is still built
+         * from the same scopes the list uses, so the two cannot disagree.
+         */
+        $row = DB::query()
+            ->selectSub($count($this->visible()), 'all')
+            ->selectSub($count($this->visible()->inbox()), 'inbox')
+            ->selectSub($count($this->visible()->unread()), 'unread')
+            ->selectSub($count($this->visible()->inbox()->awaitingReply()), 'awaiting_reply')
+            ->selectSub($count($this->visible()->inbox()->assignedTo($userId)), 'mine')
+            ->selectSub($count($this->visible()->inbox()->whereNull('assigned_to_id')), 'unassigned')
+            // Handed to a person by the agent and not yet answered: the
+            // badge on the inbox.
+            ->selectSub($count($this->visible()->needsHuman()), 'needs_help')
+            // The number an operations manager actually watches: how long
+            // the guest who has waited longest has been waiting.
+            ->selectSub($this->visible()->inbox()->awaitingReply()->toBase()->selectRaw('min(last_inbound_at)'), 'oldest_waiting')
+            ->first();
+
+        $oldest = $row->oldest_waiting === null ? null : CarbonImmutable::parse($row->oldest_waiting);
 
         return response()->json([
             'data' => [
-                'all' => $this->visible()->count(),
-                'inbox' => $this->visible()->inbox()->count(),
-                'unread' => $this->visible()->unread()->count(),
-                'awaiting_reply' => $this->visible()->inbox()->awaitingReply()->count(),
-                'mine' => $this->visible()->inbox()->assignedTo($userId)->count(),
-                'unassigned' => $this->visible()->inbox()->whereNull('assigned_to_id')->count(),
-                // Handed to a person by the agent and not yet answered: the
-                // badge on the inbox.
-                'needs_help' => $this->visible()->needsHuman()->count(),
-
-                // The number an operations manager actually watches: how long
-                // the guest who has waited longest has been waiting.
-                'longest_wait_minutes' => $this->visible()
-                    ->inbox()
-                    ->awaitingReply()
-                    ->orderBy('last_inbound_at')
-                    ->first()
-                    ?->minutesWaiting(),
+                'all' => (int) $row->all,
+                'inbox' => (int) $row->inbox,
+                'unread' => (int) $row->unread,
+                'awaiting_reply' => (int) $row->awaiting_reply,
+                'mine' => (int) $row->mine,
+                'unassigned' => (int) $row->unassigned,
+                'needs_help' => (int) $row->needs_help,
+                'longest_wait_minutes' => $oldest === null ? null : (int) $oldest->diffInMinutes(now()),
             ],
         ]);
     }

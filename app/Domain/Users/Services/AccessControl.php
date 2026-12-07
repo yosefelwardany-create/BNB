@@ -26,6 +26,9 @@ class AccessControl
     /** @var array<string, list<string>> in-request memoisation */
     private array $memo = [];
 
+    /** @var array<string, list<string>|null> property restrictions, memoised the same way */
+    private array $restrictions = [];
+
     public function __construct(private readonly TenantContext $tenancy) {}
 
     /**
@@ -148,13 +151,22 @@ class AccessControl
             return null;
         }
 
-        $membership = $this->membership($user, $organization, withPermissions: false);
+        $organizationId = $this->resolveOrganizationId($organization);
+        $memoKey = $user->getKey().':'.$organizationId;
 
-        if ($membership === null || ! $membership->restricted_to_properties) {
-            return null;
+        // Asked once per query a screen builds, sometimes eight times in one
+        // request; each was a round trip for the same row.
+        if (array_key_exists($memoKey, $this->restrictions)) {
+            return $this->restrictions[$memoKey];
         }
 
-        return Cache::remember(
+        $membership = $this->membership($user, $organizationId, withPermissions: false);
+
+        if ($membership === null || ! $membership->restricted_to_properties) {
+            return $this->restrictions[$memoKey] = null;
+        }
+
+        return $this->restrictions[$memoKey] = Cache::remember(
             $this->cacheKey($membership).':properties',
             now()->addMinutes(30),
             fn (): array => $membership->properties()->pluck('properties.id')->all(),
@@ -170,6 +182,7 @@ class AccessControl
         Cache::forget($this->cacheKey($membership));
         Cache::forget($this->cacheKey($membership).':properties');
         $this->memo = [];
+        $this->restrictions = [];
     }
 
     /**

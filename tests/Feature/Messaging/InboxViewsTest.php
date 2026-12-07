@@ -18,7 +18,9 @@ use App\Domain\Reservations\Services\ReservationService;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Support\RoleRegistry;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -209,7 +211,62 @@ class InboxViewsTest extends TestCase
             ->assertJsonPath('data.reservation.status_label', 'Inquiry');
     }
 
+    /*
+     * Every query is a round trip to a database that is not next door, so the
+     * badge the whole app polls answers in one, not one per number.
+     */
+    public function test_the_summary_counts_in_one_query(): void
+    {
+        $waiting = $this->conversations->forReservation($this->book('Delicia'));
+        $this->conversations->recordInbound($waiting, ['body' => 'How long can I stay?']);
+        $this->app->make(Handoffs::class)->flag($waiting, 'The guest asked for a refund.');
+        $this->conversations->forReservation($this->book('Bhumika', 30));
+
+        $sql = $this->queriesDuring(fn () => $this->asStaff()->getJson('/api/v1/conversations/summary')
+            ->assertOk()
+            ->assertJsonPath('data.all', 2)
+            ->assertJsonPath('data.awaiting_reply', 1)
+            ->assertJsonPath('data.needs_help', 1));
+
+        $this->assertCount(1, array_filter($sql, fn (string $q) => str_contains($q, 'from "conversations"')));
+        // Sign-in and tenancy read it twice and permissions once; the counts
+        // themselves must not add one each.
+        $this->assertLessThanOrEqual(4, count(array_filter($sql, fn (string $q) => str_contains($q, 'from "memberships"'))));
+    }
+
+    public function test_the_list_costs_the_same_however_many_rows_it_has(): void
+    {
+        $this->conversations->forReservation($this->book('Ana'));
+        // Once first, so the permission cache is warm for both counts.
+        $this->asStaff()->getJson('/api/v1/conversations')->assertOk();
+        $one = count($this->queriesDuring(fn () => $this->asStaff()->getJson('/api/v1/conversations')->assertOk()));
+
+        foreach (['Ben', 'Cy', 'Dee', 'Eve'] as $i => $name) {
+            $conversation = $this->conversations->forReservation($this->book($name, 30 + 10 * $i));
+            $this->conversations->recordInbound($conversation, ['body' => 'Hello']);
+        }
+
+        $five = count($this->queriesDuring(fn () => $this->asStaff()->getJson('/api/v1/conversations')
+            ->assertOk()
+            ->assertJsonCount(5, 'data')));
+
+        $this->assertSame($one, $five);
+    }
+
     // ------------------------------------------------------------------
+
+    /** @return list<string> the SQL run while the callback ran */
+    private function queriesDuring(callable $callback): array
+    {
+        $sql = [];
+        DB::listen(function ($query) use (&$sql): void {
+            $sql[] = $query->sql;
+        });
+        $callback();
+        DB::getEventDispatcher()?->forget(QueryExecuted::class);
+
+        return $sql;
+    }
 
     private function asStaff(): static
     {
