@@ -253,6 +253,45 @@ class InboxViewsTest extends TestCase
         $this->assertSame($one, $five);
     }
 
+    /*
+     * A member kept to some properties sees only those properties' chats, in
+     * the list and in every count; the counts are one statement now, and the
+     * restriction must be in each part of it.
+     */
+    public function test_a_member_kept_to_one_property_sees_only_its_chats_and_counts(): void
+    {
+        $mine = $this->conversations->forReservation($this->book('Delicia'));
+        $this->conversations->recordInbound($mine, ['body' => 'How long can I stay?']);
+
+        $other = Property::factory()->active()->create(['organization_id' => $this->organization->getKey(), 'currency' => 'CAD']);
+        $otherListing = Listing::factory()->published()->create([
+            'organization_id' => $this->organization->getKey(),
+            'property_id' => $other->getKey(),
+            'currency' => 'CAD',
+            'minimum_nights' => 1,
+        ]);
+        $theirs = $this->conversations->forReservation($this->book('Bhumika', 30, listing: $otherListing));
+        $this->conversations->recordInbound($theirs, ['body' => 'Is the red room free?']);
+        $this->app->make(Handoffs::class)->flag($theirs, 'The guest asked for a refund.');
+
+        $membership = $this->staff->membershipFor($this->organization);
+        $membership->forceFill(['restricted_to_properties' => true])->save();
+        $membership->properties()->attach($this->listing->property_id);
+
+        $this->asStaff()->getJson('/api/v1/conversations')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $mine->getKey());
+
+        $this->asStaff()->getJson('/api/v1/conversations/summary')
+            ->assertOk()
+            ->assertJsonPath('data.all', 1)
+            ->assertJsonPath('data.inbox', 1)
+            ->assertJsonPath('data.awaiting_reply', 1)
+            ->assertJsonPath('data.unassigned', 1)
+            ->assertJsonPath('data.needs_help', 0);
+    }
+
     // ------------------------------------------------------------------
 
     /** @return list<string> the SQL run while the callback ran */
@@ -273,12 +312,12 @@ class InboxViewsTest extends TestCase
         return $this->actingAsUser($this->staff, $this->organization);
     }
 
-    private function book(string $first, int $startOffset = 20, string $last = 'Silva', ?string $phone = null): Reservation
+    private function book(string $first, int $startOffset = 20, string $last = 'Silva', ?string $phone = null, ?Listing $listing = null): Reservation
     {
         $start = CarbonImmutable::now()->startOfDay()->addDays($startOffset);
 
         return $this->app->make(ReservationService::class)->create(new ReservationRequest(
-            listing: $this->listing,
+            listing: $listing ?? $this->listing,
             checkIn: $start,
             checkOut: $start->addDays(3),
             adults: 2,

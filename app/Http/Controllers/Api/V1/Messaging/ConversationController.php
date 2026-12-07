@@ -123,10 +123,14 @@ class ConversationController extends Controller
      *
      * @return Builder<Conversation>
      */
-    private function visible(): Builder
+    /**
+     * @param  list<string>|null|false  $restricted  the member's property
+     *                                               restrictions when already looked up, false to look them up
+     */
+    private function visible(array|null|false $restricted = false): Builder
     {
         $query = Conversation::query();
-        $restricted = $this->access->restrictedPropertyIds($this->currentUser());
+        $restricted = $restricted === false ? $this->access->restrictedPropertyIds($this->currentUser()) : $restricted;
 
         if ($restricted !== null) {
             $query->where(function ($q) use ($restricted): void {
@@ -146,6 +150,9 @@ class ConversationController extends Controller
 
         $userId = $this->currentUser()->getKey();
         $count = fn (Builder $query) => $query->toBase()->selectRaw('count(*)');
+        // Looked up once for all eight numbers, not once per number.
+        $restricted = $this->access->restrictedPropertyIds($this->currentUser());
+        $visible = fn (): Builder => $this->visible($restricted);
 
         /*
          * One statement, one round trip. The whole app polls this for the
@@ -154,18 +161,18 @@ class ConversationController extends Controller
          * from the same scopes the list uses, so the two cannot disagree.
          */
         $row = DB::query()
-            ->selectSub($count($this->visible()), 'all')
-            ->selectSub($count($this->visible()->inbox()), 'inbox')
-            ->selectSub($count($this->visible()->unread()), 'unread')
-            ->selectSub($count($this->visible()->inbox()->awaitingReply()), 'awaiting_reply')
-            ->selectSub($count($this->visible()->inbox()->assignedTo($userId)), 'mine')
-            ->selectSub($count($this->visible()->inbox()->whereNull('assigned_to_id')), 'unassigned')
+            ->selectSub($count($visible()), 'all')
+            ->selectSub($count($visible()->inbox()), 'inbox')
+            ->selectSub($count($visible()->unread()), 'unread')
+            ->selectSub($count($visible()->inbox()->awaitingReply()), 'awaiting_reply')
+            ->selectSub($count($visible()->inbox()->assignedTo($userId)), 'mine')
+            ->selectSub($count($visible()->inbox()->whereNull('assigned_to_id')), 'unassigned')
             // Handed to a person by the agent and not yet answered: the
             // badge on the inbox.
-            ->selectSub($count($this->visible()->needsHuman()), 'needs_help')
+            ->selectSub($count($visible()->needsHuman()), 'needs_help')
             // The number an operations manager actually watches: how long
             // the guest who has waited longest has been waiting.
-            ->selectSub($this->visible()->inbox()->awaitingReply()->toBase()->selectRaw('min(last_inbound_at)'), 'oldest_waiting')
+            ->selectSub($visible()->inbox()->awaitingReply()->toBase()->selectRaw('min(last_inbound_at)'), 'oldest_waiting')
             ->first();
 
         $oldest = $row->oldest_waiting === null ? null : CarbonImmutable::parse($row->oldest_waiting);
