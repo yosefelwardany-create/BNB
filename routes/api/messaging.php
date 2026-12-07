@@ -69,7 +69,7 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
         ->middleware('permission:messages.assign')->name('assign');
 
     Route::post('{conversation}/{action}', [ConversationController::class, 'transition'])
-        ->whereIn('action', ['snooze', 'archive', 'close', 'reopen', 'read'])
+        ->whereIn('action', ['snooze', 'archive', 'close', 'reopen', 'read', 'handled'])
         ->middleware('permission:messages.view')->name('transition');
 });
 

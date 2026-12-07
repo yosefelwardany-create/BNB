@@ -176,6 +176,41 @@ class AutomaticGuestRepliesTest extends TestCase
         $this->assertSame(0, $thread->messages()->where('direction', 'outbound')->where('is_internal_note', false)->count());
     }
 
+    public function test_a_held_reply_hands_the_conversation_to_a_person(): void
+    {
+        $thread = $this->thread();
+        $message = $this->inbound($thread);
+        $this->instance(GuestAgent::class, Mockery::mock(GuestAgent::class)->shouldReceive('answer')->once()->andReturn($this->answer(automatic: false))->getMock());
+
+        $this->runReply($message);
+
+        $thread->refresh();
+        $this->assertNotNull($thread->needs_human_at, 'A held reply leaves a guest waiting on a person.');
+        $this->assertSame('Needs review', $thread->needs_human_reason);
+    }
+
+    public function test_a_failed_reply_hands_the_conversation_to_a_person(): void
+    {
+        $thread = $this->thread(failure: true);
+        $message = $this->inbound($thread);
+        $this->instance(GuestAgent::class, Mockery::mock(GuestAgent::class)->shouldReceive('answer')->once()->andReturn($this->answer())->getMock());
+
+        $this->runReply($message);
+
+        $this->assertNotNull($thread->fresh()->needs_human_at);
+    }
+
+    public function test_a_reply_the_agent_sent_hands_nothing_over(): void
+    {
+        $thread = $this->thread();
+        $message = $this->inbound($thread);
+        $this->instance(GuestAgent::class, Mockery::mock(GuestAgent::class)->shouldReceive('answer')->once()->andReturn($this->answer())->getMock());
+
+        $this->runReply($message);
+
+        $this->assertNull($thread->fresh()->needs_human_at);
+    }
+
     public function test_default_off_and_history_never_schedule(): void
     {
         $thread = $this->thread(false);

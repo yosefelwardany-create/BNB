@@ -8,12 +8,15 @@ use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\MessageTemplate;
 use App\Domain\Messaging\Models\SavedReply;
 use App\Domain\Messaging\Services\ConversationService;
+use App\Domain\Messaging\Services\Handoffs;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\ConversationListResource;
 use App\Http\Resources\ConversationResource;
 use App\Http\Resources\MessageResource;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -37,22 +40,23 @@ class ConversationController extends Controller
     {
         $this->authorize('viewAny', Conversation::class);
 
-        $query = Conversation::query()->with(['guest', 'property', 'assignee']);
+        // Only the columns a row shows: the list used to carry each
+        // property's whole description and agent set-up, fifty times over.
+        $query = $this->visible()->with([
+            'guest:id,organization_id,first_name,last_name,display_name,email,phone,language',
+            'owner',
+            'property:id,organization_id,name,internal_name',
+            'reservation:id,organization_id,confirmation_code,status,check_in_date,check_out_date',
+            'assignee',
+        ]);
 
-        $restricted = $this->access->restrictedPropertyIds($this->currentUser());
-
-        if ($restricted !== null) {
-            // A general enquiry attached to no property is visible to anyone
-            // who can read the inbox; anything about a property is not.
-            $query->where(function ($q) use ($restricted): void {
-                $q->whereNull('property_id')->orWhereIn('property_id', $restricted);
-            });
-        }
-
-        match ($request->string('filter', 'inbox')->toString()) {
+        // Every conversation unless a filter narrows it: "needs reply" is a
+        // view staff choose, not the only one there is.
+        match ($request->string('filter', 'all')->toString()) {
             'all' => null,
             'unread' => $query->unread(),
             'awaiting_reply' => $query->inbox()->awaitingReply(),
+            'needs_help' => $query->needsHuman(),
             'mine' => $query->inbox()->assignedTo($this->currentUser()->getKey()),
             'unassigned' => $query->inbox()->whereNull('assigned_to_id'),
             'archived' => $query->whereIn('status', [Conversation::STATUS_ARCHIVED, Conversation::STATUS_CLOSED]),
@@ -72,11 +76,27 @@ class ConversationController extends Controller
         }
 
         if ($request->filled('search')) {
-            $term = '%'.$request->string('search')->toString().'%';
+            $raw = trim($request->string('search')->toString());
+            $term = '%'.addcslashes($raw, '%_\\').'%';
+            $digits = preg_replace('/\D+/', '', $raw) ?? '';
 
-            $query->where(function ($q) use ($term): void {
+            // A guest by name, email or phone; a booking by its code; or the
+            // words of the thread itself.
+            $query->where(function ($q) use ($term, $digits): void {
                 $q->where('subject', 'ilike', $term)
-                    ->orWhere('last_message_preview', 'ilike', $term);
+                    ->orWhere('last_message_preview', 'ilike', $term)
+                    ->orWhereHas('guest', function ($guest) use ($term, $digits): void {
+                        $guest->whereRaw("concat_ws(' ', first_name, last_name) ilike ?", [$term])
+                            ->orWhere('email', 'ilike', $term)
+                            ->orWhere('phone', 'ilike', $term)
+                            ->when(strlen($digits) >= 4, fn ($phone) => $phone->orWhereRaw(
+                                "regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') like ?",
+                                ['%'.$digits.'%'],
+                            ));
+                    })
+                    ->orWhereHas('reservation', fn ($booking) => $booking
+                        ->where('confirmation_code', 'ilike', $term)
+                        ->orWhere('external_confirmation_code', 'ilike', $term));
             });
         }
 
@@ -92,7 +112,28 @@ class ConversationController extends Controller
                 ->orderByDesc('last_message_at'),
         };
 
-        return ConversationResource::collection($query->paginate($this->perPage()));
+        return ConversationListResource::collection($query->paginate($this->perPage()));
+    }
+
+    /**
+     * Conversations this person may read: a general enquiry attached to no
+     * property is visible to anyone who can read the inbox; anything about a
+     * property only to those who may see that property.
+     *
+     * @return Builder<Conversation>
+     */
+    private function visible(): Builder
+    {
+        $query = Conversation::query();
+        $restricted = $this->access->restrictedPropertyIds($this->currentUser());
+
+        if ($restricted !== null) {
+            $query->where(function ($q) use ($restricted): void {
+                $q->whereNull('property_id')->orWhereIn('property_id', $restricted);
+            });
+        }
+
+        return $query;
     }
 
     /**
@@ -106,15 +147,19 @@ class ConversationController extends Controller
 
         return response()->json([
             'data' => [
-                'inbox' => Conversation::query()->inbox()->count(),
-                'unread' => Conversation::query()->unread()->count(),
-                'awaiting_reply' => Conversation::query()->inbox()->awaitingReply()->count(),
-                'mine' => Conversation::query()->inbox()->assignedTo($userId)->count(),
-                'unassigned' => Conversation::query()->inbox()->whereNull('assigned_to_id')->count(),
+                'all' => $this->visible()->count(),
+                'inbox' => $this->visible()->inbox()->count(),
+                'unread' => $this->visible()->unread()->count(),
+                'awaiting_reply' => $this->visible()->inbox()->awaitingReply()->count(),
+                'mine' => $this->visible()->inbox()->assignedTo($userId)->count(),
+                'unassigned' => $this->visible()->inbox()->whereNull('assigned_to_id')->count(),
+                // Handed to a person by the agent and not yet answered: the
+                // badge on the inbox.
+                'needs_help' => $this->visible()->needsHuman()->count(),
 
                 // The number an operations manager actually watches: how long
                 // the guest who has waited longest has been waiting.
-                'longest_wait_minutes' => Conversation::query()
+                'longest_wait_minutes' => $this->visible()
                     ->inbox()
                     ->awaitingReply()
                     ->orderBy('last_inbound_at')
@@ -290,6 +335,8 @@ class ConversationController extends Controller
             'close' => $this->conversations->close($conversation),
             'reopen' => $this->conversations->reopen($conversation),
             'read' => $this->conversations->markRead($conversation),
+            // A person has dealt with what the agent handed over.
+            'handled' => app(Handoffs::class)->clear($conversation),
             default => abort(404),
         };
 

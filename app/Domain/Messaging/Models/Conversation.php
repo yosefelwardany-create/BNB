@@ -59,6 +59,7 @@ class Conversation extends BaseModel
             'first_response_at' => 'immutable_datetime',
             'snoozed_until' => 'immutable_datetime',
             'archived_at' => 'immutable_datetime',
+            'needs_human_at' => 'immutable_datetime',
             'metadata' => 'array',
         ];
     }
@@ -142,6 +143,12 @@ class Conversation extends BaseModel
                 $q->whereNull('last_outbound_at')
                     ->orWhereColumn('last_inbound_at', '>', 'last_outbound_at');
             });
+    }
+
+    /** Threads the agent handed to a person, not yet answered by one. */
+    public function scopeNeedsHuman(Builder $query): Builder
+    {
+        return $query->whereNotNull('needs_human_at');
     }
 
     public function scopeAssignedTo(Builder $query, string $userId): Builder
