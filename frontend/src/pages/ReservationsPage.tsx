@@ -18,7 +18,7 @@ import { useListingOptions } from '@/lib/options'
 
 const STATUSES = [
   { value: '', label: 'All statuses' },
-  { value: 'inquiry,quote', label: 'Enquiries' },
+  { value: 'inquiry,pre_approved,quote', label: 'Enquiries' },
   { value: 'tentative', label: 'Held' },
   { value: 'confirmed', label: 'Confirmed' },
   { value: 'checked_in', label: 'In house' },
@@ -107,11 +107,12 @@ export function ReservationsPage() {
           { value: 'checked_out', label: 'Departed' },
           { value: 'tentative', label: 'Held' },
           { value: 'inquiry', label: 'Enquiry' },
+          { value: 'pre_approved', label: 'Pre-approved' },
           { value: 'quote', label: 'Quote' },
           { value: 'cancelled', label: 'Cancelled' },
           { value: 'no_show', label: 'No show' },
         ],
-        hint: 'Confirmed unless you say otherwise. Cancelled, no-show, enquiry and quote hold no nights, so they never clash with another booking.',
+        hint: 'Confirmed unless you say otherwise. Cancelled, no-show, enquiry, pre-approved and quote hold no nights, so they never clash with another booking.',
       },
       {
         name: 'external_confirmation_code',

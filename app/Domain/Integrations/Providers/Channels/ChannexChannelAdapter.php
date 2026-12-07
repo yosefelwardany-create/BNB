@@ -133,6 +133,12 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
      */
     public ?string $conversationsUnavailable = null;
 
+    /**
+     * What an Airbnb inquiry's reservation id starts with, before the
+     * Channex live-feed event it came from.
+     */
+    public const INQUIRY = 'inquiry:';
+
     public function key(): string
     {
         return 'channex';
@@ -586,7 +592,113 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             $feed,
         )));
 
-        return [...$this->existingBookings($account, $client, $since === null, $waiting), ...$feed];
+        return [...$this->existingBookings($account, $client, $since === null, $waiting), ...$feed, ...$this->inquiries($client)];
+    }
+
+    /**
+     * Airbnb inquiries: a guest asking about dates, with no booking yet.
+     *
+     * They never come through the bookings feed. Channex's live feed holds an
+     * "inquiry" event for each, naming the room type, the dates and the guest,
+     * and its id is what the inquiry is kept under here — the thread the guest
+     * wrote in names the same event, so its chat lands on it. Read every pull,
+     * newest first, so a pre-approval or a decline is seen. One the stay of
+     * which is already over is left out: nothing is left to answer.
+     *
+     * Never acknowledged: there is nothing in Channex's feed to acknowledge.
+     *
+     * @return list<ChannelReservationPayload>
+     */
+    private function inquiries(ChannexClient $client): array
+    {
+        try {
+            $body = $client->get('live_feed', [
+                'filter' => ['event' => 'inquiry'],
+                'order' => ['inserted_at' => 'desc'],
+                'pagination' => ['page' => 1, 'limit' => 50],
+            ]);
+        } catch (ChannexRequestException $e) {
+            // The bookings are what this pull is for; inquiries wait for the
+            // next one.
+            Log::warning('Could not read Channex inquiries.', ['error' => $e->getMessage()]);
+
+            return [];
+        }
+
+        $payloads = [];
+
+        foreach (ChannexClient::records($body) as $event) {
+            $payload = $this->inquiry($event);
+
+            if ($payload !== null) {
+                $payloads[] = $payload;
+            }
+        }
+
+        return $payloads;
+    }
+
+    /**
+     * One live-feed inquiry event as a reservation in the "inquiry" or
+     * "pre_approved" state, or null when it names no room and dates or its
+     * stay is over.
+     *
+     * No money: an inquiry's payout is what Airbnb would pay if the guest
+     * booked, kept for reference, never recorded as paid.
+     *
+     * @param  array<string, mixed>  $event
+     */
+    private function inquiry(array $event): ?ChannelReservationPayload
+    {
+        $id = $this->str($event, 'id');
+        $body = is_array($event['payload'] ?? null) ? $event['payload'] : [];
+        $details = is_array($body['booking_details'] ?? null) ? $body['booking_details'] : [];
+        $roomType = $this->str($details, 'room_type_id');
+        $arrival = $this->str($details, 'checkin_date');
+        $departure = $this->str($details, 'checkout_date');
+
+        if ($id === null || $roomType === null || $arrival === null || $departure === null
+            || $departure <= $arrival || $departure < now()->toDateString()) {
+            return null;
+        }
+
+        $currency = $this->str($details, 'currency') ?? 'XXX';
+
+        return new ChannelReservationPayload(
+            externalReservationId: self::INQUIRY.$id,
+            externalListingId: $roomType,
+            status: self::inquiryStatus($this->str($body, 'status')),
+            checkIn: new DateTimeImmutable($arrival),
+            checkOut: new DateTimeImmutable($departure),
+            currency: $currency,
+            totalAmount: 0,
+            payoutAmount: $this->minorUnits($details['payout_amount'] ?? null, $currency),
+            adults: max(1, $this->int($details, 'number_of_adults') ?? $this->int($details, 'number_of_guests') ?? 1),
+            children: $this->int($details, 'number_of_children') ?? 0,
+            infants: $this->int($details, 'number_of_infants') ?? 0,
+            pets: $this->int($details, 'number_of_pets') ?? 0,
+            guestFirstName: $this->str($details, 'guest_name'),
+            bookedAt: $this->timestamp($event, 'inserted_at'),
+            raw: array_merge($event, [
+                'type' => 'inquiry',
+                'ota_name' => 'AirBNB',
+                'message_thread_id' => $this->str($body, 'message_thread_id'),
+            ]),
+        );
+    }
+
+    /**
+     * An inquiry's state in this platform's words. Channex writes "active"
+     * for one waiting on the host; Airbnb's pre-approval and special offer
+     * invite the guest to book; a declined or expired one is over.
+     */
+    public static function inquiryStatus(?string $status): string
+    {
+        return match (str_replace(['-', ' '], '_', mb_strtolower((string) $status))) {
+            'pre_approved', 'preapproved', 'special_offer' => 'pre_approved',
+            'declined', 'denied', 'expired', 'withdrawn', 'cancelled', 'canceled', 'not_possible' => 'cancelled',
+            default => 'inquiry',
+        };
     }
 
     /**
@@ -760,8 +872,16 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
         foreach ($threads as $thread) {
             $threadId = $this->str($thread, 'id');
             $lastMessageAt = $this->timestamp($thread, 'last_message_received_at');
+            $isNew = $threadId !== null && ! in_array($threadId, $known, true);
 
-            if ($threadId === null || ($since !== null && $lastMessageAt !== null && $lastMessageAt < $since)) {
+            // A thread already here needs only what is new since the last
+            // pull. One not here yet is read in full, whenever it last
+            // moved — one that could not be placed before (an inquiry, until
+            // inquiries could be) would otherwise never come in. Within
+            // reason: one quiet for two months is history.
+            $from = $isNew && $since !== null ? CarbonImmutable::now()->subDays(60) : $since;
+
+            if ($threadId === null || ($from !== null && $lastMessageAt !== null && $lastMessageAt < $from)) {
                 continue;
             }
 
@@ -800,7 +920,7 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
 
                 if (! in_array($sender, ['guest', 'property'], true)
                     || $body === null
-                    || ($since !== null && $sentAt !== null && $sentAt < $since)) {
+                    || (! $isNew && $since !== null && $sentAt !== null && $sentAt < $since)) {
                     continue;
                 }
 
@@ -929,15 +1049,49 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             ];
         }
 
-        // An Airbnb inquiry has no booking yet; Channex's system line about it
-        // names the room type asked for.
+        // An Airbnb inquiry has no booking yet. The thread names the live-feed
+        // event it began with, which is what the inquiry is imported under
+        // ({@see inquiry()}), so the chat lands on it.
+        $meta = is_array($thread['meta'] ?? null) ? $thread['meta'] : [];
+        $eventId = $this->str($meta, 'reservation_live_feed_event_id');
+        $inquiry = null;
+
+        if ($eventId !== null) {
+            $key = 'live_feed:'.$eventId;
+
+            if (! array_key_exists($key, $bookings)) {
+                try {
+                    $read = $client->get('live_feed/'.$eventId);
+                    $data = is_array($read['data'] ?? null) ? $read['data'] : [];
+                    $bookings[$key] = is_array($data['attributes'] ?? null) ? $data['attributes'] : false;
+                } catch (ChannexRequestException) {
+                    return null;
+                }
+            }
+
+            $event = $bookings[$key];
+
+            if (is_array($event) && ($event['event'] ?? null) === 'inquiry') {
+                $details = is_array($event['payload']['booking_details'] ?? null) ? $event['payload']['booking_details'] : [];
+                $inquiry = [
+                    'reservation' => self::INQUIRY.$eventId,
+                    'room_type' => $this->str($details, 'room_type_id'),
+                ];
+            }
+        }
+
+        // Channex's system line about an inquiry names the room type asked for.
         foreach ($rows as $row) {
             $details = is_array($row['meta'] ?? null) ? ($row['meta']['booking_details'] ?? null) : null;
             $roomType = is_array($details) ? $this->str($details, 'room_type_id') : null;
 
             if ($roomType !== null) {
-                return ['reservation' => null, 'room_type' => $roomType];
+                return ['reservation' => $inquiry['reservation'] ?? null, 'room_type' => $roomType];
             }
+        }
+
+        if ($inquiry !== null && $inquiry['room_type'] !== null) {
+            return $inquiry;
         }
 
         return ['reservation' => null, 'room_type' => $this->onlyRoomType($thread, $linked)];

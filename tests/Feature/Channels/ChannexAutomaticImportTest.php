@@ -77,6 +77,7 @@ class ChannexAutomaticImportTest extends TestCase
             '*/api/v1/booking_revisions?*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/room_types*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/rate_plans*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response(['data' => [[
                 'type' => 'booking_revision',
                 'id' => 'rev-1',

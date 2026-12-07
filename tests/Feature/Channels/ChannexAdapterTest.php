@@ -412,6 +412,7 @@ class ChannexAdapterTest extends TestCase
 
         Http::preventStrayRequests();
         Http::fake([
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response($this->feedResponse()),
             '*/ack' => Http::response(['meta' => ['message' => 'Success']]),
         ]);
@@ -441,6 +442,7 @@ class ChannexAdapterTest extends TestCase
 
         Http::preventStrayRequests();
         Http::fake([
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response($this->feedResponse()),
             '*/ack' => Http::response(['meta' => ['message' => 'Success']]),
         ]);
@@ -464,6 +466,7 @@ class ChannexAdapterTest extends TestCase
 
         Http::preventStrayRequests();
         Http::fake([
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response($feed),
             '*/ack' => Http::response(['meta' => ['message' => 'Success']]),
         ]);
@@ -483,6 +486,7 @@ class ChannexAdapterTest extends TestCase
         // booked before the connection existed never appears in it.
         Http::preventStrayRequests();
         Http::fake([
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions?*' => Http::response($this->feedResponse()),
         ]);
@@ -518,6 +522,7 @@ class ChannexAdapterTest extends TestCase
 
         Http::preventStrayRequests();
         Http::fake([
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions?*' => Http::response($revisions),
         ]);
@@ -542,6 +547,7 @@ class ChannexAdapterTest extends TestCase
 
         Http::preventStrayRequests();
         Http::fake([
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions?*' => Http::response(['data' => [$made, $cancelled], 'meta' => ['total' => 2]]),
         ]);
@@ -563,6 +569,7 @@ class ChannexAdapterTest extends TestCase
 
         Http::preventStrayRequests();
         Http::fake([
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response($waiting),
             '*/booking_revisions?*' => Http::response(['data' => [$listed], 'meta' => ['total' => 1]]),
             '*/ack' => Http::response(['meta' => ['message' => 'Success']]),
@@ -588,6 +595,7 @@ class ChannexAdapterTest extends TestCase
 
         Http::preventStrayRequests();
         Http::fake([
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response([
                 'data' => [['type' => 'booking_revision', 'id' => 'rev-broken', 'attributes' => [
                     'id' => 'rev-broken',
