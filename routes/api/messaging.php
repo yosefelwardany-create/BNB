@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\Messaging\ManualMessageController;
 use App\Http\Controllers\Api\V1\Messaging\MessageTemplateController;
 use App\Http\Controllers\Api\V1\Messaging\NotificationController;
 use App\Http\Controllers\Api\V1\Messaging\SavedReplyController;
+use App\Http\Controllers\Api\V1\Messaging\ScheduledMessageController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -65,12 +66,26 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
     Route::post('{conversation}/delivered', [ManualMessageController::class, 'delivered'])
         ->middleware('permission:messages.send')->name('delivered');
 
+    // Messages queued for a set time. Queuing one is sending, later, so it
+    // takes the same permission; seeing them only takes reading the thread.
+    Route::get('{conversation}/scheduled', [ScheduledMessageController::class, 'index'])
+        ->middleware('permission:messages.view')->name('scheduled.index');
+    Route::post('{conversation}/scheduled', [ScheduledMessageController::class, 'store'])
+        ->middleware('permission:messages.send')->name('scheduled.store');
+
     Route::post('{conversation}/assign', [ConversationController::class, 'assign'])
         ->middleware('permission:messages.assign')->name('assign');
 
     Route::post('{conversation}/{action}', [ConversationController::class, 'transition'])
         ->whereIn('action', ['snooze', 'archive', 'close', 'reopen', 'read', 'handled'])
         ->middleware('permission:messages.view')->name('transition');
+});
+
+Route::prefix('scheduled-messages')->name('scheduled-messages.')->group(function (): void {
+    Route::patch('{scheduledMessage}', [ScheduledMessageController::class, 'update'])
+        ->middleware('permission:messages.send')->name('update');
+    Route::post('{scheduledMessage}/cancel', [ScheduledMessageController::class, 'cancel'])
+        ->middleware('permission:messages.send')->name('cancel');
 });
 
 Route::prefix('message-templates')->name('message-templates.')->group(function (): void {

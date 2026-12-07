@@ -34,6 +34,13 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Messages staff queued for a set time. Every minute, so one queued for
+    // 9:00 goes at 9:00 and not at a quarter past.
+    $schedule->command('messages:send-scheduled')
+        ->everyMinute()
+        ->withoutOverlapping()
+        ->onOneServer();
+
     // Guests who paid a deposit on a client's Shopify store are asked for the
     // rest when it falls due: there is no saved card to take it from.
     $schedule->command('websites:remind-shopify-balances')
