@@ -20,6 +20,8 @@ export interface ShellNavItem {
   label: string
   icon: ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>
   end?: boolean
+  /** A count that wants somebody's attention, such as chats the agent handed over. */
+  badge?: { count: number; label: string }
 }
 
 export interface ShellNavGroup {
@@ -319,6 +321,11 @@ function SidebarLink({ item, collapsed }: { item: ShellNavItem; collapsed: boole
           )}
           <Icon size={18} className="nav-link__icon" aria-hidden />
           <span className="nav-link__label">{item.label}</span>
+          {item.badge !== undefined && item.badge.count > 0 && (
+            <span className="nav-link__badge" title={item.badge.label} aria-label={item.badge.label}>
+              {item.badge.count > 99 ? '99+' : item.badge.count}
+            </span>
+          )}
         </>
       )}
     </NavLink>

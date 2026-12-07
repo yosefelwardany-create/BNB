@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '@/api/client'
+import type { InboxSummary } from '@/api/types'
 import {
   Bot,
   Building2,
@@ -44,6 +47,7 @@ interface NavItem {
   /** Shown only to the platform owner, whatever permissions say. */
   platformAdminOnly?: boolean
   end?: boolean
+  badge?: { count: number; label: string }
   keywords?: string
 }
 
@@ -159,14 +163,32 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const isPlatformAdmin = session?.is_platform_admin === true
 
+  // Chats the agent handed to a person, on the Inbox link wherever somebody
+  // is. Polled like the bell, so a hand-off is seen without opening the inbox.
+  const readsInbox = canAny(['messages.view', 'messages.send'])
+  const inboxSummary = useQuery({
+    queryKey: ['conversations', 'summary'],
+    queryFn: () => api.get<{ data: InboxSummary }>('conversations/summary'),
+    enabled: readsInbox && session?.organization != null,
+    refetchInterval: 60_000,
+    retry: false,
+  })
+  const needsHelp = inboxSummary.data?.data.needs_help ?? 0
+
   const groups: { section: string; items: NavItem[]; foldedByDefault?: boolean }[] = NAVIGATION.map((group) => ({
     section: group.section,
     foldedByDefault: group.foldedByDefault,
-    items: group.items.filter((item) => {
-      if (item.platformAdminOnly === true) return isPlatformAdmin
+    items: group.items
+      .filter((item) => {
+        if (item.platformAdminOnly === true) return isPlatformAdmin
 
-      return item.permissions === undefined || canAny(item.permissions)
-    }),
+        return item.permissions === undefined || canAny(item.permissions)
+      })
+      .map((item) =>
+        item.to === '/inbox' && needsHelp > 0
+          ? { ...item, badge: { count: needsHelp, label: `${needsHelp} conversation(s) the agent handed to a person` } }
+          : item,
+      ),
   })).filter((group) => group.items.length > 0)
 
   const organizationId = session?.organization?.id
