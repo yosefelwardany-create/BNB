@@ -53,6 +53,12 @@ class ConversationResource extends JsonResource
             'last_outbound_at' => $this->last_outbound_at?->toIso8601String(),
             'snoozed_until' => $this->snoozed_until?->toIso8601String(),
 
+            // Handed to a person by the agent and not yet answered by one.
+            'needs_human' => $this->needs_human_at === null ? null : [
+                'since' => $this->needs_human_at->toIso8601String(),
+                'reason' => $this->needs_human_reason,
+            ],
+
             'channel' => $this->channel,
             'source_channel' => $this->metadata['source_channel'] ?? $this->channel,
             'messages' => MessageResource::collection($this->whenLoaded('messages')),

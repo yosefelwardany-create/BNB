@@ -13,6 +13,38 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class MessageResource extends JsonResource
 {
+    /**
+     * @return array{kind: string, label: string}
+     */
+    private function sender(): array
+    {
+        $message = $this->resource;
+
+        if ($message->direction === Message::INBOUND) {
+            return $message->author_type === 'owner'
+                ? ['kind' => 'owner', 'label' => $message->author_name ?: 'Owner']
+                : ['kind' => 'guest', 'label' => $message->author_name ?: 'Guest'];
+        }
+
+        if ($message->author_type === 'ai' || isset($message->metadata['automatic_reply_to'])) {
+            return ['kind' => 'bot', 'label' => $message->author_name ?: 'Agent'];
+        }
+
+        if ($message->automation_rule_id !== null || $message->author_type === 'system') {
+            return ['kind' => 'bot', 'label' => $message->author_name ?: 'Automation'];
+        }
+
+        // A note nobody signed in wrote: the agent's own, beside a reply it
+        // held or could not send.
+        if ($message->is_internal_note && $message->user_id === null) {
+            return ['kind' => 'bot', 'label' => 'Agent'];
+        }
+
+        $person = $message->relationLoaded('user') ? $message->user?->name : null;
+
+        return ['kind' => 'staff', 'label' => $message->author_name ?: ($person ?: 'Staff')];
+    }
+
     public function toArray(Request $request): array
     {
         $delivery = $this->metadata['delivery'] ?? null;
@@ -34,6 +66,11 @@ class MessageResource extends JsonResource
             'user_id' => $this->user_id,
             'author' => new UserResource($this->whenLoaded('user')),
             'is_internal_note' => (bool) $this->is_internal_note,
+
+            // Who wrote it, in the three words staff asked for: the guest,
+            // a person on the team, or the bot (a Habitat agent or an
+            // automation). Decided here so every screen says it the same way.
+            'sender' => $this->sender(),
 
             /*
              * What the agent did about this message, if anything.

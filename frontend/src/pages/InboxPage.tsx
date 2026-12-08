@@ -1,8 +1,17 @@
-import { useMemo, useState } from 'react'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, Copy, GraduationCap, MessageSquarePlus, Plus } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import { Bot, CalendarClock, Copy, GraduationCap, LifeBuoy, MessageSquarePlus, Plus, Search } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
-import type { AgentAnswer, Conversation, Message, Paginated } from '@/api/types'
+import type {
+  AgentAnswer,
+  Conversation,
+  InboxSummary,
+  Message,
+  MessageSender,
+  Paginated,
+  ScheduledMessage,
+} from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
@@ -12,16 +21,49 @@ import { usePropertyOptions } from '@/lib/options'
 import { toast } from '@/lib/toast'
 import { useRecordDialog } from '@/lib/useRecordDialog'
 import { channelLabel } from '@/lib/channelLabel'
+import { formatDateRange, formatDateTime } from '@/lib/format'
 
 // The server's own filter names, so the interface cannot ask for a view the
-// API does not have and quietly fall back to the default.
-const FILTERS = [
-  { value: 'awaiting_reply', label: 'Awaiting reply' },
-  { value: 'inbox', label: 'Open' },
-  { value: 'mine', label: 'Assigned to me' },
-  { value: 'unassigned', label: 'Unassigned' },
-  { value: 'all', label: 'All' },
+// API does not have and quietly fall back to the default. Every chat is the
+// default; "needs reply" and "needs help" are views somebody chooses.
+const FILTERS: { value: string; label: string; count?: keyof InboxSummary }[] = [
+  { value: 'all', label: 'All', count: 'all' },
+  { value: 'awaiting_reply', label: 'Needs reply', count: 'awaiting_reply' },
+  { value: 'needs_help', label: 'Needs help', count: 'needs_help' },
+  { value: 'unread', label: 'Unread', count: 'unread' },
+  { value: 'inbox', label: 'Open', count: 'inbox' },
+  { value: 'mine', label: 'Assigned to me', count: 'mine' },
+  { value: 'unassigned', label: 'Unassigned', count: 'unassigned' },
+  { value: 'archived', label: 'Archived' },
 ]
+
+const PAGE_SIZE = 30
+
+/** States a booking is only being asked about in, shown on the row. */
+const ENQUIRIES = ['inquiry', 'pre_approved', 'quote']
+
+const SENDER_CHIPS: Record<MessageSender['kind'], { label: string; colour: string }> = {
+  guest: { label: 'Guest', colour: 'slate' },
+  owner: { label: 'Owner', colour: 'slate' },
+  staff: { label: 'Staff', colour: 'emerald' },
+  bot: { label: 'Bot', colour: 'indigo' },
+}
+
+/** An hour from now, on the quarter hour, as a datetime-local value. */
+function defaultScheduleTime(): string {
+  const at = new Date(Date.now() + 60 * 60 * 1000)
+  at.setMinutes(Math.ceil(at.getMinutes() / 15) * 15, 0, 0)
+
+  return toLocalInput(at.toISOString())
+}
+
+/** An instant as the browser's own clock writes it in a datetime-local field. */
+function toLocalInput(iso: string): string {
+  const at = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
+}
 
 /**
  * The inbox.
@@ -35,8 +77,21 @@ export function InboxPage() {
   const { can } = useAuth()
   const queryClient = useQueryClient()
 
-  const [filter, setFilter] = useState('awaiting_reply')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  // A notification links to /inbox?conversation=<id>; that thread opens.
+  const [searchParams] = useSearchParams()
+  const [filter, setFilter] = useState('all')
+  const [search, setSearch] = useState('')
+  const [term, setTerm] = useState('')
+  const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('conversation'))
+  const [scheduling, setScheduling] = useState(false)
+  const [scheduleAt, setScheduleAt] = useState(defaultScheduleTime)
+
+  // Searched as somebody pauses, not on every keystroke.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTerm(search.trim()), 300)
+
+    return () => window.clearTimeout(timer)
+  }, [search])
   const [draft, setDraft] = useState('')
   const [isNote, setIsNote] = useState(false)
 
@@ -80,15 +135,40 @@ export function InboxPage() {
     [properties],
   )
 
-  const list = useQuery({
-    queryKey: ['conversations', { filter }],
-    queryFn: () =>
-      api.get<Paginated<Conversation>>('conversations', { filter, per_page: 50 }),
+  const summary = useQuery({
+    queryKey: ['conversations', 'summary'],
+    queryFn: () => api.get<{ data: InboxSummary }>('conversations/summary'),
+    refetchInterval: 60_000,
+    retry: false,
+  })
+  const counts = summary.data?.data
+
+  // A page at a time: the whole history of every chat is not one request.
+  const list = useInfiniteQuery({
+    queryKey: ['conversations', { filter, search: term }],
+    queryFn: ({ pageParam }) =>
+      api.get<Paginated<Conversation>>('conversations', {
+        filter,
+        per_page: PAGE_SIZE,
+        page: pageParam,
+        ...(term !== '' ? { search: term } : {}),
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (last) =>
+      last.meta.current_page < last.meta.last_page ? last.meta.current_page + 1 : undefined,
     placeholderData: keepPreviousData,
   })
 
-  const conversations = list.data?.data ?? []
+  const conversations = list.data?.pages.flatMap((result) => result.data) ?? []
+  const total = list.data?.pages[0]?.meta.total
   const activeId = selectedId ?? conversations[0]?.id ?? null
+
+  const scheduled = useQuery({
+    queryKey: ['scheduled', activeId],
+    queryFn: () => api.get<{ data: ScheduledMessage[] }>(`conversations/${activeId}/scheduled`),
+    enabled: activeId !== null,
+    retry: false,
+  })
 
   const thread = useQuery({
     queryKey: ['conversation', activeId],
@@ -100,6 +180,31 @@ export function InboxPage() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
     void queryClient.invalidateQueries({ queryKey: ['conversations'] })
   }
+
+  function refreshScheduled() {
+    void queryClient.invalidateQueries({ queryKey: ['scheduled', activeId] })
+  }
+
+  const markHandled = useMutation({
+    mutationFn: () => api.post(`conversations/${activeId}/handled`),
+    onSuccess: () => {
+      refreshThread()
+      toast('Marked as handled.')
+    },
+  })
+
+  const schedule = useMutation({
+    mutationFn: (body: string) =>
+      api.post(`conversations/${activeId}/scheduled`, { body, send_at: new Date(scheduleAt).toISOString() }),
+    onSuccess: () => {
+      setDraft('')
+      setAgentAnswer(null)
+      setScheduling(false)
+      setScheduleAt(defaultScheduleTime())
+      refreshScheduled()
+      toast('Scheduled. It will be sent at the time you chose.')
+    },
+  })
 
   const send = useMutation({
     mutationFn: (body: string) => {
@@ -245,7 +350,7 @@ export function InboxPage() {
         <div>
           <h1>Inbox</h1>
           <div className="page-header__subtitle">
-            {list.data ? `${list.data.meta.total} conversation(s)` : 'Loading…'}
+            {total !== undefined ? `${total} conversation(s)` : 'Loading…'}
           </div>
         </div>
 
@@ -255,20 +360,49 @@ export function InboxPage() {
               <Plus size={15} aria-hidden /> New conversation
             </button>
           )}
-          {FILTERS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={filter === option.value ? 'btn btn--sm' : 'btn btn--ghost btn--sm'}
-              onClick={() => {
-                setFilter(option.value)
-                setSelectedId(null)
-              }}
-            >
-              {option.label}
-            </button>
-          ))}
         </div>
+      </div>
+
+      <div className="inbox__toolbar">
+        <div className="inbox__filters" role="group" aria-label="Show">
+          {FILTERS.map((option) => {
+            const count = option.count !== undefined ? counts?.[option.count] : undefined
+
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={filter === option.value}
+                className={filter === option.value ? 'btn btn--sm' : 'btn btn--ghost btn--sm'}
+                onClick={() => {
+                  setFilter(option.value)
+                  setSelectedId(null)
+                }}
+              >
+                {option.label}
+                {typeof count === 'number' && count > 0 && (
+                  <span className={option.value === 'needs_help' ? 'inbox__count inbox__count--alert' : 'inbox__count'}>
+                    {count}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+
+        <label className="inbox__search">
+          <Search size={15} aria-hidden />
+          <input
+            type="search"
+            value={search}
+            placeholder="Search guests by name, email or phone"
+            aria-label="Search conversations"
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setSelectedId(null)
+            }}
+          />
+        </label>
       </div>
 
       <div className="inbox">
@@ -277,8 +411,8 @@ export function InboxPage() {
             isLoading={list.isLoading}
             error={list.error}
             isEmpty={conversations.length === 0}
-            emptyTitle="Nothing waiting"
-            emptyBody="No conversations match this filter."
+            emptyTitle={term !== '' ? 'No match' : 'Nothing here'}
+            emptyBody={term !== '' ? `No conversation matches “${term}”.` : 'No conversations match this filter.'}
           >
             {conversations.map((item) => (
               <button
@@ -300,8 +434,15 @@ export function InboxPage() {
 
                 <div className="small faint truncate">{item.last_message_preview ?? '—'}</div>
 
-                <div className="row mt-1">
+                <div className="row mt-1 wrap">
                   {item.channel !== null && <Chip label={channelLabel(item.source_channel ?? item.channel)} colour="slate" />}
+
+                  {item.needs_human != null && <Chip label="Needs help" colour="rose" />}
+
+                  {/* An inquiry or pre-approval: a guest asking, not booked. */}
+                  {item.reservation != null && ENQUIRIES.includes(item.reservation.status) && (
+                    <Chip label={item.reservation.status_label} colour="sky" />
+                  )}
 
                   {/* How long a guest has been waiting, stated rather than
                       left to be worked out from a timestamp. */}
@@ -314,6 +455,19 @@ export function InboxPage() {
                 </div>
               </button>
             ))}
+
+            {list.hasNextPage && (
+              <button
+                type="button"
+                className="btn btn--sm btn--ghost inbox__more"
+                onClick={() => void list.fetchNextPage()}
+                disabled={list.isFetchingNextPage}
+              >
+                {list.isFetchingNextPage
+                  ? 'Loading…'
+                  : `Show more (${conversations.length} of ${total ?? '…'})`}
+              </button>
+            )}
           </QueryState>
         </aside>
 
@@ -328,15 +482,55 @@ export function InboxPage() {
                 <div>
                   <div className="strong">{conversation?.title}</div>
                   <div className="small faint">
-                    {conversation?.reservation?.confirmation_code ?? 'No booking'}
+                    {conversation?.reservation != null
+                      ? [
+                          conversation.reservation.status_label,
+                          conversation.reservation.confirmation_code,
+                          conversation.reservation.stay?.check_in_date !== undefined
+                            ? formatDateRange(
+                                conversation.reservation.stay.check_in_date,
+                                conversation.reservation.stay.check_out_date,
+                              )
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : 'No booking'}
                     {conversation?.property?.name !== undefined &&
                       ` · ${conversation.property.name}`}
                   </div>
                 </div>
-                {conversation?.status !== undefined && (
-                  <Chip label={conversation.status} colour="slate" />
-                )}
+                <div className="row">
+                  {conversation?.reservation != null && ENQUIRIES.includes(conversation.reservation.status) && (
+                    <Chip label={conversation.reservation.status_label} colour="sky" />
+                  )}
+                  {conversation?.status !== undefined && (
+                    <Chip label={conversation.status} colour="slate" />
+                  )}
+                </div>
               </header>
+
+              {/* The agent handed this to a person: said at the top of the
+                  thread, with why, until somebody answers or marks it done. */}
+              {conversation?.needs_human != null && (
+                <div className="notice notice--warning inbox__handoff" role="status">
+                  <LifeBuoy size={16} aria-hidden />
+                  <div>
+                    <strong>The agent handed this conversation to you.</strong>
+                    {conversation.needs_human.reason !== null && (
+                      <div className="small">{conversation.needs_human.reason}</div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    onClick={() => markHandled.mutate()}
+                    disabled={markHandled.isPending}
+                  >
+                    Mark handled
+                  </button>
+                </div>
+              )}
 
               <div className="inbox__messages">
                 {messages.map((message) => (
@@ -344,6 +538,7 @@ export function InboxPage() {
                     key={message.id}
                     message={message}
                     propertyId={conversation?.property_id ?? null}
+                    agentName={conversation?.property?.agent?.name ?? null}
                     onTeach={setTeaching}
                   />
                 ))}
@@ -352,6 +547,12 @@ export function InboxPage() {
                   <div className="small faint">No messages yet.</div>
                 )}
               </div>
+
+              <ScheduledList
+                items={scheduled.data?.data ?? []}
+                canSend={can('messages.send')}
+                onChanged={refreshScheduled}
+              />
 
               {/*
                 Logging what a guest said somewhere else. Reading the inbox is
@@ -404,9 +605,18 @@ export function InboxPage() {
                   className="inbox__composer"
                   onSubmit={(event) => {
                     event.preventDefault()
-                    if (draft.trim() !== '') send.mutate(draft)
+                    if (draft.trim() === '') return
+                    if (scheduling && !isNote && !elsewhere) schedule.mutate(draft)
+                    else send.mutate(draft)
                   }}
                 >
+                  {schedule.error !== null && (
+                    <div className="notice notice--error" role="alert">
+                      {schedule.error instanceof ApiError
+                        ? schedule.error.message
+                        : 'That message could not be scheduled.'}
+                    </div>
+                  )}
                   {send.error !== null && (
                     <div className="notice notice--error" role="alert">
                       {send.error instanceof ApiError
@@ -481,17 +691,50 @@ export function InboxPage() {
                         </button>
                       )}
 
-                      <button type="submit" className="btn" disabled={send.isPending || draft.trim() === ''}>
-                        {send.isPending
+                      {!isNote && !elsewhere && (
+                        <button
+                          type="button"
+                          className={scheduling ? 'btn btn--sm' : 'btn btn--sm btn--ghost'}
+                          aria-pressed={scheduling}
+                          onClick={() => setScheduling((on) => !on)}
+                        >
+                          <CalendarClock size={14} aria-hidden /> {scheduling ? 'Send now instead' : 'Schedule'}
+                        </button>
+                      )}
+
+                      <button
+                        type="submit"
+                        className="btn"
+                        disabled={send.isPending || schedule.isPending || draft.trim() === ''}
+                      >
+                        {send.isPending || schedule.isPending
                           ? 'Saving…'
                           : isNote
                             ? 'Add note'
                             : elsewhere
                               ? 'Record as sent'
-                              : 'Send'}
+                              : scheduling
+                                ? 'Schedule message'
+                                : 'Send'}
                       </button>
                     </div>
                   </div>
+
+                  {scheduling && !isNote && !elsewhere && (
+                    <div className="row mt-2 wrap">
+                      <label className="small" htmlFor="schedule-at">
+                        Send on
+                      </label>
+                      <input
+                        id="schedule-at"
+                        type="datetime-local"
+                        value={scheduleAt}
+                        min={toLocalInput(new Date().toISOString())}
+                        onChange={(event) => setScheduleAt(event.target.value)}
+                      />
+                      <span className="small faint">your local time</span>
+                    </div>
+                  )}
 
                   {!isNote && (
                     <div className="row row--between mt-2">
@@ -602,15 +845,26 @@ const KNOWLEDGE_FIELDS: FieldSpec[] = [
 function MessageBubble({
   message,
   propertyId,
+  agentName,
   onTeach,
 }: {
   message: Message
   propertyId: string | null
+  /** The property agent's own name, for a bot message that carries none. */
+  agentName: string | null
   /** Opens the knowledge editor with this question already in it. */
   onTeach: (question: string) => void
 }) {
   const inbound = message.direction === 'inbound'
   const attempt = message.automatic_reply
+  const sender = message.sender
+  const chip = sender !== undefined ? SENDER_CHIPS[sender.kind] : undefined
+  const name =
+    sender === undefined
+      ? (message.author_name ?? (inbound ? 'Guest' : 'Staff'))
+      : sender.kind === 'bot' && sender.label === 'Agent' && agentName !== null
+        ? agentName
+        : sender.label
 
   const className = message.is_internal_note
     ? 'bubble bubble--note'
@@ -621,7 +875,11 @@ function MessageBubble({
   return (
     <div className={className}>
       <div className="row row--between small faint">
-        <span>{message.author_name ?? (inbound ? 'Guest' : 'Staff')}</span>
+        <span className="row">
+          {/* Who wrote it, in one word: the guest, a person, or the bot. */}
+          {chip !== undefined && <Chip label={chip.label} colour={chip.colour} />}
+          <span>{name}</span>
+        </span>
         <span>
           {message.sent_at !== null
             ? new Date(message.sent_at).toLocaleString()
@@ -690,4 +948,136 @@ function formatWait(minutes: number): string {
   if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h`
 
   return `${Math.round(minutes / (60 * 24))}d`
+}
+
+/**
+ * Messages queued in this thread for a set time: what is waiting, which can be
+ * changed or cancelled until it goes, and any that could not be sent.
+ */
+function ScheduledList({
+  items,
+  canSend,
+  onChanged,
+}: {
+  items: ScheduledMessage[]
+  canSend: boolean
+  onChanged: () => void
+}) {
+  const [editing, setEditing] = useState<string | null>(null)
+  const [body, setBody] = useState('')
+  const [at, setAt] = useState('')
+
+  const save = useMutation({
+    mutationFn: (id: string) =>
+      api.patch(`scheduled-messages/${id}`, { body, send_at: new Date(at).toISOString() }),
+    onSuccess: () => {
+      setEditing(null)
+      onChanged()
+      toast('Scheduled message updated.')
+    },
+  })
+
+  const cancel = useMutation({
+    mutationFn: (id: string) => api.post(`scheduled-messages/${id}/cancel`),
+    onSuccess: () => {
+      onChanged()
+      toast('Cancelled. It will not be sent.')
+    },
+  })
+
+  const shown = items.filter((item) => item.status === 'pending' || item.status === 'failed' || item.status === 'sending')
+
+  if (shown.length === 0) return null
+
+  return (
+    <div className="inbox__scheduled" aria-label="Scheduled messages">
+      {(save.error ?? cancel.error) !== null && (
+        <div className="notice notice--error" role="alert">
+          {(save.error ?? cancel.error) instanceof ApiError
+            ? (save.error ?? cancel.error)?.message
+            : 'That change could not be saved.'}
+        </div>
+      )}
+      {shown.map((item) => (
+        <div key={item.id} className={`scheduled scheduled--${item.status}`}>
+          <div className="row row--between small">
+            <span className="row">
+              <CalendarClock size={14} aria-hidden />
+              <strong>
+                {item.status === 'failed'
+                  ? 'Not sent'
+                  : item.status === 'sending'
+                    ? 'Sending…'
+                    : `Scheduled for ${formatDateTime(item.send_at)}`}
+              </strong>
+              {item.created_by != null && <span className="faint">by {item.created_by.name}</span>}
+            </span>
+
+            {canSend && item.status === 'pending' && editing !== item.id && (
+              <span className="row">
+                <button
+                  type="button"
+                  className="btn btn--sm btn--ghost"
+                  onClick={() => {
+                    setEditing(item.id)
+                    setBody(item.body)
+                    setAt(toLocalInput(item.send_at))
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--sm btn--ghost"
+                  onClick={() => cancel.mutate(item.id)}
+                  disabled={cancel.isPending}
+                >
+                  Cancel message
+                </button>
+              </span>
+            )}
+          </div>
+
+          {editing === item.id ? (
+            <form
+              className="mt-2"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (body.trim() !== '' && at !== '') save.mutate(item.id)
+              }}
+            >
+              <textarea
+                rows={2}
+                value={body}
+                aria-label="Scheduled message"
+                onChange={(event) => setBody(event.target.value)}
+              />
+              <div className="row row--between mt-2 wrap">
+                <input
+                  type="datetime-local"
+                  value={at}
+                  aria-label="Send on"
+                  onChange={(event) => setAt(event.target.value)}
+                />
+                <span className="row">
+                  <button type="button" className="btn btn--sm" onClick={() => setEditing(null)}>
+                    Keep as it was
+                  </button>
+                  <button type="submit" className="btn btn--sm btn--primary" disabled={save.isPending}>
+                    {save.isPending ? 'Saving…' : 'Save'}
+                  </button>
+                </span>
+              </div>
+            </form>
+          ) : (
+            <div className="mt-1 scheduled__body">{item.body}</div>
+          )}
+
+          {item.status === 'failed' && item.failure_reason !== null && (
+            <div className="small faint mt-1">{item.failure_reason}</div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
 }

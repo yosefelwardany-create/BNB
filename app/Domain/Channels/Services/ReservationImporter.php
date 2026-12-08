@@ -13,6 +13,7 @@ use App\Domain\Integrations\DataObjects\ChannelReservationPayload;
 use App\Domain\Integrations\Exceptions\HostexRequestException;
 use App\Domain\Integrations\Providers\Channels\HostexChannelAdapter;
 use App\Domain\Integrations\Registries\ChannelAdapterRegistry;
+use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Payments\Enums\PaymentKind;
 use App\Domain\Payments\Services\PaymentService;
 use App\Domain\Platform\Services\SequenceGenerator;
@@ -195,6 +196,10 @@ class ReservationImporter
             ->where('external_reservation_id', $payload->externalReservationId)
             ->first();
 
+        if (($payload->raw['type'] ?? null) === 'inquiry') {
+            return $this->inquiry($account, $mapping, $payload, $existing);
+        }
+
         if ($existing !== null) {
             return $this->update($existing, $payload);
         }
@@ -205,8 +210,159 @@ class ReservationImporter
             return $this->update($this->moveTo($earlier, $account, $mapping, $payload), $payload);
         }
 
-        return $this->create($account, $mapping, $payload);
+        return $this->create($account, $mapping, $payload, $this->inquiryFor($account, $mapping, $payload));
     }
+
+    /**
+     * An Airbnb inquiry, or a change to one: a guest asking about dates.
+     *
+     * Kept as a reservation in the "inquiry" or "pre_approved" state so the
+     * guest, the dates and the chat are in one place, but it holds no nights,
+     * takes no money and flags no clash: nothing is booked. It never fires a
+     * reservation event, so no automation writes to a guest who only asked.
+     * A declined or expired one is closed quietly; one that became a booking
+     * is the booking's now and left alone.
+     *
+     * @return array{result: string, reservation: Reservation|null, conflicted: bool}
+     */
+    private function inquiry(
+        ChannelAccount $account,
+        ChannelListing $mapping,
+        ChannelReservationPayload $payload,
+        ?Reservation $existing,
+    ): array {
+        $status = $this->statusFrom($payload);
+
+        if ($existing !== null) {
+            if (! $existing->status->isEnquiry()) {
+                return ['result' => 'updated', 'reservation' => $existing, 'conflicted' => false];
+            }
+
+            $existing->forceFill(array_filter([
+                'status' => $status->value,
+                'cancelled_at' => $status === ReservationStatus::Cancelled ? now() : null,
+                'check_in_date' => CarbonImmutable::parse($payload->checkIn)->toDateString(),
+                'check_out_date' => CarbonImmutable::parse($payload->checkOut)->toDateString(),
+                'nights' => $payload->nights(),
+                'adults' => max(1, $payload->adults),
+            ], static fn (mixed $value): bool => $value !== null))->save();
+
+            return ['result' => $status === ReservationStatus::Cancelled ? 'cancelled' : 'updated', 'reservation' => $existing, 'conflicted' => false];
+        }
+
+        // Nothing to keep of one that is already over, or that the guest
+        // has since booked: the booking is the record.
+        if ($status === ReservationStatus::Cancelled || $this->bookedAlready($account, $mapping, $payload)) {
+            return ['result' => 'updated', 'reservation' => null, 'conflicted' => false];
+        }
+
+        $property = $mapping->listing->property;
+        $guest = $this->guests->findOrCreate(['first_name' => $payload->guestFirstName ?: 'Guest']);
+
+        $reservation = new Reservation;
+        $reservation->forceFill([
+            'organization_id' => $account->organization_id,
+            'confirmation_code' => $this->sequences->next(
+                $account->organization_id,
+                SequenceGenerator::RESERVATION,
+                (string) config('pms.reservations.confirmation_code_prefix', 'HB'),
+                6,
+            ),
+            'property_id' => $property->getKey(),
+            'listing_id' => $mapping->listing_id,
+            'guest_id' => $guest->getKey(),
+            'status' => $status->value,
+            'source' => $account->channel,
+            'channel_account_id' => $account->getKey(),
+            'external_reservation_id' => $payload->externalReservationId,
+            'check_in_date' => CarbonImmutable::parse($payload->checkIn)->toDateString(),
+            'check_out_date' => CarbonImmutable::parse($payload->checkOut)->toDateString(),
+            'nights' => $payload->nights(),
+            'adults' => max(1, $payload->adults),
+            'children' => $payload->children,
+            'infants' => $payload->infants,
+            'pets' => $payload->pets,
+            'currency' => $payload->currency,
+            'base_currency' => $property->organization?->base_currency ?? $payload->currency,
+            'booked_at' => $payload->bookedAt ?? now(),
+            'source_metadata' => array_filter([
+                'payout_amount' => $payload->payoutAmount ?: null,
+                'booking_channel' => self::bookingChannelOf($payload),
+                'message_thread_id' => $payload->raw['message_thread_id'] ?? null,
+            ], static fn (mixed $value): bool => $value !== null),
+        ])->save();
+
+        // A chat that arrived before its inquiry did is put on it now.
+        $thread = $payload->raw['message_thread_id'] ?? null;
+        if (is_string($thread) && $thread !== '') {
+            Conversation::query()
+                ->where('channel_account_id', $account->getKey())
+                ->where('external_thread_id', $thread)
+                ->whereNull('reservation_id')
+                ->update(['reservation_id' => $reservation->getKey(), 'guest_id' => $guest->getKey()]);
+        }
+
+        return ['result' => 'imported', 'reservation' => $reservation, 'conflicted' => false];
+    }
+
+    /**
+     * Whether the guest of an inquiry has booked already: a booking on the
+     * same connection and room for the same dates, or the inquiry's own chat
+     * now sitting on a booking.
+     */
+    private function bookedAlready(ChannelAccount $account, ChannelListing $mapping, ChannelReservationPayload $payload): bool
+    {
+        $thread = $payload->raw['message_thread_id'] ?? null;
+
+        if (is_string($thread) && $thread !== '' && Conversation::query()
+            ->where('channel_account_id', $account->getKey())
+            ->where('external_thread_id', $thread)
+            ->whereHas('reservation', fn ($q) => $q->whereNotIn('status', self::ENQUIRIES))
+            ->exists()) {
+            return true;
+        }
+
+        return Reservation::query()
+            ->where('channel_account_id', $account->getKey())
+            ->where('listing_id', $mapping->listing_id)
+            ->whereNotIn('status', [...self::ENQUIRIES, ReservationStatus::Cancelled->value])
+            ->whereDate('check_in_date', CarbonImmutable::parse($payload->checkIn)->toDateString())
+            ->whereDate('check_out_date', CarbonImmutable::parse($payload->checkOut)->toDateString())
+            ->exists();
+    }
+
+    /**
+     * The open inquiry a new booking is the answer to: same connection, same
+     * room, same dates, and the same first name where both have one. The
+     * booking takes it over, so the guest, the chat and the history are one
+     * reservation rather than a stale question next to the stay.
+     */
+    private function inquiryFor(ChannelAccount $account, ChannelListing $mapping, ChannelReservationPayload $payload): ?Reservation
+    {
+        if ($this->statusFrom($payload)->isEnquiry() || $this->statusFrom($payload) === ReservationStatus::Cancelled) {
+            return null;
+        }
+
+        $candidates = Reservation::query()
+            ->with('guest')
+            ->where('channel_account_id', $account->getKey())
+            ->where('listing_id', $mapping->listing_id)
+            ->whereIn('status', self::ENQUIRIES)
+            ->whereDate('check_in_date', CarbonImmutable::parse($payload->checkIn)->toDateString())
+            ->whereDate('check_out_date', CarbonImmutable::parse($payload->checkOut)->toDateString())
+            ->get()
+            ->filter(function (Reservation $inquiry) use ($payload): bool {
+                $asked = mb_strtolower(trim((string) $inquiry->guest?->first_name));
+                $booked = mb_strtolower(trim((string) $payload->guestFirstName));
+
+                return $asked === '' || $booked === '' || $asked === 'guest' || $asked === $booked;
+            });
+
+        return $candidates->count() === 1 ? $candidates->first() : null;
+    }
+
+    /** States an Airbnb inquiry is kept in. */
+    private const ENQUIRIES = ['inquiry', 'pre_approved'];
 
     /**
      * The stay as another connection already brought it in, if it did.
@@ -281,6 +437,7 @@ class ReservationImporter
         ChannelAccount $account,
         ChannelListing $mapping,
         ChannelReservationPayload $payload,
+        ?Reservation $inquiry = null,
     ): array {
         $listing = $mapping->listing;
         $property = $listing->property;
@@ -302,15 +459,15 @@ class ReservationImporter
         ], static fn (mixed $v): bool => $v !== null && $v !== ''));
 
         $reservation = DB::transaction(function () use (
-            $account, $listing, $property, $payload, $checkIn, $checkOut, $guest, $conflict
+            $account, $listing, $property, $payload, $checkIn, $checkOut, $guest, $conflict, $inquiry
         ): Reservation {
             $organizationId = $account->organization_id;
 
-            $reservation = new Reservation;
+            $reservation = $inquiry ?? new Reservation;
 
             $reservation->forceFill([
                 'organization_id' => $organizationId,
-                'confirmation_code' => $this->sequences->next(
+                'confirmation_code' => $inquiry?->confirmation_code ?? $this->sequences->next(
                     $organizationId,
                     SequenceGenerator::RESERVATION,
                     (string) config('pms.reservations.confirmation_code_prefix', 'HB'),
@@ -346,9 +503,11 @@ class ReservationImporter
                     // Where the guest booked, as the channel manager names it.
                     'booking_channel' => self::bookingChannelOf($payload),
                 ], static fn (mixed $value): bool => $value !== null),
-                'metadata' => $conflict === null ? null : [
+                'metadata' => array_filter([
                     'import_conflict' => $conflict,
-                ],
+                    // The inquiry this booking answered, which it took over.
+                    'inquiry' => $inquiry?->external_reservation_id,
+                ]) ?: null,
             ])->save();
 
             $this->writeNights($reservation, $payload);
@@ -583,6 +742,8 @@ class ReservationImporter
     private function statusFrom(ChannelReservationPayload $payload): ReservationStatus
     {
         return match (strtolower($payload->status)) {
+            'inquiry' => ReservationStatus::Inquiry,
+            'pre_approved' => ReservationStatus::PreApproved,
             'cancelled', 'canceled' => ReservationStatus::Cancelled,
             'pending', 'request' => ReservationStatus::Tentative,
             default => ReservationStatus::Confirmed,

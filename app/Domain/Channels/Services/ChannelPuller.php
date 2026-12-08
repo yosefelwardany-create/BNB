@@ -6,6 +6,7 @@ namespace App\Domain\Channels\Services;
 
 use App\Domain\Agents\Services\AutomaticGuestReplies;
 use App\Domain\Channels\Models\ChannelAccount;
+use App\Domain\Channels\Support\GoLive;
 use App\Domain\Channels\Support\ImportCadence;
 use App\Domain\Integrations\Contracts\ChannelAdapterInterface;
 use App\Domain\Integrations\Contracts\ImportsConversations;
@@ -537,7 +538,19 @@ class ChannelPuller
 
             $this->messages->refreshImportedThreads($account, $payloads);
             // Evaluate only after both sides of every imported thread are present.
+            $actFrom = GoLive::at();
             foreach ($replyCandidates as $message) {
+                /*
+                 * Written before go-live: history. The inquiry and
+                 * pre-approval threads this release first imports are days
+                 * old, and are shown, not answered: no automatic reply, so no
+                 * hand-off or notification either. What a guest writes from
+                 * go-live on is answered exactly as before.
+                 */
+                if (($message->sent_at ?? $message->created_at)->lessThan($actFrom)) {
+                    continue;
+                }
+
                 app(AutomaticGuestReplies::class)->schedule($message);
             }
 

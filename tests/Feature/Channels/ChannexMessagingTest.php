@@ -357,6 +357,7 @@ class ChannexMessagingTest extends TestCase
                     ],
                 ]]))
                 : $empty,
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response($this->page($revisions)),
             '*/ack' => Http::response(['meta' => ['message' => 'Success']]),
             '*/properties*' => $empty,

@@ -219,6 +219,7 @@ class ChannexPropertyCreationTest extends TestCase
                 ],
             ]])),
             '*/api/v1/booking_revisions?*' => Http::response($page([])),
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response($page([])),
         ]);
     }

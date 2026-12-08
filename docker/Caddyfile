@@ -7,6 +7,11 @@
 	{$CADDY_GLOBAL_OPTIONS}
 
 	frankenphp {
+		# Set, not left to the default of two per CPU the *host* reports. The
+		# instance has 512 MB; a burst served by dozens of PHP threads at once
+		# could take more than that, and the platform answers 502 while the
+		# container restarts. Requests beyond this wait their turn instead.
+		num_threads {$PHP_THREADS:6}
 		{$FRANKENPHP_CONFIG}
 	}
 

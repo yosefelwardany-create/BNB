@@ -11,6 +11,7 @@ use App\Domain\Agents\Services\AutomaticGuestReplies;
 use App\Domain\Agents\Services\GuestAgent;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Messaging\Services\ConversationService;
+use App\Domain\Messaging\Services\Handoffs;
 use App\Domain\Notifications\Services\Notifier;
 use App\Domain\Organization\Models\Organization;
 use App\Support\Tenancy\TenantContext;
@@ -141,6 +142,13 @@ class ReplyToGuestAutomatically implements ShouldQueue
         $message->refresh()->update(['metadata' => [...($message->metadata ?? []), 'automatic_reply' => [
             'status' => $status, 'detail' => $detail, 'reply_id' => $replyId, 'updated_at' => now()->toISOString(),
         ]]]);
+        // Held or failed: a guest is waiting on a person now. Flagged on the
+        // conversation so the inbox can show and count it; nothing about what
+        // the agent sends changes.
+        if (in_array($status, ['held', 'failed'], true) && $message->conversation !== null) {
+            app(Handoffs::class)->flag($message->conversation, $detail);
+        }
+
         if ($status !== 'sending') {
             AgentActivity::record(['organization_id' => $message->organization_id, 'property_id' => $message->conversation->property_id,
                 'conversation_id' => $message->conversation_id, 'kind' => $status === 'sent' ? AgentActivity::KIND_ACTED : ($status === 'held' ? AgentActivity::KIND_HELD : AgentActivity::KIND_FAILED),

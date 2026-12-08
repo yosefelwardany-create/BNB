@@ -279,6 +279,7 @@ class ChannexWebhookTest extends TestCase
                 'attributes' => ['id' => 'th-1', 'title' => 'Guest', 'last_message_received_at' => now()->toIso8601String()],
             ]], 'meta' => ['total' => 1]]),
             '*/api/v1/booking_revisions?*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/bookings/*' => Http::response(['data' => null], 404),
         ]);
@@ -327,6 +328,7 @@ class ChannexWebhookTest extends TestCase
             '*/room_types*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/rate_plans*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/api/v1/booking_revisions?*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
         ]);
 
@@ -360,6 +362,7 @@ class ChannexWebhookTest extends TestCase
         Http::preventStrayRequests();
         Http::fake([
             '*/api/v1/booking_revisions?*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
+            '*/live_feed*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
             '*/booking_revisions/feed*' => Http::response(['data' => [[
                 'type' => 'booking_revision',
                 'id' => 'rev-1',

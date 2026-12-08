@@ -123,6 +123,10 @@ RUN chmod +x /usr/local/bin/entrypoint /usr/local/bin/worker /usr/local/bin/sche
 
 # Render (and most platforms) inject the port to listen on.
 ENV PORT=10000
+# One database connection kept per PHP thread instead of one opened for every
+# request: the database is far enough away that opening one took over a
+# second. Set DB_PERSISTENT=false on a service to go back to per-request.
+ENV DB_PERSISTENT=true
 ENV SERVER_NAME=":10000"
 EXPOSE 10000
 

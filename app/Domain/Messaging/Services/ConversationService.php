@@ -399,6 +399,9 @@ class ConversationService
             'status' => Conversation::STATUS_ARCHIVED,
             'archived_at' => now(),
             'unread_count' => 0,
+            // Filed away by a person, so nobody is left waiting on one.
+            'needs_human_at' => null,
+            'needs_human_reason' => null,
         ])->save();
 
         return $conversation;
@@ -410,6 +413,9 @@ class ConversationService
             'status' => Conversation::STATUS_CLOSED,
             'archived_at' => now(),
             'unread_count' => 0,
+            // Filed away by a person, so nobody is left waiting on one.
+            'needs_human_at' => null,
+            'needs_human_reason' => null,
         ])->save();
 
         return $conversation;
@@ -488,6 +494,12 @@ class ConversationService
                 0,
                 (int) $conversation->last_inbound_at->diffInMinutes($now),
             );
+        }
+
+        // A person answering takes it off the "needs help" list.
+        if (app(Handoffs::class)->answeredBy($conversation, $message)) {
+            $updates['needs_human_at'] = null;
+            $updates['needs_human_reason'] = null;
         }
 
         $conversation->forceFill($updates)->save();

@@ -87,6 +87,9 @@ php artisan event:cache
 # Public storage symlink for locally stored uploads.
 php artisan storage:link --force >/dev/null 2>&1 || true
 
+# Both background builds run at the lowest CPU priority: they share the web
+# container with live requests and must never be what slows those down.
+#
 # The Bogota Colombia sample account (ten properties), and then the Demo
 # Hospitality Group account it replaces: that one's logins share a published
 # password. Built in the background once the server is about to start: over a
@@ -100,7 +103,7 @@ if [ "$RUN_MIGRATIONS" = "true" ] && [ "$SEED_BOGOTA_SAMPLE" = "true" ]; then
     (
         export APP_CONFIG_CACHE=/tmp/habitat-sample-config.php QUEUE_CONNECTION=sync
         echo "[habitat] creating the Bogota Colombia sample account in the background..."
-        if php artisan db:seed --class=BogotaColombiaSampleSeeder --force; then
+        if nice -n 19 php artisan db:seed --class=BogotaColombiaSampleSeeder --force; then
             if [ "$SEED_DEMO_DATA" = "true" ]; then
                 echo "[habitat] Demo Hospitality Group kept: SEED_DEMO_DATA is true." >&2
             else
@@ -122,7 +125,7 @@ if [ "$RUN_MIGRATIONS" = "true" ] && [ "$SEED_STAYS_HOSPITALITY" = "true" ]; the
     (
         export APP_CONFIG_CACHE=/tmp/habitat-stays-config.php QUEUE_CONNECTION=sync
         echo "[habitat] creating the Stays Hospitality account in the background..."
-        php artisan db:seed --class=StaysHospitalitySeeder --force \
+        nice -n 19 php artisan db:seed --class=StaysHospitalitySeeder --force \
             || echo "[habitat] the Stays Hospitality account could not be created; nothing was kept." >&2
     ) &
 fi

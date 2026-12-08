@@ -16,6 +16,8 @@ namespace App\Domain\Reservations\Enums;
  *      │          │            │             │              │
  *      └──────────┴────────────┴─────────────┴──> cancelled │
  *                                              └──> no_show ┘
+ *
+ *   inquiry ──> pre_approved ──> tentative | confirmed | cancelled
  */
 enum ReservationStatus: string
 {
@@ -24,6 +26,12 @@ enum ReservationStatus: string
 
     /** A price has been quoted; still nothing is held. */
     case Quote = 'quote';
+
+    /**
+     * The host has invited an inquiring guest to book (Airbnb's
+     * pre-approval). The guest still has to book; nothing is held.
+     */
+    case PreApproved = 'pre_approved';
 
     /** Inventory is held temporarily while payment or approval completes. */
     case Tentative = 'tentative';
@@ -95,6 +103,11 @@ enum ReservationStatus: string
      * Whether a booking in this state is firm enough to charge for, schedule
      * cleaning around and publish to channels.
      */
+    public function isEnquiry(): bool
+    {
+        return in_array($this, [self::Inquiry, self::Quote, self::PreApproved], true);
+    }
+
     public function isCommitted(): bool
     {
         return in_array($this, [self::Confirmed, self::CheckedIn, self::CheckedOut], true);
@@ -108,8 +121,9 @@ enum ReservationStatus: string
     public function allowedTransitions(): array
     {
         return match ($this) {
-            self::Inquiry => [self::Quote, self::Tentative, self::Confirmed, self::Cancelled],
+            self::Inquiry => [self::Quote, self::PreApproved, self::Tentative, self::Confirmed, self::Cancelled],
             self::Quote => [self::Tentative, self::Confirmed, self::Cancelled],
+            self::PreApproved => [self::Tentative, self::Confirmed, self::Cancelled],
             self::Tentative => [self::Confirmed, self::Cancelled],
             self::Confirmed => [self::CheckedIn, self::Cancelled, self::NoShow],
             self::CheckedIn => [self::CheckedOut, self::Cancelled],
@@ -131,6 +145,7 @@ enum ReservationStatus: string
     {
         return match ($this) {
             self::NoShow => 'No show',
+            self::PreApproved => 'Pre-approved',
             self::CheckedIn => 'Checked in',
             self::CheckedOut => 'Checked out',
             default => ucfirst($this->value),
@@ -144,7 +159,7 @@ enum ReservationStatus: string
     public function colour(): string
     {
         return match ($this) {
-            self::Inquiry, self::Quote => 'slate',
+            self::Inquiry, self::Quote, self::PreApproved => 'slate',
             self::Tentative => 'amber',
             self::Confirmed => 'emerald',
             self::CheckedIn => 'sky',

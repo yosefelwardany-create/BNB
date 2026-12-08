@@ -97,6 +97,13 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // Kept open between requests on the same PHP thread when set; the
+            // image sets it. Nothing tenant-specific lives on a connection
+            // (tenancy is applied in queries, advisory locks are per
+            // transaction), so a reused one carries nothing over.
+            'options' => extension_loaded('pdo_pgsql')
+                ? [PDO::ATTR_PERSISTENT => (bool) env('DB_PERSISTENT', false)]
+                : [],
         ],
 
         'sqlsrv' => [

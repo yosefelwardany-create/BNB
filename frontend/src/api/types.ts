@@ -556,6 +556,11 @@ export interface Conversation {
   last_message_direction: string | null
   unread_count: number
   messages_count: number
+  /**
+   * Handed to a person by the agent (a reply it held or could not send) and
+   * not yet answered by one. Null otherwise.
+   */
+  needs_human?: { since: string; reason: string | null } | null
   /** A guest waiting on us. The number the inbox is really sorted by. */
   is_awaiting_reply: boolean
   minutes_waiting: number | null
@@ -563,9 +568,43 @@ export interface Conversation {
   messages?: Message[]
 }
 
+/** Who wrote a message: the guest, a person on the team, or the bot. */
+export interface MessageSender {
+  kind: 'guest' | 'staff' | 'bot' | 'owner'
+  label: string
+}
+
+/** A message queued in a thread for a set date and time. */
+export interface ScheduledMessage {
+  id: string
+  conversation_id: string
+  body: string
+  send_at: string
+  status: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled'
+  created_by?: { id: string; name: string } | null
+  message_id: string | null
+  failure_reason: string | null
+  sent_at: string | null
+  cancelled_at: string | null
+  created_at: string | null
+}
+
+/** Counts for the inbox's filters and the navigation badge. */
+export interface InboxSummary {
+  all: number
+  inbox: number
+  unread: number
+  awaiting_reply: number
+  mine: number
+  unassigned: number
+  needs_help: number
+  longest_wait_minutes: number | null
+}
+
 export interface Message {
   id: string
   conversation_id: string
+  sender?: MessageSender
   body: string
   body_html: string | null
   preview: string
