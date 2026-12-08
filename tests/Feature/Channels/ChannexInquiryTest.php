@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Channels;
 
+use App\Domain\Agents\Jobs\ReplyToGuestAutomatically;
+use App\Domain\Agents\Services\AgentBriefStore;
 use App\Domain\Channels\Models\ChannelAccount;
 use App\Domain\Channels\Models\ChannelListing;
 use App\Domain\Channels\Services\ChannelPuller;
@@ -20,7 +22,9 @@ use App\Domain\Reservations\Models\ReservationNight;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 /**
@@ -62,6 +66,9 @@ class ChannexInquiryTest extends TestCase
     private array $revisions = [];
 
     private CarbonImmutable $lastMessageAt;
+
+    /** Whether the guest wrote the thread's last message, unanswered. */
+    private bool $guestLast = false;
 
     protected function setUp(): void
     {
@@ -214,6 +221,82 @@ class ChannexInquiryTest extends TestCase
 
     // ------------------------------------------------------------------
 
+    /*
+     * Inquiries and pre-approvals Habitat could not place before arrive with
+     * this change, some a day or more old. They are imported so they can be
+     * seen, and nothing is done with them: no automatic reply, no Needs help
+     * flag, no notification. Only what arrives after go-live is acted on.
+     */
+    public function test_a_thread_from_before_go_live_is_shown_and_nothing_is_done_with_it(): void
+    {
+        Queue::fake([ReplyToGuestAutomatically::class]);
+        $this->replyAutomaticallySince(now()->subDays(3));
+        $this->goLiveAt(now()->subMinutes(30));
+        $this->guestLast = true;
+        $this->fakeChannex(status: 'pre_approved', lastMessageAt: now()->subHours(6));
+
+        $this->app->make(ChannelPuller::class)->pull($this->account);
+
+        // Visible: the pre-approval, its guest and the guest's message.
+        $reservation = Reservation::query()->where('external_reservation_id', 'inquiry:'.self::EVENT)->firstOrFail();
+        $this->assertSame(ReservationStatus::PreApproved, $reservation->status);
+        $conversation = Conversation::query()->where('external_thread_id', self::THREAD)->firstOrFail();
+        $this->assertSame($reservation->getKey(), $conversation->reservation_id);
+        $this->assertSame(['Is the Grey room free in January?'], $conversation->messages()->pluck('body')->all());
+
+        // And left alone.
+        Queue::assertNotPushed(ReplyToGuestAutomatically::class);
+        $this->assertNull($conversation->needs_human_at);
+        $this->assertSame(0, DB::table('notifications')->count());
+    }
+
+    public function test_a_message_after_go_live_is_acted_on_as_before(): void
+    {
+        Queue::fake([ReplyToGuestAutomatically::class]);
+        $this->replyAutomaticallySince(now()->subDays(3));
+        $this->goLiveAt(now()->subHour());
+        $this->guestLast = true;
+        $this->fakeChannex(lastMessageAt: now()->subMinutes(2));
+
+        $this->app->make(ChannelPuller::class)->pull($this->account);
+
+        Queue::assertPushed(ReplyToGuestAutomatically::class, 1);
+    }
+
+    public function test_with_go_live_not_yet_recorded_nothing_already_written_is_acted_on(): void
+    {
+        Queue::fake([ReplyToGuestAutomatically::class]);
+        $this->replyAutomaticallySince(now()->subDays(3));
+        // A worker can run the new code a moment before the deploy records
+        // go-live. Then only what arrives from now on counts.
+        DB::table('platform_settings')->where('key', 'channels.act_on_messages_from')->delete();
+        $this->guestLast = true;
+        $this->fakeChannex(lastMessageAt: now()->subMinutes(2));
+
+        $this->app->make(ChannelPuller::class)->pull($this->account);
+
+        Queue::assertNotPushed(ReplyToGuestAutomatically::class);
+    }
+
+    private function goLiveAt(\DateTimeInterface $at): void
+    {
+        DB::table('platform_settings')->updateOrInsert(
+            ['key' => 'channels.act_on_messages_from'],
+            ['value' => json_encode(['value' => CarbonImmutable::instance($at)->toIso8601String()]), 'updated_at' => now(), 'created_at' => now()],
+        );
+    }
+
+    private function replyAutomaticallySince(\DateTimeInterface $since): void
+    {
+        $property = $this->grey->property;
+        $this->actingAsUser($this->createUser($this->organization), $this->organization);
+        app(AgentBriefStore::class)->save($property, ['enabled' => true, 'automatic_guest_replies' => true, 'auto_send' => ['amenity'], 'may_do' => ['send_message']]);
+
+        $settings = $property->fresh()->settings;
+        $settings['agent']['automatic_replies_since'] = CarbonImmutable::instance($since)->toIso8601String();
+        $property->forceFill(['settings' => $settings])->save();
+    }
+
     private function link(string $roomType, Listing $listing): void
     {
         ChannelListing::query()->create([
@@ -257,10 +340,12 @@ class ChannexInquiryTest extends TestCase
         Http::fake([
             '*/message_threads/'.self::THREAD.'/messages*' => fn (Request $request) => $request->method() === 'POST'
                 ? Http::response(['data' => ['type' => 'message', 'id' => 'sent-1', 'attributes' => ['message' => 'January is free.', 'sender' => 'property']]])
-                : Http::response($this->page([
-                    $this->message('m-1', 'How long can a guest stay?', 'guest', $stamp($this->lastMessageAt->subHours(16))),
-                    $this->message('m-2', 'There is no maximum stay.', 'property', $stamp($this->lastMessageAt)),
-                ])),
+                : Http::response($this->page($this->guestLast
+                    ? [$this->message('m-1', 'Is the Grey room free in January?', 'guest', $stamp($this->lastMessageAt))]
+                    : [
+                        $this->message('m-1', 'How long can a guest stay?', 'guest', $stamp($this->lastMessageAt->subHours(16))),
+                        $this->message('m-2', 'There is no maximum stay.', 'property', $stamp($this->lastMessageAt)),
+                    ])),
             '*/message_threads*' => fn () => Http::response($this->page([[
                 'type' => 'message_thread',
                 'id' => self::THREAD,
@@ -268,7 +353,7 @@ class ChannexInquiryTest extends TestCase
                     'title' => 'Delicia',
                     'is_closed' => false,
                     'provider' => 'AirBNB',
-                    'message_count' => 2,
+                    'message_count' => $this->guestLast ? 1 : 2,
                     'last_message_received_at' => $stamp($this->lastMessageAt),
                     'meta' => ['listing_id' => '1745052372130400264', 'reservation_live_feed_event_id' => self::EVENT],
                 ],
