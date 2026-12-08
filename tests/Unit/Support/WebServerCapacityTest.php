@@ -21,6 +21,13 @@ use Tests\TestCase;
  */
 class WebServerCapacityTest extends TestCase
 {
+    /**
+     * These tests read files and configuration only. The unit suite runs
+     * before any test has migrated the database, so there are no tables to
+     * seed reference data into.
+     */
+    protected function seedReferenceData(): void {}
+
     public function test_the_web_server_sets_its_own_thread_count(): void
     {
         $caddyfile = (string) file_get_contents(base_path('docker/Caddyfile'));
