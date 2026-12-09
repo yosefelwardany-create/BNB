@@ -199,6 +199,56 @@ class AuthenticationTest extends TestCase
         $this->getJson('/api/v1/auth/me')->assertStatus(401);
     }
 
+    public function test_a_signed_out_api_call_is_answered_401_whatever_it_accepts(): void
+    {
+        // A browser, a script with no Accept header and a stale token all used
+        // to get a 500 ("Route [login] not defined") instead of a plain 401.
+        $this->get('/api/v1/auth/me')->assertStatus(401)->assertJsonPath('message', 'Unauthenticated.');
+        $this->get('/api/v1/auth/me', ['Accept' => 'text/html'])->assertStatus(401);
+        $this->get('/api/v1/auth/me', ['Authorization' => 'Bearer not-a-real-token'])->assertStatus(401);
+    }
+
+    public function test_a_signed_in_api_answer_says_how_long_its_database_reads_took(): void
+    {
+        $organization = $this->createOrganization();
+        $user = $this->createUser($organization, [RoleRegistry::STAFF]);
+
+        $timing = $this->actingAsUser($user, $organization)->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->headers->get('Server-Timing');
+
+        $this->assertMatchesRegularExpression('/^db;dur=\d+(\.\d+)?;desc="\d+ queries", app;dur=\d+(\.\d+)?$/', (string) $timing);
+
+        // Nobody who is signed out is told anything about the server.
+        $this->app['auth']->forgetGuards();
+        $this->assertNull($this->getJson('/api/v1/auth/me')->assertStatus(401)->headers->get('Server-Timing'));
+    }
+
+    public function test_a_token_records_its_use_at_most_every_few_minutes(): void
+    {
+        $organization = $this->createOrganization();
+        $user = $this->createUser($organization, [RoleRegistry::STAFF]);
+        $token = $user->createToken('phone');
+        $accessToken = $token->accessToken;
+
+        $this->travelTo(now()->startOfMinute());
+        $this->withHeader('Authorization', 'Bearer '.$token->plainTextToken)->getJson('/api/v1/auth/me')->assertOk();
+        $first = $accessToken->fresh()->last_used_at;
+        $this->assertNotNull($first);
+
+        // A minute later the stored time stays put: no write on every request.
+        $this->travel(1)->minutes();
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer '.$token->plainTextToken)->getJson('/api/v1/auth/me')->assertOk();
+        $this->assertTrue($first->equalTo($accessToken->fresh()->last_used_at));
+
+        // Once the window has passed it is brought up to date again.
+        $this->travel(5)->minutes();
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer '.$token->plainTextToken)->getJson('/api/v1/auth/me')->assertOk();
+        $this->assertTrue($accessToken->fresh()->last_used_at->greaterThan($first));
+    }
+
     public function test_a_user_cannot_act_on_an_organization_they_do_not_belong_to(): void
     {
         $home = $this->createOrganization(['name' => 'Home Company']);

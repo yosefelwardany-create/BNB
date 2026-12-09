@@ -8,6 +8,7 @@ use App\Domain\Operations\Models\Team;
 use App\Domain\Organization\Models\Organization;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Users\Enums\MembershipStatus;
+use App\Domain\Users\Services\AccessControl;
 use App\Support\Concerns\BelongsToOrganization;
 use App\Support\Models\BaseModel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -32,6 +33,20 @@ class Membership extends BaseModel
     use BelongsToOrganization, HasFactory;
 
     protected $table = 'memberships';
+
+    protected static function booted(): void
+    {
+        // Access checks keep the memberships a request has read. A change to
+        // one drops them, so the next check reads it as it now is.
+        $forget = static function (): void {
+            if (app()->resolved(AccessControl::class)) {
+                app(AccessControl::class)->flushMemo();
+            }
+        };
+
+        static::saved($forget);
+        static::deleted($forget);
+    }
 
     protected $fillable = [
         'organization_id',

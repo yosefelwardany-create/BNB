@@ -10,6 +10,7 @@ use App\Domain\Availability\DataObjects\DayAvailability;
 use App\Domain\Availability\Exceptions\DatesUnavailableException;
 use App\Domain\Availability\Models\CalendarBlock;
 use App\Domain\Availability\Models\CalendarDay;
+use App\Domain\Availability\Support\CalendarWindow;
 use App\Domain\Listings\Models\Listing;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Properties\Models\Unit;
@@ -119,18 +120,21 @@ class AvailabilityEngine
      *
      * @return list<DayAvailability>
      */
-    public function calendar(Listing $listing, CarbonImmutable $from, CarbonImmutable $to): array
+    public function calendar(Listing $listing, CarbonImmutable $from, CarbonImmutable $to, ?CalendarWindow $window = null): array
     {
         $property = $listing->property;
         $fromDate = $from->toDateString();
         $toDate = $to->toDateString();
 
-        $unitIds = $this->unitIdsForListing($listing);
-        $capacity = $this->listingInventoryCount($listing);
+        // Rows read once for a whole grid, when they cover these nights.
+        $window = $window?->covers($fromDate, $toDate) ? $window : null;
 
-        $occupancy = $this->occupancyByDate($property, $unitIds, $fromDate, $toDate, $listing);
+        $unitIds = $this->unitIdsForListing($listing, $window);
+        $capacity = $this->listingInventoryCount($listing, $window);
 
-        $overrides = CalendarDay::query()
+        $occupancy = $this->occupancyByDate($property, $unitIds, $fromDate, $toDate, $listing, $window);
+
+        $overrides = $window?->days($listing, $fromDate, $toDate) ?? CalendarDay::query()
             ->where('listing_id', $listing->getKey())
             ->between($fromDate, $toDate)
             ->get()
@@ -481,8 +485,9 @@ class AvailabilityEngine
         string $from,
         string $to,
         ?Listing $listing = null,
+        ?CalendarWindow $window = null,
     ): array {
-        $reservations = Reservation::query()
+        $reservations = $window?->reservations((string) $property->getKey(), $unitIds, $from, $to) ?? Reservation::query()
             ->select(['id', 'unit_id', 'check_in_date', 'check_out_date', 'listing_id'])
             ->where('property_id', $property->getKey())
             ->blocking()
@@ -496,7 +501,7 @@ class AvailabilityEngine
             })
             ->get();
 
-        $blocks = CalendarBlock::query()
+        $blocks = $window?->blocks((string) $property->getKey(), $unitIds, $from, $to) ?? CalendarBlock::query()
             ->select(['id', 'unit_id', 'start_date', 'end_date'])
             ->where('property_id', $property->getKey())
             ->overlapping($from, $to)
@@ -567,13 +572,16 @@ class AvailabilityEngine
     /**
      * How many sellable things a listing represents.
      */
-    private function listingInventoryCount(Listing $listing): int
+    private function listingInventoryCount(Listing $listing, ?CalendarWindow $window = null): int
     {
         return match ($listing->inventoryScope()) {
             'unit' => $listing->unit?->isSellable() ? 1 : 0,
-            'unit_type' => $listing->unitType?->sellableUnitCount() ?? 0,
+            'unit_type' => $listing->unitType === null ? 0 : ($window !== null
+                ? count($window->sellableUnitsOfType((string) $listing->unit_type_id))
+                : $listing->unitType->sellableUnitCount()),
             default => $listing->property?->tracksAvailabilityPerUnit()
-                ? Unit::query()->where('property_id', $listing->property_id)->sellable()->count()
+                ? ($window?->sellableUnitsOfProperty((string) $listing->property_id)
+                    ?? Unit::query()->where('property_id', $listing->property_id)->sellable()->count())
                 : 1,
         };
     }
@@ -581,11 +589,11 @@ class AvailabilityEngine
     /**
      * @return list<string>|null
      */
-    private function unitIdsForListing(Listing $listing): ?array
+    private function unitIdsForListing(Listing $listing, ?CalendarWindow $window = null): ?array
     {
         return match ($listing->inventoryScope()) {
             'unit' => [$listing->unit_id],
-            'unit_type' => Unit::query()
+            'unit_type' => $window?->sellableUnitsOfType((string) $listing->unit_type_id) ?? Unit::query()
                 ->where('unit_type_id', $listing->unit_type_id)
                 ->sellable()
                 ->pluck('id')

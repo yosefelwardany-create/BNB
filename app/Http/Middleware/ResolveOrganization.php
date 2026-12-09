@@ -8,6 +8,7 @@ use App\Domain\Organization\Models\Organization;
 use App\Domain\Platform\Services\PlatformSettings;
 use App\Domain\Users\Models\Membership;
 use App\Domain\Users\Models\User;
+use App\Domain\Users\Services\AccessControl;
 use App\Support\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
@@ -37,7 +38,18 @@ class ResolveOrganization
     public function __construct(
         private readonly TenantContext $tenancy,
         private readonly PlatformSettings $settings,
+        private readonly AccessControl $access,
     ) {}
+
+    /**
+     * The active membership read while resolving the organization, kept so the
+     * request reads it once: it was read three times (does it exist, load it,
+     * then again for each permission check), each a round trip to a database
+     * measured at well over a hundred milliseconds away.
+     */
+    private ?Membership $membership = null;
+
+    private ?string $membershipOf = null;
 
     /**
      * @param  string|null  $mode  Pass `optional` to allow a request with no
@@ -54,6 +66,10 @@ class ResolveOrganization
      */
     public function handle(Request $request, Closure $next, ?string $mode = null): Response
     {
+        // What an earlier request in the same process learned about access is
+        // not this request's to reuse (a queue worker or a test runs many).
+        $this->access->flushMemo();
+
         $user = $request->user();
 
         if (! $user instanceof User) {
@@ -114,10 +130,13 @@ class ResolveOrganization
             );
         }
 
+        $membership = $this->membershipFor($user, $organization);
+
         $this->tenancy->set($organization);
+        $this->access->rememberMembership($user, $organization, $membership);
 
         $request->attributes->set('organization', $organization);
-        $request->attributes->set('membership', $this->membershipFor($user, $organization));
+        $request->attributes->set('membership', $membership);
 
         $response = $next($request);
 
@@ -135,9 +154,18 @@ class ResolveOrganization
      */
     private function membershipFor(User $user, Organization $organization): ?Membership
     {
-        return Membership::query()
+        $key = $user->getKey().':'.$organization->getKey();
+
+        if ($this->membershipOf === $key) {
+            return $this->membership;
+        }
+
+        $this->membershipOf = $key;
+
+        // Roles are not loaded here: nothing reads them from the request, and
+        // the permission check loads what it needs itself, cached.
+        return $this->membership = Membership::query()
             ->withoutGlobalScope('organization')
-            ->with('roles')
             ->where('user_id', $user->getKey())
             ->where('organization_id', $organization->getKey())
             ->where('status', 'active')
@@ -214,14 +242,7 @@ class ResolveOrganization
             return;
         }
 
-        $isMember = Membership::query()
-            ->withoutGlobalScope('organization')
-            ->where('user_id', $user->getKey())
-            ->where('organization_id', $organization->getKey())
-            ->where('status', 'active')
-            ->exists();
-
-        if (! $isMember) {
+        if ($this->membershipFor($user, $organization) === null) {
             // Deliberately the same message as "does not exist" so that the
             // endpoint cannot be used to discover which organizations exist.
             throw new AccessDeniedHttpException('The requested organization does not exist.');

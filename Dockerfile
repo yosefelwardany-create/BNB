@@ -22,6 +22,11 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
+# A Brotli and a gzip copy of each built file, which the web server sends as
+# they are (see the Caddyfile) rather than compressing every response.
+COPY docker/precompress.mjs /tmp/precompress.mjs
+RUN node /tmp/precompress.mjs /public/app
+
 FROM node:22-alpine AS timezone
 WORKDIR /timezone
 COPY tools/timezone/package.json tools/timezone/package-lock.json ./

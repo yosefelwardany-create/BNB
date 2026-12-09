@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Pricing\Services;
 
 use App\Domain\Availability\Models\CalendarDay;
+use App\Domain\Availability\Support\CalendarWindow;
 use App\Domain\Listings\Models\Listing;
 use App\Domain\Pricing\DataObjects\NightPrice;
 use App\Domain\Pricing\DataObjects\PriceLine;
@@ -126,6 +127,7 @@ class PricingEngine
         CarbonImmutable $to,
         ?RatePlan $ratePlan = null,
         array $withoutRuleIds = [],
+        ?CalendarWindow $window = null,
     ): array {
         $context = new PricingContext(
             listing: $listing,
@@ -143,7 +145,7 @@ class PricingEngine
 
         $rates = [];
 
-        foreach ($this->priceNights($context, $listing->currency, $withoutRuleIds) as $night) {
+        foreach ($this->priceNights($context, $listing->currency, $withoutRuleIds, window: $window) as $night) {
             $rates[$night->date] = $night->rate;
         }
 
@@ -206,31 +208,37 @@ class PricingEngine
      * @param  list<string>  $withoutRuleIds  Rules to price as if absent.
      * @return list<NightPrice>
      */
-    private function priceNights(PricingContext $context, string $currency, array $withoutRuleIds = [], bool $rulesOnly = false): array
+    private function priceNights(PricingContext $context, string $currency, array $withoutRuleIds = [], bool $rulesOnly = false, ?CalendarWindow $window = null): array
     {
         $listing = $context->listing;
+        $checkIn = $context->checkIn->toDateString();
+        $checkOut = $context->checkOut->toDateString();
+
+        // A calendar grid reads every listing's rows at once; a stay outside
+        // what it read is read here as usual.
+        $window = $window?->covers($checkIn, $checkOut) ? $window : null;
 
         // Rules and overrides are loaded once for the whole stay rather than
         // per night: a 30-night booking should not mean 30 round trips.
-        $rules = PricingRule::query()
+        $rules = ($window?->rules($listing) ?? PricingRule::query()
             ->applicableTo($listing)
-            ->get()
+            ->get())
             ->filter(fn (PricingRule $rule): bool => $rule->isInForce($context->bookedOn())
                 && $this->ruleAppliesToChannel($rule, $context->channel)
                 && ! in_array((string) $rule->getKey(), $withoutRuleIds, true))
             ->values();
 
-        $overrides = $rulesOnly ? collect() : CalendarDay::query()
+        $overrides = $rulesOnly ? collect() : ($window?->days($listing, $checkIn, $checkOut) ?? CalendarDay::query()
             ->where('listing_id', $listing->getKey())
-            ->between($context->checkIn->toDateString(), $context->checkOut->toDateString())
+            ->between($checkIn, $checkOut)
             ->get()
-            ->keyBy(fn (CalendarDay $day): string => $day->calendar_date->toDateString());
+            ->keyBy(fn (CalendarDay $day): string => $day->calendar_date->toDateString()));
 
-        $pricing = $rulesOnly ? null : PropertyPricing::forListing($listing);
+        $pricing = $rulesOnly ? null : ($window !== null ? $window->pricing($listing) : PropertyPricing::forListing($listing));
         $floor = $pricing?->floorIn($currency);
 
         $automatic = $pricing?->isAutomatic() === true
-            ? AutomaticNightRate::query()
+            ? $window?->automatic($listing, $checkIn, $checkOut) ?? AutomaticNightRate::query()
                 ->forOrganization($listing->organization_id)
                 ->where('listing_id', $listing->getKey())
                 ->where('night', '>=', $context->checkIn->toDateString())
