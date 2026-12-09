@@ -99,6 +99,15 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Exchange rates: each account's daily rates from its chosen source (Bank
+    // of Canada or the ECB), after both publish (about 21:30 and 15:00 UTC).
+    // The morning run is a retry: the fetch is idempotent, and one that failed
+    // overnight kept the last good rates and said so in Settings > Currencies.
+    $schedule->command('currencies:fetch-rates')
+        ->twiceDailyAt(10, 22, 17)
+        ->withoutOverlapping()
+        ->onOneServer();
+
     // Owner accounting: generate draft statements for periods that have closed.
     $schedule->command('owner-statements:generate-due')
         ->dailyAt('02:00')
