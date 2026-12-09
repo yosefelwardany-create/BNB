@@ -142,12 +142,6 @@ class ReplyToGuestAutomatically implements ShouldQueue
         $message->refresh()->update(['metadata' => [...($message->metadata ?? []), 'automatic_reply' => [
             'status' => $status, 'detail' => $detail, 'reply_id' => $replyId, 'updated_at' => now()->toISOString(),
         ]]]);
-        // Held or failed: a guest is waiting on a person now. Flagged on the
-        // conversation so the inbox can show and count it; nothing about what
-        // the agent sends changes.
-        if (in_array($status, ['held', 'failed'], true) && $message->conversation !== null) {
-            app(Handoffs::class)->flag($message->conversation, $detail);
-        }
 
         if ($status !== 'sending') {
             AgentActivity::record(['organization_id' => $message->organization_id, 'property_id' => $message->conversation->property_id,
@@ -155,6 +149,14 @@ class ReplyToGuestAutomatically implements ShouldQueue
                 'summary' => $detail, 'detail' => $this->what($message, $status, $replyId, $answer), 'is_autonomous' => true]);
 
             $this->tell($message, $status, $detail, $answer?->reply);
+        }
+
+        // Held or failed: a guest is waiting on a person now. Flagged on the
+        // conversation so the inbox can show and count it; nothing about what
+        // the agent sends changes. After the activity row, because the
+        // suggestions this queues read the held draft from it.
+        if (in_array($status, ['held', 'failed'], true) && $message->conversation !== null) {
+            app(Handoffs::class)->flag($message->conversation, $detail, $message, $status);
         }
     }
 

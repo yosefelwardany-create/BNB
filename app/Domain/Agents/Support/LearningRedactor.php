@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domain\Agents\Support;
 
+use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Models\Message;
+
 /**
  * Takes guest details out of text the learning review reads and writes.
  *
@@ -42,6 +45,66 @@ final class LearningRedactor
         private readonly array $names = [],
         private readonly array $references = [],
     ) {}
+
+    /**
+     * A redactor that knows one conversation's guest: their names as the
+     * records hold them, their booking's codes and their contact details.
+     */
+    public static function forConversation(Conversation $conversation): self
+    {
+        [$names, $references] = self::identifiersOf($conversation);
+
+        return new self($names, $references);
+    }
+
+    /**
+     * The guest's names and references on one conversation, to hide.
+     *
+     * @return array{0: list<string>, 1: list<string>}
+     */
+    public static function identifiersOf(Conversation $conversation): array
+    {
+        $conversation->loadMissing(['guest', 'reservation']);
+
+        $guest = $conversation->guest;
+        $reservation = $conversation->reservation;
+
+        $authors = Message::query()
+            ->where('conversation_id', $conversation->getKey())
+            ->where('direction', Message::INBOUND)
+            ->whereNotNull('author_name')
+            ->distinct()
+            ->limit(10)
+            ->pluck('author_name')
+            ->all();
+
+        $names = array_filter([
+            $guest?->fullName(),
+            $guest?->display_name,
+            $guest?->first_name,
+            $guest?->last_name,
+            ...$authors,
+        ], static fn (mixed $name): bool => is_string($name) && trim($name) !== '');
+
+        // Each word of a full name too, so "Delicia" is caught where only
+        // "Delicia Moreau" was on record.
+        foreach ($names as $name) {
+            foreach (preg_split('/\s+/u', trim($name)) ?: [] as $part) {
+                $names[] = $part;
+            }
+        }
+
+        $references = array_filter([
+            $reservation?->confirmation_code,
+            $reservation?->external_confirmation_code,
+            $reservation?->external_reservation_id,
+            $guest?->email,
+            $guest?->phone,
+            $guest?->secondary_phone,
+        ], static fn (mixed $value): bool => is_string($value) && trim($value) !== '');
+
+        return [array_values(array_unique($names)), array_values(array_unique($references))];
+    }
 
     /**
      * @param  list<string>  $names

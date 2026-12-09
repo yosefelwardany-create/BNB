@@ -1291,3 +1291,146 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .inquiry-answer {
   margin: 8px 16px 0;
 }
+
+/*
+ * Three replies the agent prepared for a guest message it did not answer.
+ *
+ * Drawn as choices rather than messages: one panel, dashed cards, and an
+ * indigo edge like the agent's other marks, so nobody reads any of them as
+ * something the guest received. Under a held notice it hangs off the message
+ * the way the notice does; under the hand-off banner it lines up with it.
+ */
+.suggestions {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--indigo);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+.suggestions--under-message { margin: -4px 0 0 12px; }
+.suggestions--under-banner { margin: 12px 20px 0; }
+.suggestions--failed { border-left-color: var(--rose); }
+.suggestions__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.suggestions__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 13px;
+}
+.suggestions__title svg { color: var(--indigo); }
+.suggestions__hint { flex: 1 1 220px; }
+.suggestions__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  transition: border-color var(--dur-1) ease, background var(--dur-1) ease;
+}
+.suggestion:hover,
+.suggestion:focus-within { border-color: var(--indigo); }
+.suggestion--editing {
+  border-style: solid;
+  border-color: var(--indigo);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--indigo-subtle);
+}
+.suggestion__label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.suggestion__edited {
+  color: var(--indigo);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.suggestion__text {
+  flex: 1;
+  margin: 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Reads as text, edits on a click: the whole paragraph is the button. */
+button.suggestion__text--read {
+  appearance: none;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: text;
+}
+button.suggestion__text--read:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: var(--radius-xs);
+}
+textarea.suggestion__text {
+  width: 100%;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+}
+textarea.suggestion__text:focus { outline: none; border-color: var(--indigo); }
+.suggestion__actions { display: flex; justify-content: flex-end; gap: 6px; }
+.suggestion--placeholder {
+  min-height: 88px;
+  border-style: solid;
+  border-color: var(--border);
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--indigo-subtle) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%;
+  animation: suggestion-shimmer 1.6s ease-in-out infinite;
+}
+@keyframes suggestion-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .suggestion--placeholder { animation: none; }
+}
+:root[data-theme='dark'] .suggestion { background: rgb(255 255 255 / 3%); }
+:root[data-theme='dark'] .suggestion--editing { background: var(--surface-2); }
+:root[data-theme='dark'] textarea.suggestion__text { background: var(--bg-subtle); }
+
+/* The mark on an agent activity row that says what kind of row it is. */
+.activity__icon {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -2px;
+  color: var(--indigo);
+}

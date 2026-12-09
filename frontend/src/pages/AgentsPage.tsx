@@ -23,6 +23,7 @@ import { AgentSectionNav, AgentStage } from '@/components/AgentStage'
 import { BotAvatarGlyph } from '@/components/BotAvatarGlyph'
 import { hasBotAvatar } from '@/lib/botAvatars'
 import { AgentActivityLog } from '@/components/AgentActivityLog'
+import { AgentReplyExamples } from '@/components/AgentReplyExamples'
 import { AgentKnowledge } from '@/components/AgentKnowledge'
 import { LinkField } from '@/components/LinkChip'
 import { PropertyKnowledgeBase } from '@/components/PropertyKnowledgeBase'
@@ -268,6 +269,8 @@ function AgentWorkspace({
             )}
 
             <SettingsGroup section="activity">
+              {/* Beside the log that says when each was learned. */}
+              <AgentReplyExamples propertyId={propertyId} mayEdit={mayConfigure} />
               <AgentActivityLog propertyId={propertyId} />
             </SettingsGroup>
           </>

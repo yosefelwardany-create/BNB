@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { History, ShieldAlert } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { GraduationCap, History, ShieldAlert } from 'lucide-react'
 import { api } from '@/api/client'
 import type { AgentActivity } from '@/api/types'
 import { Chip } from '@/components/Chip'
@@ -16,13 +17,19 @@ import { formatMoment } from '@/lib/datetime'
  *
  * Nothing here is editable. An activity row is what happened.
  */
-const KINDS: Record<AgentActivity['kind'], { label: string; colour: 'emerald' | 'amber' | 'rose' | 'slate' }> = {
+const KINDS: Record<
+  AgentActivity['kind'],
+  { label: string; colour: 'emerald' | 'amber' | 'rose' | 'slate' | 'indigo' }
+> = {
   asked: { label: 'Asked', colour: 'slate' },
   answered: { label: 'Answered', colour: 'emerald' },
   drafted: { label: 'Drafted', colour: 'slate' },
   held: { label: 'Held for a person', colour: 'amber' },
+  acted: { label: 'Acted', colour: 'emerald' },
   failed: { label: 'No answer', colour: 'rose' },
   expired: { label: 'Timed out', colour: 'slate' },
+  // A person answered a guest it handed over, and it kept how.
+  learned_from_reply: { label: 'Learned from a reply', colour: 'indigo' },
 }
 
 export function AgentActivityLog({ propertyId }: { propertyId: string }) {
@@ -65,11 +72,24 @@ export function AgentActivityLog({ propertyId }: { propertyId: string }) {
             return (
               <div key={row.id} className="row row--between bordered p-2">
                 <span className="stack stack--tight">
-                  <span className="small">{row.summary}</span>
+                  <span className="small">
+                    {row.kind === 'learned_from_reply' && (
+                      <GraduationCap size={13} aria-hidden className="activity__icon" />
+                    )}
+                    {row.summary}
+                  </span>
                   <span className="small faint">
                     {row.agent_name ?? 'The agent'}
                     {row.occurred_at !== null && <> · {formatMoment(row.occurred_at)}</>}
-                    {row.actor !== undefined && row.actor !== null && <> · asked by {row.actor}</>}
+                    {row.actor !== undefined && row.actor !== null && (
+                      <> · {row.kind === 'learned_from_reply' ? 'sent by' : 'asked by'} {row.actor}</>
+                    )}
+                    {row.url != null && (
+                      <>
+                        {' · '}
+                        <Link to={row.url}>Open the conversation</Link>
+                      </>
+                    )}
                   </span>
                 </span>
 

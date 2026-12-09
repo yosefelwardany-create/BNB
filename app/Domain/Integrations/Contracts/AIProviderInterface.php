@@ -9,6 +9,7 @@ use App\Domain\Integrations\DataObjects\AICompletion;
 use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 
 /**
@@ -47,6 +48,16 @@ interface AIProviderInterface
      * Draft a reply to a guest in the organization's voice.
      */
     public function draftReply(AIMessageContext $context, ?string $instruction = null): AICompletion;
+
+    /**
+     * Several different replies to the guest's latest message, in one request,
+     * for a person to choose between and edit.
+     *
+     * Never sent by anything: the caller shows them to a person, and a reply
+     * reaches a guest only when somebody clicks send. One that cannot do this
+     * throws {@see AIProviderUnavailableException}.
+     */
+    public function suggestReplies(AIMessageContext $context, string $instruction, int $count): AIReplySuggestions;
 
     /**
      * Summarise a conversation for a manager picking it up mid-thread.

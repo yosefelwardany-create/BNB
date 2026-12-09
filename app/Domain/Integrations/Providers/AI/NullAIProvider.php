@@ -10,6 +10,7 @@ use App\Domain\Integrations\DataObjects\AICompletion;
 use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 
 /**
@@ -42,6 +43,11 @@ class NullAIProvider implements AIProviderInterface
     }
 
     public function draftReply(AIMessageContext $context, ?string $instruction = null): AICompletion
+    {
+        throw $this->unavailable();
+    }
+
+    public function suggestReplies(AIMessageContext $context, string $instruction, int $count): AIReplySuggestions
     {
         throw $this->unavailable();
     }
