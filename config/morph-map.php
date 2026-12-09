@@ -1,10 +1,13 @@
 <?php
 
 declare(strict_types=1);
+use App\Domain\Accounting\Models\CurrencySettings;
+use App\Domain\Accounting\Models\ExchangeRateOverride;
 use App\Domain\Accounting\Models\Invoice;
 use App\Domain\Accounting\Models\JournalEntry;
 use App\Domain\Accounting\Models\JournalLine;
 use App\Domain\Accounting\Models\LedgerAccount;
+use App\Domain\Accounting\Models\OrganizationCurrency;
 use App\Domain\Api\Models\ApiKey;
 use App\Domain\Audit\Models\AuditLog;
 use App\Domain\Automation\Models\AutomationRule;
@@ -214,4 +217,9 @@ return [
     'import_batch' => ImportBatch::class,
     'saved_report' => SavedReport::class,
     'website_page' => WebsitePage::class,
+
+    // Currencies (Settings > Currencies)
+    'organization_currency' => OrganizationCurrency::class,
+    'currency_settings' => CurrencySettings::class,
+    'exchange_rate_override' => ExchangeRateOverride::class,
 ];

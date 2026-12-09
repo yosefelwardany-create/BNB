@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Integrations\Providers\ExchangeRates;
 
+use App\Console\Commands\FetchExchangeRates;
+use App\Domain\Accounting\DataObjects\RateObservation;
 use App\Domain\Accounting\Models\ExchangeRate;
 use App\Domain\Integrations\Contracts\ExchangeRateProviderInterface;
 use Carbon\CarbonImmutable;
@@ -13,12 +15,12 @@ use Carbon\CarbonImmutable;
  *
  * A working implementation rather than a stub: it answers from real stored data,
  * handles the inverse pair, and refuses what it does not know. What it does not
- * do is *fetch* anything — the rates get there by import or by hand.
+ * do is *fetch* anything at the moment of conversion. The rates get there from
+ * the daily fetch ({@see FetchExchangeRates}, each account's source in
+ * Settings > Currencies), by import, or by hand.
  *
- * So `isLive()` is false, and the reason says what is missing. This is the same
- * shape as every other integration here: the whole conversion path is exercised
- * for real, and the platform is honest that nobody is subscribing to a rate feed
- * on the customer's behalf.
+ * So `isLive()` stays false — a conversion never waits on a market feed, and
+ * converts at the stored rate for its date — and the reason says so.
  *
  * Three behaviours worth naming:
  *
@@ -49,19 +51,35 @@ class StoredRateProvider implements ExchangeRateProviderInterface
 
     public function simulationReason(): ?string
     {
-        return 'Rates are read from this platform\'s own table and are not fetched from a '
-            .'market feed. Import them, or set EXCHANGE_RATE_PROVIDER to a provider that '
-            .'subscribes to one.';
+        return 'Rates are read from this platform\'s own table, not asked of a market feed '
+            .'at the moment of conversion. The table is filled once a day from each account\'s '
+            .'chosen source (Settings > Currencies) and by rates recorded by hand.';
     }
 
     public function rate(string $from, string $to, ?CarbonImmutable $on = null): ?float
     {
+        // Not a lookup, and must not be able to fail.
+        if (strtoupper($from) === strtoupper($to)) {
+            return 1.0;
+        }
+
+        return $this->observation($from, $to, $on)?->rate;
+    }
+
+    /**
+     * The same answer as `rate()`, with the row it came from: its date and
+     * its source, so a screen can say which rate it converted at.
+     *
+     * `rate()` is this and nothing else, so the calendar's "≈" figures and
+     * the accounting can never be read off two different rules.
+     */
+    public function observation(string $from, string $to, ?CarbonImmutable $on = null): ?RateObservation
+    {
         $from = strtoupper($from);
         $to = strtoupper($to);
 
-        // Not a lookup, and must not be able to fail.
         if ($from === $to) {
-            return 1.0;
+            return new RateObservation($from, $to, 1.0, null, 'parity');
         }
 
         $on ??= CarbonImmutable::today();
@@ -69,10 +87,10 @@ class StoredRateProvider implements ExchangeRateProviderInterface
         $direct = ExchangeRate::query()
             ->forPair($from, $to)
             ->asOf($on)
-            ->value('rate');
+            ->first();
 
         if ($direct !== null) {
-            return (float) $direct;
+            return new RateObservation($from, $to, (float) $direct->rate, $direct->rate_date, (string) $direct->source);
         }
 
         // Derived rather than requiring both halves of every pair to be stored:
@@ -80,10 +98,10 @@ class StoredRateProvider implements ExchangeRateProviderInterface
         $inverse = ExchangeRate::query()
             ->forPair($to, $from)
             ->asOf($on)
-            ->value('rate');
+            ->first();
 
-        if ($inverse !== null && (float) $inverse > 0.0) {
-            return 1.0 / (float) $inverse;
+        if ($inverse !== null && (float) $inverse->rate > 0.0) {
+            return new RateObservation($from, $to, 1.0 / (float) $inverse->rate, $inverse->rate_date, (string) $inverse->source, inverted: true);
         }
 
         // Unknown. Returning 1.0 here would be the worst available answer:
