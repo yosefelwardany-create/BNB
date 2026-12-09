@@ -11,6 +11,7 @@ import type {
   MessageSender,
   Paginated,
   ScheduledMessage,
+  ThreadTopic,
 } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
@@ -21,7 +22,8 @@ import { usePropertyOptions } from '@/lib/options'
 import { toast } from '@/lib/toast'
 import { useRecordDialog } from '@/lib/useRecordDialog'
 import { channelLabel } from '@/lib/channelLabel'
-import { formatDateRange, formatDateTime } from '@/lib/format'
+import { formatDateRange } from '@/lib/format'
+import { formatCompact, formatMoment, zoneLabel } from '@/lib/datetime'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -36,6 +38,47 @@ const FILTERS: { value: string; label: string; count?: keyof InboxSummary }[] = 
   { value: 'unassigned', label: 'Unassigned', count: 'unassigned' },
   { value: 'archived', label: 'Archived' },
 ]
+
+// What a thread is about, filed by the classifier from what the guest wrote
+// (and, for an inquiry, by its booking's status). Threads filed away are left
+// out: a claim settled and archived no longer needs anyone.
+const TOPIC_FILTERS: { value: keyof InboxSummary; label: string }[] = [
+  { value: 'money_claim', label: 'Money claim' },
+  { value: 'complaint', label: 'Complaint' },
+  { value: 'check_in_issue', label: 'Check-in issue' },
+  { value: 'change_request', label: 'Extension or change' },
+  { value: 'inquiry', label: 'Inquiry' },
+  { value: 'review_risk', label: 'Review risk' },
+]
+
+const SORTS = [
+  { value: 'recent', label: 'Newest' },
+  { value: 'oldest', label: 'Oldest' },
+  { value: 'waiting', label: 'Waiting longest' },
+  { value: 'unread', label: 'Unread first' },
+] as const
+
+type Sort = (typeof SORTS)[number]['value']
+
+const SORT_KEY = 'habitat.inbox.sort'
+
+/** The sort chosen last time, for an inbox opened without one in its address. */
+function rememberedSort(): Sort {
+  try {
+    const stored = localStorage.getItem(SORT_KEY)
+    return SORTS.some((option) => option.value === stored) ? (stored as Sort) : 'recent'
+  } catch {
+    return 'recent'
+  }
+}
+
+const TOPIC_COLOURS: Record<ThreadTopic['key'], string> = {
+  money_claim: 'rose',
+  complaint: 'rose',
+  check_in_issue: 'amber',
+  change_request: 'sky',
+  review_risk: 'orange',
+}
 
 const PAGE_SIZE = 30
 
@@ -68,18 +111,52 @@ function toLocalInput(iso: string): string {
 /**
  * The inbox.
  *
- * Sorted by who has been waiting longest rather than by what arrived last,
- * because the guest who messaged four hours ago and has heard nothing is the
- * one who matters — and a newest-first list buries them under every automated
- * confirmation that has gone out since.
+ * Newest activity on top, like the Airbnb inbox, whatever has been read or
+ * answered: it used to put the guest who had waited longest first, which left
+ * a thread nobody answered 169 days ago above today's messages. "Waiting
+ * longest" is still there as a sort, and "Needs reply" as a filter.
+ *
+ * The view (filter, sort, property, days) lives in the address, so a link or a
+ * reload opens the same inbox; the sort is also remembered for next time.
  */
 export function InboxPage() {
   const { can } = useAuth()
   const queryClient = useQueryClient()
 
   // A notification links to /inbox?conversation=<id>; that thread opens.
-  const [searchParams] = useSearchParams()
-  const [filter, setFilter] = useState('all')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const filter = searchParams.get('filter') ?? 'all'
+  const sort: Sort = SORTS.some((option) => option.value === searchParams.get('sort'))
+    ? (searchParams.get('sort') as Sort)
+    : rememberedSort()
+  const propertyFilter = searchParams.get('property') ?? ''
+  const from = searchParams.get('from') ?? ''
+  const to = searchParams.get('to') ?? ''
+
+  /** Change part of the view, keeping the rest, without a new history entry. */
+  const setView = (changes: Record<string, string | null>) => {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        for (const [key, value] of Object.entries(changes)) {
+          if (value === null || value === '') next.delete(key)
+          else next.set(key, value)
+        }
+        next.delete('conversation')
+        return next
+      },
+      { replace: true },
+    )
+  }
+  const setFilter = (value: string) => setView({ filter: value === 'all' ? null : value })
+  const setSort = (value: Sort) => {
+    try {
+      localStorage.setItem(SORT_KEY, value)
+    } catch {
+      // A convenience; the address still carries it.
+    }
+    setView({ sort: value })
+  }
   const [search, setSearch] = useState('')
   const [term, setTerm] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('conversation'))
@@ -145,13 +222,17 @@ export function InboxPage() {
 
   // A page at a time: the whole history of every chat is not one request.
   const list = useInfiniteQuery({
-    queryKey: ['conversations', { filter, search: term }],
+    queryKey: ['conversations', { filter, sort, property: propertyFilter, from, to, search: term }],
     queryFn: ({ pageParam }) =>
       api.get<Paginated<Conversation>>('conversations', {
         filter,
+        sort,
         per_page: PAGE_SIZE,
         page: pageParam,
         ...(term !== '' ? { search: term } : {}),
+        ...(propertyFilter !== '' ? { property_id: propertyFilter } : {}),
+        ...(from !== '' ? { from } : {}),
+        ...(to !== '' ? { to } : {}),
       }),
     initialPageParam: 1,
     getNextPageParam: (last) =>
@@ -390,6 +471,103 @@ export function InboxPage() {
           })}
         </div>
 
+        <div className="inbox__filters" role="group" aria-label="About">
+          {TOPIC_FILTERS.map((option) => {
+            const count = counts?.[option.value]
+
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={filter === option.value}
+                className={filter === option.value ? 'btn btn--sm' : 'btn btn--ghost btn--sm'}
+                onClick={() => {
+                  setFilter(filter === option.value ? 'all' : option.value)
+                  setSelectedId(null)
+                }}
+              >
+                {option.label}
+                {typeof count === 'number' && count > 0 && <span className="inbox__count">{count}</span>}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="inbox__view">
+          <label className="inbox__select">
+            <span className="small faint">Sort</span>
+            <select
+              aria-label="Sort conversations"
+              value={sort}
+              onChange={(event) => {
+                setSort(event.target.value as Sort)
+                setSelectedId(null)
+              }}
+            >
+              {SORTS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="inbox__select">
+            <span className="small faint">Property</span>
+            <select
+              aria-label="Property"
+              value={propertyFilter}
+              onChange={(event) => {
+                setView({ property: event.target.value })
+                setSelectedId(null)
+              }}
+            >
+              <option value="">All properties</option>
+              {properties.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="inbox__select">
+            <span className="small faint">From</span>
+            <input
+              type="date"
+              aria-label="Last message from"
+              value={from}
+              max={to || undefined}
+              onChange={(event) => {
+                setView({ from: event.target.value })
+                setSelectedId(null)
+              }}
+            />
+          </label>
+          <label className="inbox__select">
+            <span className="small faint">To</span>
+            <input
+              type="date"
+              aria-label="Last message to"
+              value={to}
+              min={from || undefined}
+              onChange={(event) => {
+                setView({ to: event.target.value })
+                setSelectedId(null)
+              }}
+            />
+          </label>
+          {(propertyFilter !== '' || from !== '' || to !== '') && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => setView({ property: null, from: null, to: null })}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+
         <label className="inbox__search">
           <Search size={15} aria-hidden />
           <input
@@ -427,9 +605,16 @@ export function InboxPage() {
               >
                 <div className="row row--between">
                   <span className="strong truncate">{item.title}</span>
-                  {item.unread_count > 0 && (
-                    <span className="chip chip--indigo">{item.unread_count}</span>
-                  )}
+                  <span className="row">
+                    {item.unread_count > 0 && (
+                      <span className="chip chip--indigo">{item.unread_count}</span>
+                    )}
+                    {item.last_message_at !== null && (
+                      <time className="small faint inbox__when" dateTime={item.last_message_at}>
+                        {formatCompact(item.last_message_at, { timeZone: item.property?.timezone })}
+                      </time>
+                    )}
+                  </span>
                 </div>
 
                 <div className="small faint truncate">{item.last_message_preview ?? '—'}</div>
@@ -438,6 +623,11 @@ export function InboxPage() {
                   {item.channel !== null && <Chip label={channelLabel(item.source_channel ?? item.channel)} colour="slate" />}
 
                   {item.needs_human != null && <Chip label="Needs help" colour="rose" />}
+
+                  {/* What the thread is about; the reason is on the thread. */}
+                  {(item.topics ?? []).map((topic) => (
+                    <Chip key={topic.key} label={topic.label} colour={TOPIC_COLOURS[topic.key] ?? 'slate'} />
+                  ))}
 
                   {/* An inquiry or pre-approval: a guest asking, not booked. */}
                   {item.reservation != null && ENQUIRIES.includes(item.reservation.status) && (
@@ -499,6 +689,18 @@ export function InboxPage() {
                     {conversation?.property?.name !== undefined &&
                       ` · ${conversation.property.name}`}
                   </div>
+                  {/* Why the thread is filed where it is, in words staff can check. */}
+                  {(conversation?.topics ?? []).length > 0 && (
+                    <div className="row wrap mt-1 inbox__topics" aria-label="What this conversation is about">
+                      {(conversation?.topics ?? []).map((topic) => (
+                        <span key={topic.key} className="row small">
+                          <Chip label={topic.label} colour={TOPIC_COLOURS[topic.key] ?? 'slate'} />
+                          {topic.reason !== null && <span className="faint">{topic.reason}</span>}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="small faint">Times in {zoneLabel(conversation?.property?.timezone)}</div>
                 </div>
                 <div className="row">
                   {conversation?.reservation != null && ENQUIRIES.includes(conversation.reservation.status) && (
@@ -538,6 +740,7 @@ export function InboxPage() {
                     key={message.id}
                     message={message}
                     propertyId={conversation?.property_id ?? null}
+                    timeZone={conversation?.property?.timezone ?? null}
                     agentName={conversation?.property?.agent?.name ?? null}
                     onTeach={setTeaching}
                   />
@@ -551,6 +754,7 @@ export function InboxPage() {
               <ScheduledList
                 items={scheduled.data?.data ?? []}
                 canSend={can('messages.send')}
+                timeZone={conversation?.property?.timezone ?? null}
                 onChanged={refreshScheduled}
               />
 
@@ -845,11 +1049,15 @@ const KNOWLEDGE_FIELDS: FieldSpec[] = [
 function MessageBubble({
   message,
   propertyId,
+  timeZone,
   agentName,
   onTeach,
 }: {
   message: Message
   propertyId: string | null
+  /** The property's clock, which the thread's times are read on. */
+  timeZone: string | null
+
   /** The property agent's own name, for a bot message that carries none. */
   agentName: string | null
   /** Opens the knowledge editor with this question already in it. */
@@ -880,11 +1088,9 @@ function MessageBubble({
           {chip !== undefined && <Chip label={chip.label} colour={chip.colour} />}
           <span>{name}</span>
         </span>
-        <span>
-          {message.sent_at !== null
-            ? new Date(message.sent_at).toLocaleString()
-            : new Date(message.created_at).toLocaleString()}
-        </span>
+        <time dateTime={message.sent_at ?? message.created_at}>
+          {formatMoment(message.sent_at ?? message.created_at, { timeZone })}
+        </time>
       </div>
 
       <div className="bubble__body">{message.body}</div>
@@ -957,10 +1163,12 @@ function formatWait(minutes: number): string {
 function ScheduledList({
   items,
   canSend,
+  timeZone,
   onChanged,
 }: {
   items: ScheduledMessage[]
   canSend: boolean
+  timeZone: string | null
   onChanged: () => void
 }) {
   const [editing, setEditing] = useState<string | null>(null)
@@ -1008,7 +1216,7 @@ function ScheduledList({
                   ? 'Not sent'
                   : item.status === 'sending'
                     ? 'Sending…'
-                    : `Scheduled for ${formatDateTime(item.send_at)}`}
+                    : `Scheduled for ${formatMoment(item.send_at, { timeZone })}`}
               </strong>
               {item.created_by != null && <span className="faint">by {item.created_by.name}</span>}
             </span>

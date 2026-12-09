@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Support\ThreadTopics;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -58,6 +59,15 @@ class ConversationResource extends JsonResource
                 'since' => $this->needs_human_at->toIso8601String(),
                 'reason' => $this->needs_human_reason,
             ],
+
+            // What the thread is about, with why, so staff can trust the
+            // filter: [{key: "money_claim", label: "Money claim", reason:
+            // "Mentions refund"}]. Null until it has been classified.
+            'topics' => $this->topics === null ? null : array_values(array_map(fn (string $topic): array => [
+                'key' => $topic,
+                'label' => ThreadTopics::LABELS[$topic] ?? $topic,
+                'reason' => $this->topic_reasons[$topic] ?? null,
+            ], array_filter($this->topics, fn ($topic): bool => is_string($topic)))),
 
             'channel' => $this->channel,
             'source_channel' => $this->metadata['source_channel'] ?? $this->channel,

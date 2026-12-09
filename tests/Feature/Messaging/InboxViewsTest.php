@@ -129,8 +129,8 @@ class InboxViewsTest extends TestCase
         $row = $this->asStaff()->getJson('/api/v1/conversations')->assertOk()->json('data.0');
 
         // The property's name, not its whole description and agent set-up,
-        // fifty times over.
-        $this->assertSame(['id', 'name', 'display_name'], array_keys($row['property']));
+        // fifty times over; and its clock, which the row's time is read on.
+        $this->assertSame(['id', 'name', 'display_name', 'timezone'], array_keys($row['property']));
         $this->assertSame('Delicia', $row['guest']['first_name']);
         $this->assertArrayNotHasKey('lifetime_value', $row['guest']);
         $this->assertSame('confirmed', $row['reservation']['status']);

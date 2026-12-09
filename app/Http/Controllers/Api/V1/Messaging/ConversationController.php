@@ -9,6 +9,7 @@ use App\Domain\Messaging\Models\MessageTemplate;
 use App\Domain\Messaging\Models\SavedReply;
 use App\Domain\Messaging\Services\ConversationService;
 use App\Domain\Messaging\Services\Handoffs;
+use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
@@ -46,26 +47,44 @@ class ConversationController extends Controller
         $query = $this->visible()->with([
             'guest:id,organization_id,first_name,last_name,display_name,email,phone,language',
             'owner',
-            'property:id,organization_id,name,internal_name',
+            'property:id,organization_id,name,internal_name,timezone',
             'reservation:id,organization_id,confirmation_code,status,check_in_date,check_out_date',
             'assignee',
         ]);
 
         // Every conversation unless a filter narrows it: "needs reply" is a
         // view staff choose, not the only one there is.
-        match ($request->string('filter', 'all')->toString()) {
-            'all' => null,
-            'unread' => $query->unread(),
-            'awaiting_reply' => $query->inbox()->awaitingReply(),
-            'needs_help' => $query->needsHuman(),
-            'mine' => $query->inbox()->assignedTo($this->currentUser()->getKey()),
-            'unassigned' => $query->inbox()->whereNull('assigned_to_id'),
-            'archived' => $query->whereIn('status', [Conversation::STATUS_ARCHIVED, Conversation::STATUS_CLOSED]),
+        $filter = $request->string('filter', 'all')->toString();
+
+        match (true) {
+            $filter === 'all' => null,
+            $filter === 'unread' => $query->unread(),
+            $filter === 'awaiting_reply' => $query->inbox()->awaitingReply(),
+            $filter === 'needs_help' => $query->needsHuman(),
+            $filter === 'mine' => $query->inbox()->assignedTo($this->currentUser()->getKey()),
+            $filter === 'unassigned' => $query->inbox()->whereNull('assigned_to_id'),
+            $filter === 'archived' => $query->whereIn('status', [Conversation::STATUS_ARCHIVED, Conversation::STATUS_CLOSED]),
+            // What a thread is about, among threads still in play: a claim
+            // settled and filed away no longer needs anyone.
+            $filter === 'inquiry' => $query->notFiled()->inquiries(),
+            in_array($filter, ThreadTopics::keys(), true) => $query->notFiled()->withTopic($filter),
             default => $query->inbox(),
         };
 
         if ($request->filled('property_id')) {
             $query->where('property_id', $request->string('property_id')->toString());
+        }
+
+        // A range of days of last activity, read on the account's clock. In
+        // UTC for the query: a bound time is written without its zone.
+        $zone = $this->organizationTimezone();
+
+        if ($request->filled('from')) {
+            $query->where('last_message_at', '>=', CarbonImmutable::parse($request->string('from')->toString(), $zone)->startOfDay()->utc());
+        }
+
+        if ($request->filled('to')) {
+            $query->where('last_message_at', '<', CarbonImmutable::parse($request->string('to')->toString(), $zone)->startOfDay()->addDay()->utc());
         }
 
         if ($request->filled('reservation_id')) {
@@ -101,16 +120,21 @@ class ConversationController extends Controller
             });
         }
 
-        // Guests who have been waiting longest come first. A thread nobody is
-        // waiting on sorts by recency instead, which is what "last_inbound_at
-        // nulls last" achieves in one pass.
-        match ($request->string('sort', 'waiting')->toString()) {
-            'recent' => $query->orderByDesc('last_message_at'),
-            'oldest' => $query->orderBy('last_message_at'),
-            default => $query
+        // Newest activity on top, like the Airbnb inbox, whatever has been
+        // read or answered. Waiting longest and unread first are views staff
+        // choose. The id settles ties so pages never repeat or skip a row.
+        match ($request->string('sort', 'recent')->toString()) {
+            'oldest' => $query->orderBy('last_message_at')->orderBy('id'),
+            'waiting' => $query
                 ->orderByRaw('CASE WHEN last_outbound_at IS NULL OR last_inbound_at > last_outbound_at THEN 0 ELSE 1 END')
                 ->orderByRaw('last_inbound_at ASC NULLS LAST')
-                ->orderByDesc('last_message_at'),
+                ->orderByDesc('last_message_at')
+                ->orderByDesc('id'),
+            'unread' => $query
+                ->orderByRaw('CASE WHEN unread_count > 0 THEN 0 ELSE 1 END')
+                ->orderByDesc('last_message_at')
+                ->orderByDesc('id'),
+            default => $query->orderByRaw('last_message_at DESC NULLS LAST')->orderByDesc('id'),
         };
 
         return ConversationListResource::collection($query->paginate($this->perPage()));
@@ -139,6 +163,14 @@ class ConversationController extends Controller
         }
 
         return $query;
+    }
+
+    /** The account's own clock, for date filters typed as days. */
+    private function organizationTimezone(): string
+    {
+        $zone = $this->organization()->timezone ?? 'UTC';
+
+        return in_array($zone, timezone_identifiers_list(), true) ? $zone : 'UTC';
     }
 
     /**
@@ -170,6 +202,13 @@ class ConversationController extends Controller
             // Handed to a person by the agent and not yet answered: the
             // badge on the inbox.
             ->selectSub($count($visible()->needsHuman()), 'needs_help')
+            // What threads still in play are about, from the classifier.
+            ->selectSub($count($visible()->notFiled()->inquiries()), 'inquiry')
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::MONEY_CLAIM)), ThreadTopics::MONEY_CLAIM)
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::COMPLAINT)), ThreadTopics::COMPLAINT)
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::CHECK_IN_ISSUE)), ThreadTopics::CHECK_IN_ISSUE)
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::CHANGE_REQUEST)), ThreadTopics::CHANGE_REQUEST)
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::REVIEW_RISK)), ThreadTopics::REVIEW_RISK)
             // The number an operations manager actually watches: how long
             // the guest who has waited longest has been waiting.
             ->selectSub($visible()->inbox()->awaitingReply()->toBase()->selectRaw('min(last_inbound_at)'), 'oldest_waiting')
@@ -186,6 +225,12 @@ class ConversationController extends Controller
                 'mine' => (int) $row->mine,
                 'unassigned' => (int) $row->unassigned,
                 'needs_help' => (int) $row->needs_help,
+                'inquiry' => (int) $row->inquiry,
+                ThreadTopics::MONEY_CLAIM => (int) $row->{ThreadTopics::MONEY_CLAIM},
+                ThreadTopics::COMPLAINT => (int) $row->{ThreadTopics::COMPLAINT},
+                ThreadTopics::CHECK_IN_ISSUE => (int) $row->{ThreadTopics::CHECK_IN_ISSUE},
+                ThreadTopics::CHANGE_REQUEST => (int) $row->{ThreadTopics::CHANGE_REQUEST},
+                ThreadTopics::REVIEW_RISK => (int) $row->{ThreadTopics::REVIEW_RISK},
                 'longest_wait_minutes' => $oldest === null ? null : (int) $oldest->diffInMinutes(now()),
             ],
         ]);

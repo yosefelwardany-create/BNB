@@ -9,6 +9,7 @@ use App\Domain\Listings\Models\Listing;
 use App\Domain\Operations\Models\Team;
 use App\Domain\Owners\Models\Owner;
 use App\Domain\Properties\Models\Property;
+use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
 use App\Support\Concerns\BelongsToOrganization;
@@ -61,6 +62,9 @@ class Conversation extends BaseModel
             'archived_at' => 'immutable_datetime',
             'needs_human_at' => 'immutable_datetime',
             'metadata' => 'array',
+            'topics' => 'array',
+            'topic_reasons' => 'array',
+            'classified_at' => 'immutable_datetime',
         ];
     }
 
@@ -149,6 +153,32 @@ class Conversation extends BaseModel
     public function scopeNeedsHuman(Builder $query): Builder
     {
         return $query->whereNotNull('needs_human_at');
+    }
+
+    /** Threads still in play: not archived and not closed. */
+    public function scopeNotFiled(Builder $query): Builder
+    {
+        return $query->whereNotIn('status', [self::STATUS_ARCHIVED, self::STATUS_CLOSED]);
+    }
+
+    /** Threads filed under a topic by the classifier (see ThreadTopics). */
+    public function scopeWithTopic(Builder $query, string $topic): Builder
+    {
+        return $query->whereRaw('topics @> ?::jsonb', [json_encode([$topic])]);
+    }
+
+    /**
+     * Pre-booking threads: an inquiry, a pre-approval or a quote. Read from
+     * the reservation's status, so a thread stops being an inquiry the moment
+     * it is booked.
+     */
+    public function scopeInquiries(Builder $query): Builder
+    {
+        return $query->whereHas('reservation', fn (Builder $booking) => $booking->whereIn('status', [
+            ReservationStatus::Inquiry->value,
+            ReservationStatus::PreApproved->value,
+            ReservationStatus::Quote->value,
+        ]));
     }
 
     public function scopeAssignedTo(Builder $query, string $userId): Builder

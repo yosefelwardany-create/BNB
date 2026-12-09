@@ -224,6 +224,35 @@
   margin-bottom: 14px;
 }
 .inbox__filters { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Sort, property and dates: one row of small, labelled controls. */
+.inbox__view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.inbox__select {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.inbox__select select,
+.inbox__select input {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+.inbox__when { white-space: nowrap; }
+.inbox__topics { gap: 6px; }
+.inbox__topic-reason { font-size: 12px; }
+@media (max-width: 640px) {
+  .inbox__view { width: 100%; }
+  .inbox__select { flex: 1 1 140px; }
+}
 .inbox__count {
   margin-left: 6px;
   min-width: 18px;

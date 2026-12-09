@@ -31,6 +31,8 @@ class ConversationListResource extends ConversationResource
             'id' => $property->getKey(),
             'name' => $property->name,
             'display_name' => $property->displayName(),
+            // Message times are read on the property's clock.
+            'timezone' => $property->timezone,
         ];
 
         $row['guest'] = $guest === null ? null : [

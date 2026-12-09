@@ -283,3 +283,107 @@ describe('scheduled messages', () => {
     expect(within(panel).queryByRole('button', { name: 'Cancel message' })).not.toBeInTheDocument()
   })
 })
+
+/**
+ * The order of the list and what it is about.
+ *
+ * Newest first is the default, like the Airbnb inbox: the guest who wrote 169
+ * days ago no longer sits on top because nobody answered. The other orders
+ * are a choice somebody makes, and the choice is remembered.
+ */
+describe('inbox order and topics', () => {
+  it('asks for the newest conversations first unless somebody chose otherwise', async () => {
+    window.localStorage.removeItem('habitat.inbox.sort')
+    const api = renderInbox()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+
+    expect(api.callsTo('GET', 'conversations')[0]?.query.get('sort')).toBe('recent')
+    expect(screen.getByRole('combobox', { name: 'Sort conversations' })).toHaveValue('recent')
+  })
+
+  it('changes the order and remembers it for next time', async () => {
+    window.localStorage.removeItem('habitat.inbox.sort')
+    const api = renderInbox()
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort conversations' }), 'waiting')
+
+    await waitFor(() =>
+      expect(api.callsTo('GET', 'conversations').some((call) => call.query.get('sort') === 'waiting')).toBe(true),
+    )
+    expect(window.localStorage.getItem('habitat.inbox.sort')).toBe('waiting')
+    window.localStorage.removeItem('habitat.inbox.sort')
+  })
+
+  it('files by topic, with the count from the summary', async () => {
+    const api = renderInbox({
+      extra: { 'GET conversations/summary': { body: { data: { ...SUMMARY, money_claim: 3, complaint: 0 } } } },
+    })
+    const user = userEvent.setup()
+
+    const about = await screen.findByRole('group', { name: 'About' })
+    const money = await within(about).findByRole('button', { name: /Money claim\s*3/ })
+
+    await user.click(money)
+
+    await waitFor(() =>
+      expect(api.callsTo('GET', 'conversations').some((call) => call.query.get('filter') === 'money_claim')).toBe(true),
+    )
+    expect(money).toHaveAttribute('aria-pressed', 'true')
+    // A topic with nothing in it shows no count rather than a zero.
+    expect(within(about).getByRole('button', { name: 'Complaint' })).toBeInTheDocument()
+
+    // Pressing it again goes back to every conversation.
+    await user.click(money)
+    expect(money).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('narrows to one property and a date range', async () => {
+    const api = renderInbox({
+      extra: {
+        'GET properties': {
+          body: page([{ id: 'prp_2', name: 'Blue Room' }]),
+        },
+      },
+    })
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Property' }), 'prp_2')
+
+    await waitFor(() =>
+      expect(api.callsTo('GET', 'conversations').some((call) => call.query.get('property_id') === 'prp_2')).toBe(true),
+    )
+
+    await user.type(screen.getByLabelText('Last message from'), '2030-01-01')
+
+    await waitFor(() =>
+      expect(
+        api
+          .callsTo('GET', 'conversations')
+          .some((call) => call.query.get('property_id') === 'prp_2' && call.query.get('from') === '2030-01-01'),
+      ).toBe(true),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    await waitFor(() => {
+      const last = api.callsTo('GET', 'conversations').at(-1)
+      expect(last?.query.get('property_id')).toBeNull()
+      expect(last?.query.get('from')).toBeNull()
+    })
+  })
+
+  it('says on the thread why it was filed there', async () => {
+    renderInbox({
+      rows: [conversation({ topics: [{ key: 'money_claim', label: 'Money claim', reason: 'Mentions refund' }] })],
+      thread: { topics: [{ key: 'money_claim', label: 'Money claim', reason: 'Mentions refund' }] },
+    })
+
+    const about = await screen.findByLabelText('What this conversation is about')
+
+    expect(within(about).getByText('Money claim')).toBeInTheDocument()
+    expect(within(about).getByText('Mentions refund')).toBeInTheDocument()
+  })
+})

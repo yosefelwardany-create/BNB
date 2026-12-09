@@ -564,6 +564,8 @@ export interface Conversation {
    * not yet answered by one. Null otherwise.
    */
   needs_human?: { since: string; reason: string | null } | null
+  /** Null until classified; an empty list when it is about nothing in particular. */
+  topics?: ThreadTopic[] | null
   /** A guest waiting on us. The number the inbox is really sorted by. */
   is_awaiting_reply: boolean
   minutes_waiting: number | null
@@ -601,7 +603,21 @@ export interface InboxSummary {
   mine: number
   unassigned: number
   needs_help: number
+  /** What threads still in play are about (absent from an older server). */
+  inquiry?: number
+  money_claim?: number
+  complaint?: number
+  check_in_issue?: number
+  change_request?: number
+  review_risk?: number
   longest_wait_minutes: number | null
+}
+
+/** A topic the classifier filed a thread under, with the words that put it there. */
+export interface ThreadTopic {
+  key: 'money_claim' | 'complaint' | 'check_in_issue' | 'change_request' | 'review_risk'
+  label: string
+  reason: string | null
 }
 
 export interface Message {
