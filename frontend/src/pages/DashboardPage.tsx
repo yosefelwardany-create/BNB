@@ -16,7 +16,7 @@ import { arrivalsQuery, unpaidQuery } from '@/api/queries'
 import { AttentionCard } from '@/components/AttentionCard'
 import { Chip } from '@/components/Chip'
 import { CountUp } from '@/components/CountUp'
-import { QueryState } from '@/components/QueryState'
+import { QueryState, TableSkeleton, ValueSkeleton } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
 import { addCalendarDays, formatDate, formatMoney } from '@/lib/format'
 import { formatClock } from '@/lib/datetime'
@@ -88,13 +88,13 @@ export function DashboardPage() {
         <Kpi
           icon={LogIn}
           label="Arrivals, next 7 days"
-          value={arrivals.isLoading ? '—' : arriving.length}
+          value={arrivals.isLoading ? null : arriving.length}
           series={week.map((day) => day.in)}
         />
         <Kpi
           icon={LogOut}
           label="Departures, next 7 days"
-          value={arrivals.isLoading ? '—' : departing.length}
+          value={arrivals.isLoading ? null : departing.length}
           series={week.map((day) => day.out)}
         />
         <Kpi
@@ -102,10 +102,10 @@ export function DashboardPage() {
           label="Outstanding balances"
           value={
             unpaid.isLoading
-              ? '—'
+              ? null
               : owedCurrencies.size > 1 ? 'Multiple currencies' : formatMoney({ amount: 0, currency, formatted: String(totalOwed) })
           }
-          meta={`${owed.length} booking(s)`}
+          meta={unpaid.isLoading ? undefined : `${owed.length} booking(s)`}
         />
       </div>
 
@@ -173,6 +173,7 @@ export function DashboardPage() {
 
           <QueryState
             isLoading={arrivals.isLoading}
+            skeleton={<TableSkeleton rows={4} columns={4} />}
             error={arrivals.error}
             isEmpty={shownArrivals.length === 0}
             emptyTitle={selectedDay === null ? 'No arrivals in the next week' : 'Nobody arrives that day'}
@@ -230,6 +231,7 @@ export function DashboardPage() {
 
           <QueryState
             isLoading={unpaid.isLoading}
+            skeleton={<TableSkeleton rows={4} columns={3} />}
             error={unpaid.error}
             isEmpty={owed.length === 0}
             emptyTitle="Nothing outstanding"
@@ -376,7 +378,8 @@ function Kpi({
 }: {
   icon: LucideIcon
   label: string
-  value: string | number
+  /** Null while it is on its way. */
+  value: string | number | null
   meta?: string
   series?: number[]
 }) {
@@ -394,7 +397,14 @@ function Kpi({
         <div className="row row--between" style={{ alignItems: 'flex-end' }}>
           <div>
             <div className="stat__value">
-              <CountUp value={value} />
+              {value === null ? (
+                <>
+                  <span className="sr-only">Loading…</span>
+                  <ValueSkeleton width="2.5ch" />
+                </>
+              ) : (
+                <CountUp value={value} />
+              )}
             </div>
             {meta !== undefined && <div className="stat__meta">{meta}</div>}
           </div>

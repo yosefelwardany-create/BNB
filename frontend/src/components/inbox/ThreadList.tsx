@@ -2,7 +2,7 @@ import { memo, useCallback, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Conversation } from '@/api/types'
 import { Chip } from '@/components/Chip'
-import { QueryState } from '@/components/QueryState'
+import { ListSkeleton, QueryState } from '@/components/QueryState'
 import { channelLabel } from '@/lib/channelLabel'
 import { formatCompact } from '@/lib/datetime'
 import { observeRectOrAssume } from '@/lib/virtual'
@@ -66,6 +66,7 @@ export const ThreadList = memo(function ThreadList({
         isEmpty={conversations.length === 0}
         emptyTitle={term !== '' ? 'No match' : 'Nothing here'}
         emptyBody={term !== '' ? `No conversation matches “${term}”.` : 'No conversations match this filter.'}
+        skeleton={<ListSkeleton rows={6} />}
       >
         <div className="inbox__rows" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((row) => {

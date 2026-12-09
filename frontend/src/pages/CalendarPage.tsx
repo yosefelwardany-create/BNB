@@ -15,7 +15,7 @@ import {
   type DisplayRate,
 } from '@/api/currencies'
 import type { CalendarDay, CalendarRow as CalendarListing } from '@/api/types'
-import { QueryState } from '@/components/QueryState'
+import { GridSkeleton, QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
 import { Segmented } from '@/components/Segmented'
 import { useRecordDialog } from '@/lib/useRecordDialog'
@@ -434,6 +434,7 @@ export function CalendarPage() {
           isLoading={query.isLoading}
           error={query.error}
           isEmpty={rows.length === 0}
+          skeleton={<GridSkeleton rows={6} columns={Math.min(span, 30)} />}
           emptyTitle="Nothing to show a calendar for"
           emptyBody="Add a property and it appears here. A listing does not have to be published — a draft shows too, because bookings can be taken against one by hand."
         >

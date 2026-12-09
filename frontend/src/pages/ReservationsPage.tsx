@@ -9,7 +9,7 @@ import { reservationsQuery } from '@/api/queries'
 import type { Reservation } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
-import { QueryState } from '@/components/QueryState'
+import { QueryState, TableSkeleton } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
 import { useRecordDialog } from '@/lib/useRecordDialog'
 import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
@@ -320,6 +320,7 @@ export function ReservationsPage() {
           isLoading={query.isLoading}
           error={query.error}
           isEmpty={reservations.length === 0}
+          skeleton={<TableSkeleton rows={8} columns={COLUMNS} />}
           emptyTitle="No reservations match"
           emptyBody="Try widening the filters."
         >
