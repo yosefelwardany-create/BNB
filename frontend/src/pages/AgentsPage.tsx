@@ -26,6 +26,7 @@ import { Chip } from '@/components/Chip'
 import { PropertyHelpers } from '@/components/PropertyHelpers'
 import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
+import { formatClock } from '@/lib/datetime'
 
 interface AskResult {
   data: {
@@ -1242,12 +1243,12 @@ function AskRow({ ask }: { ask: AgentAsk }) {
 
       <p className="small faint">
         {ask.bot_name ?? ask.endpoint_host ?? 'the webhook'}
-        {ask.asked_at !== null && <> · sent {new Date(ask.asked_at).toLocaleTimeString()}</>}
+        {ask.asked_at !== null && <> · sent {formatClock(ask.asked_at)}</>}
         {ask.is_waiting && ask.expires_at !== null && (
-          <> · gives up at {new Date(ask.expires_at).toLocaleTimeString()}</>
+          <> · gives up at {formatClock(ask.expires_at)}</>
         )}
         {ask.answered_at !== null && (
-          <> · back at {new Date(ask.answered_at).toLocaleTimeString()}</>
+          <> · back at {formatClock(ask.answered_at)}</>
         )}
       </p>
 

@@ -9,6 +9,7 @@ import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
 import { toast } from '@/lib/toast'
+import { formatDay } from '@/lib/datetime'
 
 interface TeamResponse {
   data: { members: TeamMember[]; invitations: TeamInvitation[] }
@@ -239,7 +240,7 @@ export function TeamPanel({
                       )}
                     </td>
                     <td className="small faint">
-                      {invitation.expires_at !== null ? new Date(invitation.expires_at).toLocaleDateString() : '—'}
+                      {invitation.expires_at !== null ? formatDay(invitation.expires_at) : '—'}
                     </td>
                     <td>
                       {can('users.invite') && (

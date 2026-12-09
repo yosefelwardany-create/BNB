@@ -10,6 +10,7 @@ import { DisplayPanel } from '@/components/DisplayPanel'
 import { ProfilePanel } from '@/components/ProfilePanel'
 import { TeamPanel } from '@/components/TeamPanel'
 import { useAuth } from '@/lib/auth'
+import { formatMoment } from '@/lib/datetime'
 
 export type Tab = 'account' | 'display' | 'currencies' | 'security' | 'team' | 'keys' | 'webhooks'
 
@@ -283,7 +284,7 @@ function ApiKeysTab() {
 
                     <td className="small faint">
                       {key.last_used_at !== null
-                        ? new Date(key.last_used_at).toLocaleString()
+                        ? formatMoment(key.last_used_at)
                         : 'Never'}
                     </td>
 
@@ -611,14 +612,14 @@ function WebhooksTab() {
                         {delivery.next_attempt_at !== null && (
                           <div className="small faint mt-1">
                             Next attempt{' '}
-                            {new Date(delivery.next_attempt_at).toLocaleString()}
+                            {formatMoment(delivery.next_attempt_at)}
                           </div>
                         )}
                       </td>
 
                       <td className="small faint nowrap">
                         {delivery.dispatched_at !== null
-                          ? new Date(delivery.dispatched_at).toLocaleString()
+                          ? formatMoment(delivery.dispatched_at)
                           : '—'}
                         {delivery.duration_ms !== null && ` · ${delivery.duration_ms}ms`}
                       </td>

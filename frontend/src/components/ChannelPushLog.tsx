@@ -5,6 +5,7 @@ import type { ChannelAccount, Paginated, SyncJob } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
 import { addCalendarDays, formatDate, formatDateRange } from '@/lib/format'
+import { formatMoment } from '@/lib/datetime'
 
 /** One message to a channel, however many room types travelled in it. */
 interface Push {
@@ -149,7 +150,7 @@ export function ChannelPushLog({ accounts }: { accounts: ChannelAccount[] }) {
               {pushes.map((push) => (
                 <tr key={`${push.kind}|${push.taskId}`}>
                   <td className="small">
-                    <div>{push.sentAt === null ? '—' : new Date(push.sentAt).toLocaleString()}</div>
+                    <div>{push.sentAt === null ? '—' : formatMoment(push.sentAt)}</div>
                     {push.accountId !== null && names.has(push.accountId) && <div className="faint">{names.get(push.accountId)}</div>}
                   </td>
                   <td>

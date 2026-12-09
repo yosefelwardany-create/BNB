@@ -3,6 +3,7 @@ import { BookOpen, RefreshCw, ShieldAlert } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type { PropertyDocument } from '@/api/types'
 import { Chip } from '@/components/Chip'
+import { formatMoment } from '@/lib/datetime'
 
 /**
  * What the agent has actually read.
@@ -97,7 +98,7 @@ export function AgentKnowledge({
                   </a>
                   <span className="small faint">
                     {document.fetched_at !== null
-                      ? `Read ${new Date(document.fetched_at).toLocaleString()}`
+                      ? `Read ${formatMoment(document.fetched_at)}`
                       : 'Never read'}
                     {document.was_truncated && ' · only the first part'}
                   </span>

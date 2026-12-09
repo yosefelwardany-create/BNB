@@ -21,6 +21,7 @@ import { CountUp } from '@/components/CountUp'
 import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
 import { addCalendarDays, dateInTimezone, formatDate, formatMoney } from '@/lib/format'
+import { formatClock } from '@/lib/datetime'
 
 /**
  * The operational overview: who is arriving, who is leaving, and what is owed.
@@ -322,12 +323,12 @@ function useClock(timezone: string | undefined) {
   let time: string
   let hour: number
   try {
-    time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone }).format(now)
+    time = formatClock(now, { timeZone: timezone })
     hour = Number(
       new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: timezone }).format(now),
     )
   } catch {
-    time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(now)
+    time = formatClock(now)
     hour = now.getHours()
   }
 

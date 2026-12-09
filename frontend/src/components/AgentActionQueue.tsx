@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { api } from '@/api/client'
 import type { AgentAction } from '@/api/types'
 import { Chip } from '@/components/Chip'
+import { formatMoment } from '@/lib/datetime'
 
 /**
  * What the agent wants to do, waiting for somebody to say yes.
@@ -129,7 +130,7 @@ export function AgentActionQueue({ propertyId }: { propertyId: string }) {
                   {row.was_autonomous && ' · ran without being read'}
                   {row.approved_by != null && ` · decided by ${row.approved_by}`}
                   {row.expires_at != null && row.is_open && (
-                    <> · expires {new Date(row.expires_at).toLocaleString()}</>
+                    <> · expires {formatMoment(row.expires_at)}</>
                   )}
                 </p>
 

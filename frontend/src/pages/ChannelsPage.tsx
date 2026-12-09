@@ -20,6 +20,7 @@ import { useListingOptions } from '@/lib/options'
 import { useRecordDialog } from '@/lib/useRecordDialog'
 import { formatNumber } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
+import { formatMoment } from '@/lib/datetime'
 
 interface VerifyResult {
   data: {
@@ -704,10 +705,10 @@ export function ChannelsPage() {
                             {line.text}
                           </div>
                         ))}
-                      {account.last_pull_attempted_at && <div className="small faint mt-1">Last attempted: {new Date(account.last_pull_attempted_at).toLocaleString()}</div>}
+                      {account.last_pull_attempted_at && <div className="small faint mt-1">Last attempted: {formatMoment(account.last_pull_attempted_at)}</div>}
                       {account.last_pull_result?.trigger === 'automatic' && <div className="small faint">Started automatically in the background</div>}
                       {account.channel === 'hostex' && can('channels.manage') && <HostexSyncDiagnostics accountId={account.id} />}
-                      {typeof account.last_pull_result?.completed_at === 'string' && <div className="small faint">{account.last_pull_result.status === 'partial' ? 'Completed with failures' : 'Completed'}: {new Date(account.last_pull_result.completed_at).toLocaleString()}</div>}
+                      {typeof account.last_pull_result?.completed_at === 'string' && <div className="small faint">{account.last_pull_result.status === 'partial' ? 'Completed with failures' : 'Completed'}: {formatMoment(account.last_pull_result.completed_at)}</div>}
                     </td>
 
                     <td className="numeric">{account.listings_count ?? 0}</td>
@@ -726,7 +727,7 @@ export function ChannelsPage() {
 
                     <td className="small faint">
                       {(account.last_pull_succeeded_at ?? account.last_synced_at) !== null
-                        ? new Date(account.last_pull_succeeded_at ?? account.last_synced_at ?? '').toLocaleString()
+                        ? formatMoment(account.last_pull_succeeded_at ?? account.last_synced_at ?? '')
                         : 'Never'}
                     </td>
 

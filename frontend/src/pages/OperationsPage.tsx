@@ -18,6 +18,7 @@ const TASK_KINDS = [
 ].map((value) => ({ value, label: value.replace(/_/g, ' ') }))
 import { burst } from '@/lib/interactions'
 import { toast } from '@/lib/toast'
+import { formatClock } from '@/lib/datetime'
 
 /**
  * The day's work.
@@ -211,10 +212,7 @@ export function OperationsPage() {
                       {task.due_at !== null && (
                         <>
                           {' · '}
-                          {new Date(task.due_at).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {formatClock(task.due_at)}
                         </>
                       )}
                     </div>
