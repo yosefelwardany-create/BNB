@@ -100,6 +100,28 @@ class PricingFloorTest extends TestCase
         $this->assertGreaterThanOrEqual(8000, min($this->ratesSent($before)));
     }
 
+    public function test_a_channels_discount_cannot_take_a_night_below_the_floor(): void
+    {
+        $this->factoryProperty();
+        Http::preventStrayRequests();
+        Http::fake(fn (Request $request) => Http::response([
+            'data' => [['id' => 'task-1', 'type' => 'task']],
+            'meta' => ['message' => 'Success', 'warnings' => []],
+        ]));
+
+        // Pricing off: the rules alone price every night at 100.00. The
+        // channel is sold 30% cheaper, which would be 70.00.
+        $this->settings(PropertyPricing::MODE_OFF, minimum: 8000);
+        [, $mapping] = $this->channexMapping();
+        $mapping->forceFill(['rate_adjustment_basis_points' => -3000])->save();
+
+        $before = Http::recorded()->count();
+        $this->app->make(ChannelSynchroniser::class)->fullSyncMany([$mapping->fresh()]);
+        $sent = $this->ratesSent($before);
+
+        $this->assertSame([8000], array_values(array_unique($sent)));
+    }
+
     public function test_a_decay_that_would_cross_the_floor_is_clamped_in_a_quote(): void
     {
         $this->factoryProperty();
