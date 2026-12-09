@@ -576,7 +576,7 @@ describe('a conversation the channel could not put on a room', () => {
   it('asks a person to choose the room, among the property’s rooms, and saves it', async () => {
     const user = userEvent.setup()
     const api = renderInbox({
-      thread: { listing_id: null, needs_room: { since: '2030-01-09T10:00:00+00:00', reason: 'The channel did not say.' } },
+      thread: { needs_room: { since: '2030-01-09T10:00:00+00:00', reason: 'The channel did not say.' } },
       extra: {
         'GET listings': {
           body: page([
@@ -584,7 +584,7 @@ describe('a conversation the channel could not put on a room', () => {
             { id: 'lst_blue', name: 'Blue Room' },
           ]),
         },
-        'POST conversations/con_1/room': { body: { data: conversation({ listing_id: 'lst_blue', needs_room: null }) } },
+        'POST conversations/con_1/room': { body: { data: conversation({ needs_room: null }) } },
       },
     })
 
