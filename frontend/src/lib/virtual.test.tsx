@@ -23,13 +23,11 @@ const THREAD_ROW = 92
 const TABLE_ROW = 60
 
 beforeEach(() => {
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.classList.contains('inbox__list') ? 460 : 0
-  })
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
     return this.classList.contains('inbox__list') ? 320 : 0
   })
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('inbox__list')) return 460
     if (this.classList.contains('inbox__row')) return THREAD_ROW
     if (this.tagName === 'TR') return TABLE_ROW
 
