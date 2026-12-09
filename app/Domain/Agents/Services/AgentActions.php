@@ -20,6 +20,7 @@ use App\Domain\Integrations\Registries\ChannelAdapterRegistry;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Services\ConversationService;
 use App\Domain\Operations\Services\TaskService;
+use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Properties\Services\PropertyService;
 use App\Domain\Reservations\Models\Reservation;
@@ -546,6 +547,16 @@ class AgentActions
 
         if (isset($action->arguments['currency']) && $action->arguments['currency'] !== $listing->currency) {
             throw new AgentNotConfiguredException('The requested currency does not match the listing currency. No conversion was applied.');
+        }
+
+        // The property's minimum nightly price holds for the agent too. A rate
+        // written here is a manual price, which the pricing engine never
+        // raises, so the floor is kept by refusing one below it: the action
+        // fails with the reason and nothing is written.
+        $refusal = PropertyPricing::refusalFor(PropertyPricing::forListing($listing), (int) $amount, $listing->currency);
+
+        if ($refusal !== null) {
+            throw new AgentNotConfiguredException($refusal);
         }
 
         $summary = DB::transaction(function () use ($listing, $action, $from, $to, $amount): string {

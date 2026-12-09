@@ -20,6 +20,7 @@ import { InboxPage } from '@/pages/InboxPage'
 import { FinancialsPage } from '@/pages/FinancialsPage'
 import { ChannelsPage } from '@/pages/ChannelsPage'
 import { RevenuePage } from '@/pages/RevenuePage'
+import { PricingPage } from '@/pages/PricingPage'
 import { ReportsPage } from '@/pages/ReportsPage'
 import { OwnersPage } from '@/pages/OwnersPage'
 import { ReviewsPage } from '@/pages/ReviewsPage'
@@ -183,6 +184,7 @@ function TenantRoutes() {
         <Route path="/owners" element={<OwnersPage />} />
         <Route path="/reviews" element={<ReviewsPage />} />
         <Route path="/channels" element={<ChannelsPage />} />
+        <Route path="/pricing" element={<PricingPage />} />
         <Route path="/financials" element={<FinancialsPage />} />
         <Route path="/revenue" element={<RevenuePage />} />
         <Route path="/reports" element={<ReportsPage />} />

@@ -12,6 +12,7 @@ use App\Domain\Availability\Models\CalendarBlock;
 use App\Domain\Availability\Models\CalendarDay;
 use App\Domain\Availability\Services\AvailabilityEngine;
 use App\Domain\Listings\Models\Listing;
+use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Pricing\Services\PricingEngine;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Properties\Models\Unit;
@@ -23,6 +24,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The multi-calendar and the availability it renders.
@@ -222,6 +224,23 @@ class CalendarController extends Controller
 
         if ($attributes === []) {
             return response()->json(['message' => 'No changes were supplied.'], 422);
+        }
+
+        // The property's minimum nightly price (Manage > Pricing) is a hard
+        // floor. A manual price below it is refused rather than kept, so a
+        // mistyped zero cannot sell a night for nothing; somebody who means
+        // it lowers the minimum first. A manual price already below it
+        // predates the floor and is left exactly as a person set it.
+        if (($attributes['rate_override'] ?? null) !== null) {
+            $refusal = PropertyPricing::refusalFor(
+                PropertyPricing::forListing($listing),
+                (int) $attributes['rate_override'],
+                $listing->currency,
+            );
+
+            if ($refusal !== null) {
+                throw ValidationException::withMessages(['rate_override' => $refusal]);
+            }
         }
 
         $daysOfWeek = $data['days_of_week'] ?? null;

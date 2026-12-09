@@ -40,7 +40,7 @@ const FEATURE_LABELS: Record<string, string> = {
   pricing: 'Rates and pricing rules',
   rate_plans: 'Rate plans',
   promotions: 'Promotions and coupons',
-  revenue: 'Revenue analytics',
+  revenue: 'Revenue and automatic pricing',
   tasks: 'Tasks',
   checklists: 'Checklists',
   inspections: 'Inspections',
