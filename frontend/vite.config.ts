@@ -58,9 +58,6 @@ export default defineConfig({
           if (/[\\/]node_modules[\\/]@tanstack[\\/](query-core|react-query)[\\/]/.test(id)) {
             return 'query'
           }
-          if (/[\\/]node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/.test(id)) {
-            return 'motion'
-          }
           return undefined
         },
       },

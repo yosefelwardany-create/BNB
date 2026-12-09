@@ -1,5 +1,5 @@
 import { useId, useRef, type ComponentType, type KeyboardEvent } from 'react'
-import { motion } from 'motion/react'
+import { useSlideBetween } from '@/lib/slide'
 
 /**
  * A segmented control: a small set of mutually exclusive options with a lime
@@ -52,13 +52,7 @@ export function Segmented<T extends string>({
             className={`segmented__option${checked ? ' segmented__option--active' : ''}`}
             onClick={() => onChange(option.value)}
           >
-            {checked && (
-              <motion.span
-                layoutId={`segmented-${id}`}
-                className="segmented__thumb"
-                transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-              />
-            )}
+            {checked && <Thumb id={`segmented-${id}`} />}
             {Icon !== undefined && <Icon size={15} />}
             <span>{option.label}</span>
           </button>
@@ -66,4 +60,11 @@ export function Segmented<T extends string>({
       })}
     </div>
   )
+}
+
+/** The lime thumb, which glides to the option chosen. */
+function Thumb({ id }: { id: string }) {
+  const ref = useSlideBetween<HTMLSpanElement>(id)
+
+  return <span ref={ref} className="segmented__thumb" />
 }

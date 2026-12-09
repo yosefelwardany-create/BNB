@@ -70,3 +70,74 @@ table.data tbody tr:nth-child(n + 10) { animation-delay: 220ms; }
   .spinner { animation: spin 1.6s linear infinite !important; }
   .top-progress__bar { animation: none !important; width: 100%; opacity: 0.8; }
 }
+
+/*
+ * The moments that used an animation library, in CSS.
+ *
+ * Each is an entrance only: what leaves, leaves at once. The reduced-motion
+ * switch above covers all of them.
+ */
+
+@keyframes grow-y {
+  from { transform: scaleY(0); }
+}
+@keyframes drain-x {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes turn-in {
+  from { opacity: 0; transform: rotate(-90deg) scale(0.5); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translateX(40px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-in-left {
+  from { opacity: 0; transform: translateX(-40px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-in-left-sm {
+  from { opacity: 0; transform: translateX(-24px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes word-in {
+  from { opacity: 0; transform: translateY(28px); filter: blur(8px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes drop-in {
+  from { opacity: 0; transform: translateY(-16px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(24px) scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hint-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* A bar that grows to its value from the baseline, then follows changes. */
+.grow-bar {
+  animation: grow-y 700ms var(--ease-spring) both;
+  transition: transform var(--dur-4) var(--ease-out);
+}
+
+.theme-toggle__icon { display: grid; animation: turn-in 250ms var(--ease-out); }
+
+.toast { animation: toast-in var(--dur-3) var(--ease-spring) both; }
+.toast__timer { animation: drain-x linear both; }
+
+.palette-backdrop { animation: fade-in 180ms var(--ease-out) both; }
+.palette { animation: drop-in 260ms var(--ease-spring) both; }
+
+.login__card--enter-forward { animation: slide-in-right 350ms var(--ease-out) both; }
+.login__card--enter-back { animation: slide-in-left 350ms var(--ease-out) both; }
+.login__caps { animation: hint-in var(--dur-2) var(--ease-out) both; }
+.login__word { animation: word-in 600ms var(--ease-out) both; }
+.login__sub { animation: fade-in 600ms 750ms var(--ease-out) both; }
+.login__features li { animation: slide-in-left-sm 500ms var(--ease-out) both; }

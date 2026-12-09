@@ -1,6 +1,6 @@
 import { useCallback, useState, type ComponentType, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { motion } from 'motion/react'
+import { useSlideBetween } from '@/lib/slide'
 import { ChevronRight, Menu, PanelLeftClose, Search } from 'lucide-react'
 import { BrandMark } from '@/components/BrandMark'
 import { CommandPalette, type Command } from '@/components/CommandPalette'
@@ -322,13 +322,7 @@ function SidebarLink({ item, collapsed }: { item: ShellNavItem; collapsed: boole
     >
       {({ isActive }) => (
         <>
-          {isActive && (
-            <motion.span
-              layoutId="nav-pill"
-              className="nav-link__pill"
-              transition={{ type: 'spring', stiffness: 520, damping: 40 }}
-            />
-          )}
+          {isActive && <NavPill />}
           <Icon size={18} className="nav-link__icon" aria-hidden />
           <span className="nav-link__label">{item.label}</span>
           {item.badge !== undefined && item.badge.count > 0 && (
@@ -340,4 +334,11 @@ function SidebarLink({ item, collapsed }: { item: ShellNavItem; collapsed: boole
       )}
     </NavLink>
   )
+}
+
+/** The active link's pill, which glides from the link that was active. */
+function NavPill() {
+  const ref = useSlideBetween<HTMLSpanElement>('nav-pill')
+
+  return <span ref={ref} className="nav-link__pill" />
 }

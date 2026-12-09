@@ -1,7 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
-import { MotionConfig } from 'motion/react'
 import { AuthProvider } from '@/lib/auth'
 import { OrganizationScopedQueries } from '@/lib/OrganizationScopedQueries'
 import { initTheme } from '@/lib/theme'
@@ -22,19 +21,16 @@ preloadInitialRoute()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {/* Animation follows the operating system's reduced-motion setting. */}
-    <MotionConfig reducedMotion="user">
-      {/* The admin app is served from /app, so routing is based there. */}
-      <BrowserRouter basename="/app">
-        <AuthProvider>
-          {/* One query cache per selected account: see the component. */}
-          <OrganizationScopedQueries>
-            <App />
-          </OrganizationScopedQueries>
-        </AuthProvider>
-      </BrowserRouter>
-      <Toaster />
-    </MotionConfig>
+    {/* The admin app is served from /app, so routing is based there. */}
+    <BrowserRouter basename="/app">
+      <AuthProvider>
+        {/* One query cache per selected account: see the component. */}
+        <OrganizationScopedQueries>
+          <App />
+        </OrganizationScopedQueries>
+      </AuthProvider>
+    </BrowserRouter>
+    <Toaster />
   </StrictMode>,
 )
 

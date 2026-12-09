@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { motion } from 'motion/react'
 import {
   ArrowRight,
   CalendarDays,
@@ -167,17 +166,13 @@ export function DashboardPage() {
                 </span>
                 <span className="week__date">{date.getDate()}</span>
                 <span className="week__bars" aria-hidden="true">
-                  <motion.span
-                    className="week__bar week__bar--in"
-                    initial={{ scaleY: 0 }}
-                    animate={{ scaleY: day.in / busiest }}
-                    transition={{ delay: 0.2 + index * 0.05, type: 'spring', stiffness: 140, damping: 18 }}
+                  <span
+                    className="week__bar week__bar--in grow-bar"
+                    style={{ transform: `scaleY(${day.in / busiest})`, animationDelay: `${200 + index * 50}ms` }}
                   />
-                  <motion.span
-                    className="week__bar week__bar--out"
-                    initial={{ scaleY: 0 }}
-                    animate={{ scaleY: day.out / busiest }}
-                    transition={{ delay: 0.25 + index * 0.05, type: 'spring', stiffness: 140, damping: 18 }}
+                  <span
+                    className="week__bar week__bar--out grow-bar"
+                    style={{ transform: `scaleY(${day.out / busiest})`, animationDelay: `${250 + index * 50}ms` }}
                   />
                 </span>
                 <span className="week__counts">
@@ -421,11 +416,10 @@ function Kpi({
           {series !== undefined && (
             <div className="sparkbars" aria-hidden="true">
               {series.map((point, index) => (
-                <motion.span
+                <span
                   key={index}
-                  initial={{ scaleY: 0 }}
-                  animate={{ scaleY: Math.max(0.08, point / peak) }}
-                  transition={{ delay: 0.3 + index * 0.04, type: 'spring', stiffness: 160, damping: 16 }}
+                  className="grow-bar"
+                  style={{ transform: `scaleY(${Math.max(0.08, point / peak)})`, animationDelay: `${300 + index * 40}ms` }}
                 />
               ))}
             </div>
