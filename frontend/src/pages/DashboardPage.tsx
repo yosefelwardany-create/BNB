@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/api/client'
 import type { Paginated, Reservation } from '@/api/types'
+import { AttentionCard } from '@/components/AttentionCard'
 import { Chip } from '@/components/Chip'
 import { CountUp } from '@/components/CountUp'
 import { QueryState } from '@/components/QueryState'
@@ -91,6 +92,7 @@ export function DashboardPage() {
     return (
       <>
         <Hero firstName={session?.user.first_name} timezone={session?.organization?.timezone} today={today} />
+        {can('messages.view') && <AttentionCard />}
         <div className="card">
           <div className="empty">
             <div className="empty__title">Welcome, {session?.user.first_name}</div>
@@ -104,6 +106,8 @@ export function DashboardPage() {
   return (
     <>
       <Hero firstName={session?.user.first_name} timezone={session?.organization?.timezone} today={today} />
+
+      {can('messages.view') && <AttentionCard />}
 
       <div className="grid grid--stats" style={{ marginBottom: 18 }}>
         <Kpi

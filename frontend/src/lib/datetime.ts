@@ -263,3 +263,11 @@ export function fromZonedInput(local: string, timeZone: string | null | undefine
 
   return guess
 }
+
+/** "3h", "2d": how long somebody has been waiting. */
+export function formatWaiting(minutes: number | null): string {
+  if (minutes === null) return ''
+  if (minutes < 60) return `${Math.max(0, Math.round(minutes))}m`
+  if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h`
+  return `${Math.round(minutes / (60 * 24))}d`
+}
