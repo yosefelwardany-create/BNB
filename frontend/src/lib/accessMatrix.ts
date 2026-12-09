@@ -30,6 +30,7 @@ const FEATURE_LABELS: Record<string, string> = {
   audit: 'Audit log',
   portfolios: 'Portfolios',
   properties: 'Properties',
+  agents: 'Agents',
   units: 'Units',
   listings: 'Listings',
   guests: 'Guests',

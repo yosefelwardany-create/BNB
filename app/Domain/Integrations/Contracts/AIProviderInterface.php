@@ -6,7 +6,10 @@ namespace App\Domain\Integrations\Contracts;
 
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AICompletion;
+use App\Domain\Integrations\DataObjects\AILearningContext;
+use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 
 /**
  * Language-model capabilities used by the messaging and review modules.
@@ -65,4 +68,16 @@ interface AIProviderInterface
      * Analyse a review's content into themes and sentiment.
      */
     public function analyseReview(string $reviewText, ?int $rating = null): AIClassification;
+
+    /**
+     * Suggest what a property's knowledge base should learn from how staff
+     * answered guests in finished threads.
+     *
+     * Suggestions only: the caller puts each one in front of a person and
+     * nothing is written until somebody approves it. The result states whether
+     * a model produced it, because some implementations answer with simple
+     * pattern matching and the screen must say so. One that cannot do this at
+     * all throws {@see AIProviderUnavailableException}.
+     */
+    public function proposeLearnings(AILearningContext $context): AILearningResult;
 }

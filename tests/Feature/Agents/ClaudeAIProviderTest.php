@@ -7,6 +7,7 @@ namespace Tests\Feature\Agents;
 use Anthropic\Client;
 use Anthropic\RequestOptions;
 use App\Domain\Agents\DataObjects\AgentBrief;
+use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 use App\Domain\Integrations\Providers\AI\ClaudeAIProvider;
@@ -269,6 +270,10 @@ class ClaudeAIProviderTest extends TestCase
                 messages: [['role' => 'guest', 'body' => 'Is there a kettle?']],
             ))],
             'review analysis' => ['analyseReview', fn (ClaudeAIProvider $p) => $p->analyseReview('Lovely flat.', 5)],
+            'learning review' => ['proposeLearnings', fn (ClaudeAIProvider $p) => $p->proposeLearnings(new AILearningContext(
+                propertyName: 'Alfama Terrace',
+                exchanges: [['ref' => 'T1', 'handed_off' => true, 'guest' => 'Where do we park?', 'staff' => 'In the garage.']],
+            ))],
         ];
     }
 

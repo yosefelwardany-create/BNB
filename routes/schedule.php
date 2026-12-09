@@ -74,6 +74,17 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Agents learning from finished threads, twice a week per property in its
+    // own timezone (Monday and Thursday early morning unless a property chose
+    // otherwise). Every fifteen minutes so each property's local slot is met;
+    // a slot runs once. Off for every property until a person switches it on,
+    // and even then it only proposes: nothing reaches the knowledge base
+    // without an approval.
+    $schedule->command('agents:learn')
+        ->everyFifteenMinutes()
+        ->withoutOverlapping()
+        ->onOneServer();
+
     /*
      * The whole picture, on a slow clock.
      *

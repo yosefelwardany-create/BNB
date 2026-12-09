@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Bot, CheckCheck, CircleHelp, TriangleAlert, X } from 'lucide-react'
+import { Bell, Bot, CheckCheck, CircleHelp, GraduationCap, TriangleAlert, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
 import type { AppNotification, Paginated } from '@/api/types'
@@ -29,6 +29,7 @@ const ICONS: Record<string, typeof Bell> = {
   'agent.replied': Bot,
   'agent.held': CircleHelp,
   'agent.failed': TriangleAlert,
+  'agent.learning': GraduationCap,
 }
 
 export function NotificationBell() {
