@@ -8,12 +8,14 @@ use App\Domain\Channels\Models\ChannelAccount;
 use App\Domain\Channels\Models\ChannelListing;
 use App\Domain\Channels\Models\SyncJob;
 use App\Domain\Guests\Services\GuestDirectory;
+use App\Domain\Guests\Support\GuestName;
 use App\Domain\Integrations\Contracts\AcknowledgesReservations;
 use App\Domain\Integrations\DataObjects\ChannelReservationPayload;
 use App\Domain\Integrations\Exceptions\HostexRequestException;
 use App\Domain\Integrations\Providers\Channels\HostexChannelAdapter;
 use App\Domain\Integrations\Registries\ChannelAdapterRegistry;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Models\Message;
 use App\Domain\Payments\Enums\PaymentKind;
 use App\Domain\Payments\Services\PaymentService;
 use App\Domain\Platform\Services\SequenceGenerator;
@@ -258,8 +260,10 @@ class ReservationImporter
         }
 
         $property = $mapping->listing->property;
-        $guest = $this->guests->findOrCreate(['first_name' => $payload->guestFirstName ?: 'Guest']);
-
+        // Channex's live feed does not always name the guest; the chat about
+        // the same inquiry usually does, and a booking known as "Guest" is a
+        // thread nobody can find.
+        $guest = $this->guests->findOrCreate(['first_name' => GuestName::usable($payload->guestFirstName) ?? $this->nameFromThread($account, $payload) ?? 'Guest']);
         $reservation = new Reservation;
         $reservation->forceFill([
             'organization_id' => $account->organization_id,
@@ -314,6 +318,36 @@ class ReservationImporter
         }
 
         return ['result' => 'imported', 'reservation' => $reservation, 'conflicted' => false];
+    }
+
+    /**
+     * The guest's name as the inquiry's own chat gives it: the conversation's
+     * title, else the name on the guest's latest message. Null when there is
+     * no chat yet or it names nobody.
+     */
+    private function nameFromThread(ChannelAccount $account, ChannelReservationPayload $payload): ?string
+    {
+        $thread = $payload->raw['message_thread_id'] ?? null;
+
+        if (! is_string($thread) || $thread === '') {
+            return null;
+        }
+
+        $conversation = Conversation::query()
+            ->where('channel_account_id', $account->getKey())
+            ->where('external_thread_id', $thread)
+            ->first(['id', 'subject']);
+
+        if ($conversation === null) {
+            return null;
+        }
+
+        return GuestName::usable($conversation->subject)
+            ?? GuestName::usable(Message::query()
+                ->where('conversation_id', $conversation->getKey())
+                ->where('direction', Message::INBOUND)
+                ->latest('id')
+                ->value('author_name'));
     }
 
     /**

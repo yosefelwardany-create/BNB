@@ -70,6 +70,9 @@ class ChannexInquiryTest extends TestCase
     /** Whether the guest wrote the thread's last message, unanswered. */
     private bool $guestLast = false;
 
+    /** Whether the live-feed event names the guest; Channex's does not always. */
+    private bool $eventNamesGuest = true;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -138,6 +141,31 @@ class ChannexInquiryTest extends TestCase
             $conversation->messages()->orderBy('sent_at')->pluck('body')->all(),
         );
         $this->assertSame(0, $outcome['messages']['unmapped_threads'] ?? null);
+    }
+
+    public function test_an_inquiry_is_called_by_the_guests_name_not_its_booking_code(): void
+    {
+        $this->fakeChannex();
+
+        $this->app->make(ChannelPuller::class)->pull($this->account);
+
+        $conversation = Conversation::query()->where('external_thread_id', self::THREAD)->with(['guest', 'reservation'])->firstOrFail();
+        $this->assertSame('Delicia', $conversation->displayTitle());
+        $this->assertStringNotContainsString($conversation->reservation->confirmation_code, $conversation->displayTitle());
+    }
+
+    public function test_an_inquiry_whose_event_names_nobody_takes_the_name_its_chat_gives(): void
+    {
+        $this->eventNamesGuest = false;
+        $this->fakeChannex();
+
+        $this->app->make(ChannelPuller::class)->pull($this->account);
+
+        $reservation = Reservation::query()->where('external_reservation_id', 'inquiry:'.self::EVENT)->with('guest')->firstOrFail();
+        $this->assertSame('Delicia', $reservation->guest?->display_name);
+
+        $conversation = Conversation::query()->where('external_thread_id', self::THREAD)->firstOrFail();
+        $this->assertSame('Delicia', $conversation->displayTitle());
     }
 
     public function test_a_reply_to_an_inquiry_goes_back_through_the_same_thread(): void
@@ -396,7 +424,7 @@ class ChannexInquiryTest extends TestCase
                         'checkin_date' => $checkIn,
                         'checkout_date' => $checkOut,
                         'currency' => 'CAD',
-                        'guest_name' => 'Delicia',
+                        'guest_name' => $this->eventNamesGuest ? 'Delicia' : null,
                         'listing_id' => '1745052372130400264',
                         'listing_name' => 'Grey Private Room',
                         'nights' => 30,

@@ -256,7 +256,7 @@ class ConversationController extends Controller
 
         $rows = $this->visible()
             ->needsAttention(GoLive::at())
-            ->with(['property:id,name', 'guest:id,display_name'])
+            ->with(['property:id,name', 'guest:id,display_name', 'reservation:id,confirmation_code'])
             ->orderByRaw('COALESCE(needs_human_at, last_inbound_at) ASC')
             ->limit(20)
             ->get();
@@ -295,7 +295,7 @@ class ConversationController extends Controller
                     'kind' => $kind,
                     'label' => $label,
                     'reason' => $conversation->needs_human_reason ?? $topicReason,
-                    'guest' => $conversation->guest?->display_name ?? $conversation->subject,
+                    'guest' => $conversation->displayTitle(),
                     'property' => $conversation->property?->name,
                     'waiting_since' => $since?->toIso8601String(),
                     'minutes_waiting' => $since === null ? null : (int) $since->diffInMinutes($now),
