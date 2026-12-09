@@ -21,7 +21,7 @@ use Illuminate\Support\Str;
  * Every agent somebody may see, as the hub's cards need them.
  *
  * One card per property: its face, its name, whether it is on, who answers for
- * it, and what about it is waiting on a person. Built from four queries however
+ * it, and what about it is waiting on a person. Built from three queries however
  * many properties there are — the properties, the hand-offs, the knowledge
  * approvals, and nothing per card — because this is the first thing the Agents
  * page loads and a portfolio of forty flats must not mean forty round trips.
