@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AgentsPage } from '@/pages/AgentsPage'
 import { session } from '@/test/fixtures'
@@ -143,6 +143,37 @@ function answer(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** The property's card on the hub, as the server sends it. */
+function hubEntry(overrides: Record<string, unknown> = {}) {
+  const none = { count: 0, items: [] }
+
+  return {
+    property_id: 'prp_1',
+    property: { id: 'prp_1', name: 'Alfama Terrace Apartment', city: 'Lisbon', status: 'active' },
+    name: null,
+    initial: null,
+    avatar: null,
+    avatar_url: null,
+    enabled: true,
+    automatic_replies: false,
+    auto_send: ['amenity'],
+    replies_on_its_own: false,
+    auto_reply_blocker: null,
+    provider: { key: 'echo', name: 'Echo', is_default: true },
+    status: 'drafting_only',
+    notable: { held: none, errors: none, handoffs: none, approvals: none, total: 0 },
+    ...overrides,
+  }
+}
+
+const HUB_META = {
+  inbox_items_visible: true,
+  switches: [
+    { key: 'enabled', label: 'The agent itself' },
+    { key: 'automatic_guest_replies', label: 'Automatic replies' },
+  ],
+}
+
 function renderAgents({
   permissions = ['*'],
   config = configuration(),
@@ -151,6 +182,7 @@ function renderAgents({
     'GET auth/me': { body: session({ permissions }) },
     'GET organization/announcements': { body: { data: [], meta: { maintenance_notice: null } } },
     'GET properties': { body: page([property()]) },
+    'GET agents': { body: { data: [hubEntry()], meta: HUB_META } },
     'GET properties/prp_1/agent': { body: { data: config } },
     'GET reservations': {
       body: page([
@@ -773,5 +805,406 @@ describe('choosing the agent a face', () => {
     const [call] = server.callsTo('PATCH', 'properties/prp_1/agent')
 
     expect((call?.body as Record<string, unknown>).bot_avatar).toBeNull()
+  })
+})
+
+/**
+ * The hub: every agent as a character, one of them on stage.
+ *
+ * What is worth protecting here is what a person acts on without opening the
+ * agent: the status on its card, what its bubble says is waiting and where
+ * those links go, and that a switch flipped on several agents goes to the
+ * server once, names every agent, and reports each one's answer.
+ */
+function threads(...ids: string[]) {
+  return {
+    count: ids.length,
+    items: ids.map((id, index) => ({
+      conversation_id: id,
+      guest: `Guest ${index + 1}.`,
+      reason: `Reason for ${id}`,
+      at: '2026-12-08T10:00:00Z',
+    })),
+  }
+}
+
+const none = { count: 0, items: [] }
+
+const CAST = [
+  hubEntry({
+    name: 'Alex',
+    initial: 'A',
+    status: 'needs_attention',
+    notable: {
+      held: threads('con_held'),
+      errors: none,
+      handoffs: threads('con_hand'),
+      approvals: {
+        count: 1,
+        items: [{ proposal_id: 'lp_1', topic: 'Late check-out', summary: 'Until noon for €20.', at: null }],
+      },
+      total: 3,
+    },
+  }),
+  hubEntry({
+    property_id: 'prp_2',
+    property: { id: 'prp_2', name: 'Baixa Loft', city: 'Lisbon', status: 'active' },
+    name: 'Bea',
+    initial: 'B',
+    automatic_replies: true,
+    replies_on_its_own: true,
+    status: 'on',
+  }),
+  hubEntry({
+    property_id: 'prp_3',
+    property: { id: 'prp_3', name: 'Graça Studio', city: null, status: 'draft' },
+    name: 'Cy',
+    initial: 'C',
+    enabled: false,
+    status: 'off',
+  }),
+]
+
+function renderHub({
+  agents = CAST,
+  permissions = ['*'],
+  route = '/agent',
+  meta = HUB_META,
+}: {
+  agents?: ReturnType<typeof hubEntry>[]
+  permissions?: string[]
+  route?: string
+  meta?: typeof HUB_META
+} = {}) {
+  const server = stubApi({
+    'GET auth/me': { body: session({ permissions }) },
+    'GET organization/announcements': { body: { data: [], meta: { maintenance_notice: null } } },
+    'GET agents': { body: { data: agents, meta } },
+    'GET properties/prp_1/agent': { body: { data: configuration() } },
+    'GET properties/prp_2/agent': { body: { data: configuration({ property_id: 'prp_2' }) } },
+    'GET properties/prp_3/agent': {
+      body: { data: configuration({ property_id: 'prp_3', brief: { ...configuration().brief, enabled: false } }) },
+    },
+    'GET reservations': { body: page([]) },
+  })
+
+  renderWithProviders(<AgentsPage />, { route })
+
+  return server
+}
+
+function card(name: string): HTMLElement {
+  return screen.getByText(name, { selector: '.agent-card__name' }).closest('li') as HTMLElement
+}
+
+describe('the agents hub', () => {
+  it('shows every agent with its face, name, property and status', async () => {
+    renderHub()
+
+    await screen.findByText('Bea', { selector: '.agent-card__name' })
+
+    expect(within(card('Alex')).getByText('Needs attention')).toBeInTheDocument()
+    expect(within(card('Bea')).getByText('On')).toBeInTheDocument()
+    expect(within(card('Bea')).getByText('Baixa Loft')).toBeInTheDocument()
+    expect(within(card('Cy')).getByText('Off')).toBeInTheDocument()
+    expect(within(card('Cy')).getByText('Graça Studio')).toBeInTheDocument()
+
+    // With nothing in the URL, the first agent takes the stage.
+    expect(within(card('Alex')).getByRole('button', { name: /^Alex/ })).toHaveAttribute('aria-current', 'true')
+    expect(await screen.findByRole('heading', { name: 'Alex', level: 2 })).toBeInTheDocument()
+  })
+
+  it('puts the chosen agent on stage and loads its settings', async () => {
+    const server = renderHub()
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Bea/ }))
+
+    expect(await screen.findByRole('heading', { name: 'Bea', level: 2 })).toBeInTheDocument()
+    expect(screen.getByText(/Agent for Baixa Loft/)).toBeInTheDocument()
+    expect(within(card('Bea')).getByRole('button', { name: /^Bea/ })).toHaveAttribute('aria-current', 'true')
+    await waitFor(() => expect(server.callsTo('GET', 'properties/prp_2/agent')).toHaveLength(1))
+  })
+
+  it('opens on the agent the link names', async () => {
+    const server = renderHub({ route: '/agent?property=prp_3' })
+
+    expect(await screen.findByRole('heading', { name: 'Cy', level: 2 })).toBeInTheDocument()
+    await waitFor(() => expect(server.callsTo('GET', 'properties/prp_3/agent')).toHaveLength(1))
+    expect(server.callsTo('GET', 'properties/prp_1/agent')).toHaveLength(0)
+  })
+
+  it('lands on the section a link names, with the focus on it', async () => {
+    renderHub({ route: '/agent?property=prp_1&section=approvals' })
+
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('id', 'agent-section-approvals'))
+  })
+
+  it('lists what is waiting when the bubble is hovered, with somewhere to go for each', async () => {
+    renderHub()
+
+    const bubble = await screen.findByRole('button', { name: '3 to look at for Alex' })
+    await userEvent.hover(bubble)
+
+    const list = await screen.findByRole('group', { name: 'What is waiting for Alex' })
+
+    expect(within(list).getByText('Held replies')).toBeInTheDocument()
+    expect(within(list).getByRole('link', { name: /Guest 1\..*Reason for con_held/ })).toHaveAttribute(
+      'href',
+      '/inbox?conversation=con_held',
+    )
+    expect(within(list).getByRole('link', { name: /Reason for con_hand/ })).toHaveAttribute(
+      'href',
+      '/inbox?conversation=con_hand',
+    )
+    expect(within(list).getByRole('link', { name: /Late check-out/ })).toHaveAttribute(
+      'href',
+      '/agent?property=prp_1&section=approvals',
+    )
+    // Nothing failed to send, so that heading is not there at all.
+    expect(within(list).queryByText('Could not send')).not.toBeInTheDocument()
+  })
+
+  it('opens the bubble on keyboard focus too, and Escape closes it where the focus was', async () => {
+    renderHub()
+
+    const bubble = await screen.findByRole('button', { name: '3 to look at for Alex' })
+    act(() => bubble.focus())
+
+    const list = await screen.findByRole('group', { name: 'What is waiting for Alex' })
+
+    // Tab goes from the bubble into its list, and Shift+Tab comes back.
+    await userEvent.tab()
+    expect(within(list).getByRole('link', { name: /Guest 1\..*Reason for con_held/ })).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    expect(bubble).toHaveFocus()
+    expect(screen.getByRole('group', { name: 'What is waiting for Alex' })).toBeInTheDocument()
+
+    act(() => within(list).getByRole('link', { name: /Late check-out/ }).focus())
+
+    await userEvent.keyboard('{Escape}')
+
+    expect(screen.queryByRole('group', { name: 'What is waiting for Alex' })).not.toBeInTheDocument()
+    expect(bubble).toHaveFocus()
+    expect(bubble).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('names the threads only to somebody who may open the inbox', async () => {
+    renderHub({ meta: { ...HUB_META, inbox_items_visible: false } })
+
+    await userEvent.hover(await screen.findByRole('button', { name: '3 to look at for Alex' }))
+
+    const list = await screen.findByRole('group', { name: 'What is waiting for Alex' })
+
+    expect(within(list).queryByRole('link', { name: /con_held/ })).not.toBeInTheDocument()
+    expect(within(list).getAllByText(/needs access to the inbox/)).toHaveLength(2)
+    expect(screen.queryByRole('link', { name: /Held messages/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('switching several agents at once', () => {
+  it('asks first, sends one request naming every agent, and reports each answer', async () => {
+    const server = renderHub()
+    server.on('POST agents/bulk', {
+      body: {
+        data: [
+          { property_id: 'prp_2', name: 'Bea', ok: true, changed: false, reason: 'Already on.' },
+          {
+            property_id: 'prp_3',
+            name: 'Cy',
+            ok: false,
+            changed: false,
+            reason: 'The agent is off. Turn it on first: automatic replies only run while it is on.',
+          },
+        ],
+        meta: { setting: 'automatic_guest_replies', value: true, changed: 0, refused: 1 },
+      },
+    })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /Bea/ }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /Cy/ }))
+
+    expect(screen.getByText('selected').parentElement).toHaveTextContent('2 selected')
+
+    await userEvent.selectOptions(screen.getByLabelText('Setting to change'), 'automatic_guest_replies')
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Turn automatic replies on for 2 agents?' })
+
+    // Nothing is sent until the dialog is answered, and the safe answer has the focus.
+    expect(server.callsTo('POST', 'agents/bulk')).toHaveLength(0)
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    expect(within(dialog).getByText('Bea')).toBeInTheDocument()
+    expect(within(dialog).getByText('Cy')).toBeInTheDocument()
+
+    const hubReads = server.callsTo('GET', 'agents').length
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Turn on for 2 agents' }))
+
+    expect(await within(dialog).findByRole('heading', { name: 'Turned on for 1 of 2' })).toBeInTheDocument()
+    expect(server.callsTo('POST', 'agents/bulk')).toHaveLength(1)
+    expect(server.callsTo('POST', 'agents/bulk')[0]?.body).toEqual({
+      property_ids: ['prp_2', 'prp_3'],
+      setting: 'automatic_guest_replies',
+      value: true,
+    })
+
+    const results = within(dialog).getByRole('list', { name: 'What happened' })
+    expect(within(results).getByText('Already on.')).toBeInTheDocument()
+    expect(within(results).getByText(/Left as it was: The agent is off/)).toBeInTheDocument()
+
+    // Every card reads the new state, and nothing else was touched.
+    await waitFor(() => expect(server.callsTo('GET', 'agents').length).toBeGreaterThan(hubReads))
+    expect(server.callsTo('PATCH', 'properties/prp_2/agent')).toHaveLength(0)
+    expect(server.callsTo('POST', 'messages')).toHaveLength(0)
+  })
+
+  it('sends nothing when the dialog is cancelled', async () => {
+    const server = renderHub()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Select all' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Switch 3 agents off?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(server.callsTo('POST', 'agents/bulk')).toHaveLength(0)
+  })
+
+  it('offers no selecting to somebody who may only look', async () => {
+    renderHub({ permissions: ['properties.view'] })
+
+    await screen.findByText('Bea', { selector: '.agent-card__name' })
+
+    expect(screen.queryByRole('button', { name: 'Select several' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('switch', { name: 'Agent' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: 'Auto-reply' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /Teach it/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('the quick actions', () => {
+  it('switches the agent off through the same road as the bulk switch, and the form follows', async () => {
+    const server = renderHub()
+    server.on('POST agents/bulk', {
+      body: {
+        data: [{ property_id: 'prp_1', name: 'Alex', ok: true, changed: true, reason: null }],
+        meta: { setting: 'enabled', value: false, changed: 1, refused: 0 },
+      },
+    })
+
+    const onOff = await screen.findByRole('switch', { name: 'Agent' })
+    expect(onOff).toHaveAttribute('aria-checked', 'true')
+    expect(await screen.findByRole('checkbox', { name: /Turn this agent on/ })).toBeChecked()
+
+    // What the server says once the switch has gone through.
+    server.on('GET agents', {
+      body: { data: [{ ...CAST[0], enabled: false, status: 'off' }, CAST[1], CAST[2]], meta: HUB_META },
+    })
+    server.on('GET properties/prp_1/agent', {
+      body: { data: configuration({ brief: { ...configuration().brief, enabled: false } }) },
+    })
+
+    await userEvent.click(onOff)
+
+    expect(server.callsTo('POST', 'agents/bulk')[0]?.body).toEqual({
+      property_ids: ['prp_1'],
+      setting: 'enabled',
+      value: false,
+    })
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Agent' })).toHaveAttribute('aria-checked', 'false'))
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: /Turn this agent on/ })).not.toBeChecked())
+    expect(server.callsTo('PATCH', 'properties/prp_1/agent')).toHaveLength(0)
+  })
+
+  it('opens the held messages in the inbox, narrowed to this property', async () => {
+    renderHub()
+
+    expect(await screen.findByRole('link', { name: /Held messages/ })).toHaveAttribute(
+      'href',
+      '/inbox?filter=needs_help&property=prp_1',
+    )
+  })
+
+  it('changes who answers on its own, without saving the rest of the brief', async () => {
+    const server = renderHub()
+    server.on('PATCH properties/prp_1/agent', { body: { data: configuration() } })
+
+    const picker = await screen.findByRole('combobox', { name: 'Who answers' })
+    await waitFor(() => expect(picker).toBeEnabled())
+    await userEvent.selectOptions(picker, 'claude')
+
+    expect(server.callsTo('PATCH', 'properties/prp_1/agent')[0]?.body).toEqual({ provider: 'claude' })
+  })
+
+  it('starts a new knowledge entry from "Teach it"', async () => {
+    renderHub()
+
+    await userEvent.click(await screen.findByRole('button', { name: /Teach it/ }))
+
+    expect(await screen.findByLabelText('Topic')).toHaveFocus()
+    expect(screen.getByLabelText('What to know')).toBeInTheDocument()
+  })
+})
+
+describe('links as chips', () => {
+  const doc = 'https://docs.google.com/document/d/1AbCdEf/edit'
+
+  it('shows the knowledge base by its title, with the whole address one hover away', async () => {
+    const server = renderHub()
+    server.on('GET properties/prp_1/agent', {
+      body: { data: configuration({ brief: { ...configuration().brief, knowledge_base_url: doc } }) },
+    })
+    server.on('GET properties/prp_1/agent/documents', {
+      body: {
+        data: [
+          {
+            id: 'doc_1',
+            kind: 'knowledge_base',
+            label: 'Knowledge base',
+            title: 'House manual',
+            url: doc,
+            status: 'ok',
+            is_usable: true,
+            failure: null,
+            is_guest_safe: false,
+            content_bytes: 120,
+            was_truncated: false,
+            fetched_at: null,
+            checked_at: null,
+            contains_secrets: [],
+          },
+        ],
+      },
+    })
+
+    const field = await screen.findByRole('group', { name: 'Its knowledge base' })
+    const link = await within(field).findByRole('link', { name: 'House manual' })
+
+    expect(link).toHaveAttribute('href', doc)
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAccessibleDescription(doc)
+
+    await userEvent.click(within(field).getByRole('button', { name: 'Change the knowledge base link' }))
+
+    const input = await screen.findByRole('textbox', { name: 'Its knowledge base' })
+    expect(input).toHaveValue(doc)
+    await waitFor(() => expect(input).toHaveFocus())
+
+    await userEvent.clear(input)
+    await userEvent.type(input, 'https://docs.google.com/document/d/2XyZ/edit{Enter}')
+
+    // Back to a chip, now without a known title.
+    expect(
+      await screen.findByRole('link', { name: 'docs.google.com · Document' }),
+    ).toHaveAttribute('href', 'https://docs.google.com/document/d/2XyZ/edit')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save brief' }))
+
+    expect(server.callsTo('PATCH', 'properties/prp_1/agent')[0]?.body).toMatchObject({
+      knowledge_base_url: 'https://docs.google.com/document/d/2XyZ/edit',
+    })
   })
 })

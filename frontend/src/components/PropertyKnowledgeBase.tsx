@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NotebookPen, Pencil, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/api/client";
@@ -17,13 +17,26 @@ import { formatDay } from "@/lib/datetime";
 export function PropertyKnowledgeBase({
     propertyId,
     mayEdit,
+    addRequest = 0,
 }: {
     propertyId: string;
     mayEdit: boolean;
+    /**
+     * Bumped by "Teach it" elsewhere on the page to open a new entry here, so
+     * teaching the agent from its quick actions is this same form rather than
+     * a second one that could drift from it.
+     */
+    addRequest?: number;
 }) {
     const queryClient = useQueryClient();
     // An entry's id while it is edited, or 'new' while one is added.
     const [editing, setEditing] = useState<string | null>(null);
+    const [seenRequest, setSeenRequest] = useState(addRequest);
+
+    if (addRequest !== seenRequest) {
+        setSeenRequest(addRequest);
+        if (mayEdit) setEditing("new");
+    }
 
     const entries = useQuery({
         queryKey: ["property-knowledge", propertyId],
@@ -171,6 +184,19 @@ function EntryForm({
     const [content, setContent] = useState(entry?.content ?? "");
     const [guestSafe, setGuestSafe] = useState(entry?.guest_safe ?? false);
     const id = entry?.id ?? "new";
+    const topicInput = useRef<HTMLInputElement>(null);
+
+    // A new entry starts at its topic: opening the form is asking to type one.
+    // Centred rather than scrolled to the nearest edge, where the page's
+    // sticky bars could sit on top of it.
+    useEffect(() => {
+        const input = topicInput.current;
+        if (entry !== undefined || input === null) return;
+        input.focus({ preventScroll: true });
+        if (typeof input.scrollIntoView === "function") {
+            input.scrollIntoView({ block: "center" });
+        }
+    }, [entry]);
 
     const save = useMutation({
         mutationFn: () =>
@@ -211,6 +237,7 @@ function EntryForm({
                     Topic
                 </label>
                 <input
+                    ref={topicInput}
                     id={`knowledge-topic-${id}`}
                     type="text"
                     maxLength={120}
