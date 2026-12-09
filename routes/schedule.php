@@ -41,6 +41,14 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Scheduled templates somebody switched on for a property: queued for new
+    // bookings, and kept true to changed or cancelled ones. Every five
+    // minutes; with none switched on it reads two empty lists.
+    $schedule->command('messages:apply-scheduled-templates')
+        ->everyFiveMinutes()
+        ->withoutOverlapping()
+        ->onOneServer();
+
     // Guests who paid a deposit on a client's Shopify store are asked for the
     // rest when it falls due: there is no saved card to take it from.
     $schedule->command('websites:remind-shopify-balances')

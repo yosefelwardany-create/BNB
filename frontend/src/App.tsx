@@ -9,6 +9,7 @@ import { RegisterPage } from '@/pages/RegisterPage'
 import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/PasswordResetPage'
 import { AcceptInvitationPage } from '@/pages/AcceptInvitationPage'
 import { DashboardPage } from '@/pages/DashboardPage'
+import { ScheduledTemplatesPage } from '@/pages/ScheduledTemplatesPage'
 import { PropertiesPage } from '@/pages/PropertiesPage'
 import { AgentsPage } from '@/pages/AgentsPage'
 import { ReservationsPage } from '@/pages/ReservationsPage'
@@ -174,6 +175,7 @@ function TenantRoutes() {
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/reservations" element={<ReservationsPage />} />
         <Route path="/inbox" element={<InboxPage />} />
+        <Route path="/inbox/scheduled-templates" element={<ScheduledTemplatesPage />} />
         <Route path="/operations" element={<OperationsPage />} />
         <Route path="/properties" element={<PropertiesPage />} />
         <Route path="/agent" element={<AgentsPage />} />

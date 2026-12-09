@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Bot, CalendarClock, Copy, GraduationCap, LifeBuoy, MessageSquarePlus, Plus, Search } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type {
@@ -24,6 +24,10 @@ import { useRecordDialog } from '@/lib/useRecordDialog'
 import { channelLabel } from '@/lib/channelLabel'
 import { formatDateRange } from '@/lib/format'
 import { formatCompact, formatMoment, zoneLabel } from '@/lib/datetime'
+import { choicePayload, type ScheduleChoice } from '@/api/scheduling'
+import { SchedulePicker } from '@/components/inbox/SchedulePicker'
+import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessages'
+import { splitScheduled } from '@/lib/schedule'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -92,21 +96,6 @@ const SENDER_CHIPS: Record<MessageSender['kind'], { label: string; colour: strin
   bot: { label: 'Bot', colour: 'indigo' },
 }
 
-/** An hour from now, on the quarter hour, as a datetime-local value. */
-function defaultScheduleTime(): string {
-  const at = new Date(Date.now() + 60 * 60 * 1000)
-  at.setMinutes(Math.ceil(at.getMinutes() / 15) * 15, 0, 0)
-
-  return toLocalInput(at.toISOString())
-}
-
-/** An instant as the browser's own clock writes it in a datetime-local field. */
-function toLocalInput(iso: string): string {
-  const at = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
-}
 
 /**
  * The inbox.
@@ -161,7 +150,7 @@ export function InboxPage() {
   const [term, setTerm] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('conversation'))
   const [scheduling, setScheduling] = useState(false)
-  const [scheduleAt, setScheduleAt] = useState(defaultScheduleTime)
+  const [scheduleChoice, setScheduleChoice] = useState<ScheduleChoice | null>(null)
 
   // Searched as somebody pauses, not on every keystroke.
   useEffect(() => {
@@ -262,6 +251,9 @@ export function InboxPage() {
     void queryClient.invalidateQueries({ queryKey: ['conversations'] })
   }
 
+  // Split when the list arrives; a refetch moves one across the line.
+  const upcoming = useMemo(() => splitScheduled(scheduled.data?.data ?? [], new Date()), [scheduled.data])
+
   function refreshScheduled() {
     void queryClient.invalidateQueries({ queryKey: ['scheduled', activeId] })
   }
@@ -276,12 +268,15 @@ export function InboxPage() {
 
   const schedule = useMutation({
     mutationFn: (body: string) =>
-      api.post(`conversations/${activeId}/scheduled`, { body, send_at: new Date(scheduleAt).toISOString() }),
+      api.post(`conversations/${activeId}/scheduled`, {
+        body,
+        ...(scheduleChoice !== null ? choicePayload(scheduleChoice) : {}),
+      }),
     onSuccess: () => {
       setDraft('')
       setAgentAnswer(null)
       setScheduling(false)
-      setScheduleAt(defaultScheduleTime())
+      setScheduleChoice(null)
       refreshScheduled()
       toast('Scheduled. It will be sent at the time you chose.')
     },
@@ -436,6 +431,9 @@ export function InboxPage() {
         </div>
 
         <div className="row">
+          <Link to="/inbox/scheduled-templates" className="btn btn--ghost btn--sm">
+            <CalendarClock size={15} aria-hidden /> Scheduled templates
+          </Link>
           {can('messages.send') && (
             <button type="button" className="btn btn--primary btn--sm" onClick={newThread.create}>
               <Plus size={15} aria-hidden /> New conversation
@@ -746,17 +744,32 @@ export function InboxPage() {
                   />
                 ))}
 
-                {messages.length === 0 && (
+                {/* What is queued for the next three days, where it will
+                    appear, plainly not sent yet. */}
+                {activeId !== null && (
+                  <GhostBubbles
+                    items={upcoming.ghosts}
+                    conversationId={activeId}
+                    timeZone={conversation?.property?.timezone ?? null}
+                    canSend={can('messages.send')}
+                    onChanged={refreshScheduled}
+                  />
+                )}
+
+                {messages.length === 0 && upcoming.ghosts.length === 0 && (
                   <div className="small faint">No messages yet.</div>
                 )}
               </div>
 
-              <ScheduledList
-                items={scheduled.data?.data ?? []}
-                canSend={can('messages.send')}
-                timeZone={conversation?.property?.timezone ?? null}
-                onChanged={refreshScheduled}
-              />
+              {activeId !== null && (
+                <ScheduledList
+                  items={upcoming.later}
+                  conversationId={activeId}
+                  canSend={can('messages.send')}
+                  timeZone={conversation?.property?.timezone ?? null}
+                  onChanged={refreshScheduled}
+                />
+              )}
 
               {/*
                 Logging what a guest said somewhere else. Reading the inbox is
@@ -909,7 +922,12 @@ export function InboxPage() {
                       <button
                         type="submit"
                         className="btn"
-                        disabled={send.isPending || schedule.isPending || draft.trim() === ''}
+                        disabled={
+                          send.isPending ||
+                          schedule.isPending ||
+                          draft.trim() === '' ||
+                          (scheduling && !isNote && !elsewhere && scheduleChoice === null)
+                        }
                       >
                         {send.isPending || schedule.isPending
                           ? 'Saving…'
@@ -924,19 +942,21 @@ export function InboxPage() {
                     </div>
                   </div>
 
-                  {scheduling && !isNote && !elsewhere && (
-                    <div className="row mt-2 wrap">
-                      <label className="small" htmlFor="schedule-at">
-                        Send on
-                      </label>
-                      <input
-                        id="schedule-at"
-                        type="datetime-local"
-                        value={scheduleAt}
-                        min={toLocalInput(new Date().toISOString())}
-                        onChange={(event) => setScheduleAt(event.target.value)}
+                  {scheduling && !isNote && !elsewhere && activeId !== null && (
+                    <div className="mt-2">
+                      <SchedulePicker
+                        conversationId={activeId}
+                        timeZone={conversation?.property?.timezone}
+                        value={scheduleChoice}
+                        onChange={setScheduleChoice}
+                        error={
+                          schedule.error instanceof ApiError
+                            ? schedule.error.message
+                            : schedule.error !== null
+                              ? 'It could not be scheduled.'
+                              : null
+                        }
                       />
-                      <span className="small faint">your local time</span>
                     </div>
                   )}
 
@@ -1156,136 +1176,3 @@ function formatWait(minutes: number): string {
   return `${Math.round(minutes / (60 * 24))}d`
 }
 
-/**
- * Messages queued in this thread for a set time: what is waiting, which can be
- * changed or cancelled until it goes, and any that could not be sent.
- */
-function ScheduledList({
-  items,
-  canSend,
-  timeZone,
-  onChanged,
-}: {
-  items: ScheduledMessage[]
-  canSend: boolean
-  timeZone: string | null
-  onChanged: () => void
-}) {
-  const [editing, setEditing] = useState<string | null>(null)
-  const [body, setBody] = useState('')
-  const [at, setAt] = useState('')
-
-  const save = useMutation({
-    mutationFn: (id: string) =>
-      api.patch(`scheduled-messages/${id}`, { body, send_at: new Date(at).toISOString() }),
-    onSuccess: () => {
-      setEditing(null)
-      onChanged()
-      toast('Scheduled message updated.')
-    },
-  })
-
-  const cancel = useMutation({
-    mutationFn: (id: string) => api.post(`scheduled-messages/${id}/cancel`),
-    onSuccess: () => {
-      onChanged()
-      toast('Cancelled. It will not be sent.')
-    },
-  })
-
-  const shown = items.filter((item) => item.status === 'pending' || item.status === 'failed' || item.status === 'sending')
-
-  if (shown.length === 0) return null
-
-  return (
-    <div className="inbox__scheduled" aria-label="Scheduled messages">
-      {(save.error ?? cancel.error) !== null && (
-        <div className="notice notice--error" role="alert">
-          {(save.error ?? cancel.error) instanceof ApiError
-            ? (save.error ?? cancel.error)?.message
-            : 'That change could not be saved.'}
-        </div>
-      )}
-      {shown.map((item) => (
-        <div key={item.id} className={`scheduled scheduled--${item.status}`}>
-          <div className="row row--between small">
-            <span className="row">
-              <CalendarClock size={14} aria-hidden />
-              <strong>
-                {item.status === 'failed'
-                  ? 'Not sent'
-                  : item.status === 'sending'
-                    ? 'Sending…'
-                    : `Scheduled for ${formatMoment(item.send_at, { timeZone })}`}
-              </strong>
-              {item.created_by != null && <span className="faint">by {item.created_by.name}</span>}
-            </span>
-
-            {canSend && item.status === 'pending' && editing !== item.id && (
-              <span className="row">
-                <button
-                  type="button"
-                  className="btn btn--sm btn--ghost"
-                  onClick={() => {
-                    setEditing(item.id)
-                    setBody(item.body)
-                    setAt(toLocalInput(item.send_at))
-                  }}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--sm btn--ghost"
-                  onClick={() => cancel.mutate(item.id)}
-                  disabled={cancel.isPending}
-                >
-                  Cancel message
-                </button>
-              </span>
-            )}
-          </div>
-
-          {editing === item.id ? (
-            <form
-              className="mt-2"
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (body.trim() !== '' && at !== '') save.mutate(item.id)
-              }}
-            >
-              <textarea
-                rows={2}
-                value={body}
-                aria-label="Scheduled message"
-                onChange={(event) => setBody(event.target.value)}
-              />
-              <div className="row row--between mt-2 wrap">
-                <input
-                  type="datetime-local"
-                  value={at}
-                  aria-label="Send on"
-                  onChange={(event) => setAt(event.target.value)}
-                />
-                <span className="row">
-                  <button type="button" className="btn btn--sm" onClick={() => setEditing(null)}>
-                    Keep as it was
-                  </button>
-                  <button type="submit" className="btn btn--sm btn--primary" disabled={save.isPending}>
-                    {save.isPending ? 'Saving…' : 'Save'}
-                  </button>
-                </span>
-              </div>
-            </form>
-          ) : (
-            <div className="mt-1 scheduled__body">{item.body}</div>
-          )}
-
-          {item.status === 'failed' && item.failure_reason !== null && (
-            <div className="small faint mt-1">{item.failure_reason}</div>
-          )}
-        </div>
-      ))}
-    </div>
-  )
-}

@@ -1,3 +1,4 @@
+import type { ScheduleTimingRule } from './scheduling'
 import type { DisplayPreferences } from '@/lib/datetime'
 /**
  * The API's response shapes.
@@ -587,6 +588,14 @@ export interface ScheduledMessage {
   send_at: string
   status: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled'
   created_by?: { id: string; name: string } | null
+  /** A person queued it, or a template a person switched on did. */
+  source?: 'staff' | 'template'
+  template?: { id: string; name: string } | null
+  reservation_id?: string | null
+  timing?: ScheduleTimingRule | null
+  /** The rule its time follows, in words, while it follows one. */
+  timing_label?: string | null
+  edited_at?: string | null
   message_id: string | null
   failure_reason: string | null
   sent_at: string | null

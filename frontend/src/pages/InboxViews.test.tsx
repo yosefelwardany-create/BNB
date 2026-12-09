@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InboxPage } from '@/pages/InboxPage'
 import { AppLayout } from '@/components/AppLayout'
@@ -221,9 +221,8 @@ describe('scheduled messages', () => {
     await user.click(screen.getByRole('button', { name: /Schedule/ }))
     await user.type(screen.getByPlaceholderText('Reply to the guest…'), 'See you tomorrow at three.')
 
-    const when = screen.getByLabelText('Send on')
-    await user.clear(when)
-    await user.type(when, '2030-01-10T15:00')
+    await user.click(screen.getByRole('tab', { name: 'Date and time' }))
+    fireEvent.change(screen.getByLabelText('Send on'), { target: { value: '2030-01-10T15:00' } })
 
     await user.click(screen.getByRole('button', { name: 'Schedule message' }))
 
@@ -385,5 +384,190 @@ describe('inbox order and topics', () => {
 
     expect(within(about).getByText('Money claim')).toBeInTheDocument()
     expect(within(about).getByText('Mentions refund')).toBeInTheDocument()
+  })
+})
+
+/**
+ * Choosing when, the way people think about it: quick picks and rules about
+ * the stay, each worked out by the server and shown back as a real date.
+ */
+const OPTIONS = {
+  data: [
+    {
+      key: 'tomorrow_morning',
+      label: 'Tomorrow morning',
+      timing: { anchor: 'now', offset_minutes: 1440, time: '09:00', at: null },
+      description: 'Tomorrow at 09:00',
+      send_at: '2030-01-10T14:00:00+00:00',
+      unavailable: null,
+    },
+    {
+      key: 'day_before_check_in',
+      label: 'Day before check-in',
+      timing: { anchor: 'check_in', offset_minutes: -1440, time: '10:00', at: null },
+      description: '1 day before check-in at 10:00',
+      send_at: null,
+      unavailable: 'That time has already passed.',
+    },
+  ],
+  meta: { timezone: 'America/Toronto', check_in: '2030-01-05', check_out: '2030-01-08' },
+}
+
+describe('choosing when a message goes', () => {
+  it('queues by a quick pick, sending the rule rather than a guessed time', async () => {
+    const api = renderInbox({
+      extra: {
+        'GET conversations/con_1/schedule-options': { body: OPTIONS },
+        'POST conversations/con_1/scheduled': { status: 201, body: { data: scheduledMessage() } },
+      },
+    })
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.click(screen.getByRole('button', { name: /Schedule/ }))
+    await user.type(screen.getByPlaceholderText('Reply to the guest…'), 'Good morning!')
+
+    // Nothing chosen yet: nothing to schedule.
+    expect(screen.getByRole('button', { name: 'Schedule message' })).toBeDisabled()
+
+    const picks = await screen.findByRole('group', { name: 'Quick picks' })
+    // One that cannot be used says why and cannot be chosen.
+    expect(within(picks).getByRole('button', { name: /Day before check-in/ })).toBeDisabled()
+    expect(within(picks).getByText('That time has already passed.')).toBeInTheDocument()
+
+    await user.click(within(picks).getByRole('button', { name: /Tomorrow morning/ }))
+    expect(screen.getByTestId('schedule-resolved')).toHaveTextContent('Toronto time')
+
+    await user.click(screen.getByRole('button', { name: 'Schedule message' }))
+    await waitFor(() => expect(api.callsTo('POST', 'conversations/con_1/scheduled')).toHaveLength(1))
+
+    const body = api.callsTo('POST', 'conversations/con_1/scheduled')[0]?.body as Record<string, unknown>
+    expect(body.timing).toEqual({ anchor: 'now', offset_minutes: 1440, time: '09:00', at: null })
+    expect(body.send_at).toBeUndefined()
+  })
+
+  it('works out a rule about the stay and shows the date before saving', async () => {
+    const api = renderInbox({
+      extra: {
+        'GET conversations/con_1/schedule-options': { body: OPTIONS },
+        'POST conversations/con_1/schedule-preview': {
+          body: { data: { send_at: '2030-01-03T15:00:00+00:00', label: '2 days before check-in at 10:00', timezone: 'America/Toronto' } },
+        },
+        'POST conversations/con_1/scheduled': { status: 201, body: { data: scheduledMessage() } },
+      },
+    })
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.click(screen.getByRole('button', { name: /Schedule/ }))
+    await user.type(screen.getByPlaceholderText('Reply to the guest…'), 'Arrival details soon.')
+    await user.click(screen.getByRole('tab', { name: 'Relative to the stay' }))
+
+    await waitFor(() => expect(screen.getByTestId('schedule-resolved')).toHaveTextContent(/Sends/))
+    expect(api.callsTo('POST', 'conversations/con_1/schedule-preview')[0]?.body).toEqual({
+      timing: { anchor: 'check_in', offset_minutes: -2880, time: '10:00', at: null },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Schedule message' }))
+    await waitFor(() => expect(api.callsTo('POST', 'conversations/con_1/scheduled')).toHaveLength(1))
+    expect((api.callsTo('POST', 'conversations/con_1/scheduled')[0]?.body as Record<string, unknown>).timing).toEqual({
+      anchor: 'check_in',
+      offset_minutes: -2880,
+      time: '10:00',
+      at: null,
+    })
+  })
+})
+
+/**
+ * Near-term scheduled messages in the conversation itself, plainly not sent.
+ */
+describe('scheduled messages in the conversation', () => {
+  const inHours = (hours: number) => new Date(Date.now() + hours * 60 * 60 * 1000).toISOString()
+
+  it('shows one due within three days where it will appear, with a countdown, not as sent', async () => {
+    renderInbox({ scheduled: [scheduledMessage({ send_at: inHours(28), body: 'Check-out is at eleven.' })] })
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent yet' })
+
+    expect(within(ghost).getByText('Scheduled')).toBeInTheDocument()
+    expect(within(ghost).getByText('Check-out is at eleven.')).toBeInTheDocument()
+    expect(within(ghost).getByText(/sends in 1 day 4 h/)).toBeInTheDocument()
+    // It is not also in the list further down.
+    expect(screen.queryByLabelText('Scheduled messages')).not.toBeInTheDocument()
+  })
+
+  it('leaves one further ahead in the list only', async () => {
+    renderInbox({ scheduled: [scheduledMessage({ send_at: inHours(24 * 5) })] })
+
+    await screen.findByLabelText('Scheduled messages')
+    expect(screen.queryByRole('group', { name: 'Scheduled message, not sent yet' })).not.toBeInTheDocument()
+  })
+
+  it('can be cancelled from the conversation', async () => {
+    const api = renderInbox({
+      scheduled: [scheduledMessage({ send_at: inHours(5) })],
+      extra: { 'POST scheduled-messages/sch_1/cancel': { body: { data: scheduledMessage({ status: 'cancelled' }) } } },
+    })
+    const user = userEvent.setup()
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent yet' })
+    await user.click(within(ghost).getByRole('button', { name: 'Cancel message' }))
+
+    await waitFor(() => expect(api.callsTo('POST', 'scheduled-messages/sch_1/cancel')).toHaveLength(1))
+  })
+
+  it('can be edited from the conversation', async () => {
+    const api = renderInbox({
+      scheduled: [scheduledMessage({ send_at: inHours(5) })],
+      extra: {
+        'GET conversations/con_1/schedule-options': { body: OPTIONS },
+        'PATCH scheduled-messages/sch_1': { body: { data: scheduledMessage({ body: 'See you at four.' }) } },
+      },
+    })
+    const user = userEvent.setup()
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent yet' })
+    await user.click(within(ghost).getByRole('button', { name: 'Edit' }))
+
+    const box = within(ghost).getByRole('textbox', { name: 'Scheduled message' })
+    await user.clear(box)
+    await user.type(box, 'See you at four.')
+    await user.click(within(ghost).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.callsTo('PATCH', 'scheduled-messages/sch_1')).toHaveLength(1))
+    // Only the words changed: the time is left as it was.
+    expect(api.callsTo('PATCH', 'scheduled-messages/sch_1')[0]?.body).toEqual({ body: 'See you at four.' })
+  })
+
+  it('says why a recent one was not sent', async () => {
+    renderInbox({
+      scheduled: [
+        scheduledMessage({ send_at: inHours(-2), status: 'failed', failure_reason: 'Not sent: the booking was cancelled.' }),
+      ],
+    })
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent' })
+
+    expect(within(ghost).getByText('Not sent')).toBeInTheDocument()
+    expect(within(ghost).getByText('Not sent: the booking was cancelled.')).toBeInTheDocument()
+    expect(within(ghost).queryByRole('button', { name: 'Cancel message' })).not.toBeInTheDocument()
+  })
+
+  it('says which template queued it, and who switched the template on', async () => {
+    renderInbox({
+      scheduled: [
+        scheduledMessage({
+          send_at: inHours(5),
+          source: 'template',
+          template: { id: 'tpl_1', name: 'Arrival details' },
+          created_by: { id: 'usr_1', name: 'Ana Ferreira' },
+        }),
+      ],
+    })
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent yet' })
+
+    expect(within(ghost).getByText('Template “Arrival details”, switched on by Ana Ferreira')).toBeInTheDocument()
   })
 })

@@ -6,6 +6,7 @@ namespace App\Domain\Automation\Services;
 
 use App\Domain\Automation\DataObjects\AutomationContext;
 use App\Domain\Automation\Models\AutomationRule;
+use App\Domain\Messaging\Support\ScheduleTiming;
 use App\Domain\Reservations\Events\ReservationPayload;
 use App\Domain\Reservations\Models\Reservation;
 use App\Support\Tenancy\TenantContext;
@@ -156,23 +157,15 @@ class ScheduledAutomationPlanner
             return null;
         }
 
-        $moment = CarbonImmutable::parse($anchor)
-            ->setTimezone($timezone)
-            ->addMinutes((int) $rule->trigger_offset_minutes);
-
         // "Three days before check-in **at 10am**": the offset picks the day,
         // the time of day replaces the hour, both in the property's clock.
-        if ($rule->trigger_time_of_day !== null) {
-            [$hour, $minute] = array_pad(
-                array_map('intval', explode(':', (string) $rule->trigger_time_of_day)),
-                2,
-                0,
-            );
-
-            $moment = $moment->setTime($hour, $minute);
-        }
-
-        return $moment->utc();
+        // Shared with scheduled messages, so the two cannot disagree.
+        return ScheduleTiming::shift(
+            $anchor,
+            $timezone,
+            (int) $rule->trigger_offset_minutes,
+            $rule->trigger_time_of_day === null ? null : (string) $rule->trigger_time_of_day,
+        );
     }
 
     /**
