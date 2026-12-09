@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Channels\Jobs;
 
 use App\Domain\Channels\Models\ChannelWebhookEvent;
+use App\Domain\Channels\Services\AlterationRequests;
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Channels\Services\ReservationImporter;
 use App\Domain\Integrations\DataObjects\ChannelMessagePayload;
@@ -150,7 +151,7 @@ class ProcessChannelWebhookEvent implements ShouldQueue
         }
 
         if ($event->type === 'alteration_request') {
-            $event->settle(ChannelWebhookEvent::PROCESSED, 'A guest asked to change a booking; the conversation is being read from Channex.');
+            $this->channexAlteration($event);
 
             PullChannelMessages::dispatch($event->channel_account_id)->delay(now()->addSeconds(2));
 
@@ -177,6 +178,42 @@ class ProcessChannelWebhookEvent implements ShouldQueue
         $event->settle(ChannelWebhookEvent::PROCESSED, 'The connection\'s new bookings are being read from Channex.');
 
         PullChannelBookings::dispatch($event->channel_account_id)->delay(now()->addSeconds(2));
+    }
+
+    /**
+     * A guest asked to change their booking: the request is recorded, pending,
+     * for a person to accept or decline. Read from Channex's live feed when the
+     * webhook does not say enough to tell which request or booking it is.
+     * Nothing is answered here.
+     */
+    private function channexAlteration(ChannelWebhookEvent $event): void
+    {
+        $account = $event->channelAccount;
+        $requests = app(AlterationRequests::class);
+
+        try {
+            $request = $requests->fromWebhook($account, $event->payload ?? []);
+
+            if ($request === null) {
+                $outcome = $requests->pull($account);
+
+                $event->settle(ChannelWebhookEvent::PROCESSED, sprintf(
+                    'A guest asked to change a booking; %d change request(s) read from Channex\'s live feed, %d new. The conversation is being read from Channex.',
+                    $outcome['seen'],
+                    $outcome['recorded'],
+                ));
+
+                return;
+            }
+        } catch (Throwable $e) {
+            $event->settle(ChannelWebhookEvent::PROCESSED, 'A guest asked to change a booking, but the request could not be read from Channex ('.mb_substr($e->getMessage(), 0, 200).'); it will be read with the next bookings import. The conversation is being read from Channex.');
+
+            return;
+        }
+
+        $event->settle(ChannelWebhookEvent::PROCESSED, $request->reservation_id === null
+            ? 'A guest asked to change a booking that is not in Habitat yet; the request is recorded and waits for a person. The conversation is being read from Channex.'
+            : 'A guest asked to change a booking; the request is recorded on the booking and waits for a person to accept or decline it. The conversation is being read from Channex.');
     }
 
     /**

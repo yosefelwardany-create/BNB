@@ -233,6 +233,24 @@ class Reservation extends BaseModel
         return $this->hasMany(Payment::class);
     }
 
+    /** Changes staff worked out here, newest first. */
+    public function adjustments(): HasMany
+    {
+        return $this->hasMany(ReservationAdjustment::class)->orderByDesc('created_at');
+    }
+
+    /** What the channel said the booking was, each time it changed. */
+    public function revisions(): HasMany
+    {
+        return $this->hasMany(ReservationRevision::class);
+    }
+
+    /** The guest's own change requests, as Channex relays them from Airbnb. */
+    public function alterationRequests(): HasMany
+    {
+        return $this->hasMany(ReservationAlterationRequest::class)->orderByDesc('received_at');
+    }
+
     // ------------------------------------------------------------------
     // Scopes
     // ------------------------------------------------------------------

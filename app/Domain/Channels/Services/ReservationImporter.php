@@ -20,6 +20,7 @@ use App\Domain\Platform\Services\SequenceGenerator;
 use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Reservations\Models\ReservationNight;
+use App\Domain\Reservations\Services\ReservationRevisions;
 use App\Domain\Reservations\Services\ReservationService;
 use App\Support\Money\Money;
 use App\Support\Tenancy\TenantContext;
@@ -201,13 +202,13 @@ class ReservationImporter
         }
 
         if ($existing !== null) {
-            return $this->update($existing, $payload);
+            return $this->update($existing, $payload, $account);
         }
 
         $earlier = $this->sameStayFromAnotherConnection($account, $mapping, $payload);
 
         if ($earlier !== null) {
-            return $this->update($this->moveTo($earlier, $account, $mapping, $payload), $payload);
+            return $this->update($this->moveTo($earlier, $account, $mapping, $payload), $payload, $account);
         }
 
         return $this->create($account, $mapping, $payload, $this->inquiryFor($account, $mapping, $payload));
@@ -512,6 +513,9 @@ class ReservationImporter
                     'tax_amount' => $payload->taxAmount,
                     // Where the guest booked, as the channel manager names it.
                     'booking_channel' => self::bookingChannelOf($payload),
+                    // Channex's booking id, which its revisions and change
+                    // requests are filed under.
+                    'channex_booking_id' => self::channexBookingIdOf($payload),
                 ], static fn (mixed $value): bool => $value !== null),
                 'metadata' => array_filter([
                     'import_conflict' => $conflict,
@@ -549,7 +553,7 @@ class ReservationImporter
     /**
      * @return array{result: string, reservation: Reservation|null, conflicted: bool}
      */
-    private function update(Reservation $reservation, ChannelReservationPayload $payload): array
+    private function update(Reservation $reservation, ChannelReservationPayload $payload, ?ChannelAccount $account = null): array
     {
         // A booking brought in before its site was kept learns it now, even
         // from a redelivery that changes nothing else.
@@ -557,6 +561,25 @@ class ReservationImporter
 
         if ($named !== null && ($reservation->source_metadata['booking_channel'] ?? null) !== $named) {
             $reservation->forceFill(['source_metadata' => array_merge($reservation->source_metadata ?? [], ['booking_channel' => $named])])->save();
+        }
+
+        $bookingId = self::channexBookingIdOf($payload);
+
+        if ($bookingId !== null && ($reservation->source_metadata['channex_booking_id'] ?? null) !== $bookingId) {
+            $reservation->forceFill(['source_metadata' => array_merge($reservation->source_metadata ?? [], ['channex_booking_id' => $bookingId])])->save();
+        }
+
+        // The booking as it was, written down before anything below changes
+        // it. A failure here costs the history one row, never the import.
+        if ($account !== null) {
+            try {
+                app(ReservationRevisions::class)->recordFromImport($reservation, $account, $payload);
+            } catch (\Throwable $e) {
+                Log::warning('Could not record a booking revision.', [
+                    'reservation_id' => $reservation->getKey(),
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
 
         $status = $this->statusFrom($payload);
@@ -618,6 +641,20 @@ class ReservationImporter
             'reservation' => $reservation->fresh(),
             'conflicted' => $conflict !== null,
         ];
+    }
+
+    /**
+     * Channex's id for the booking a revision belongs to.
+     */
+    private static function channexBookingIdOf(ChannelReservationPayload $payload): ?string
+    {
+        if (($payload->raw['type'] ?? null) !== 'booking_revision') {
+            return null;
+        }
+
+        $id = $payload->raw['booking_id'] ?? null;
+
+        return is_string($id) && trim($id) !== '' ? trim($id) : null;
     }
 
     /**

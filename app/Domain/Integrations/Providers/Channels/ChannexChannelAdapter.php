@@ -241,6 +241,10 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             // hourly and a reply is posted to the review on the OTA.
             self::CAPABILITY_REVIEWS,
             self::CAPABILITY_REVIEW_REPLIES,
+            // A guest's Airbnb change request (`alteration_request` in the
+            // live feed), accepted or declined through `live_feed/{id}/resolve`
+            // — only ever after a person confirms it ({@see resolveAlteration()}).
+            self::CAPABILITY_RESOLVE_ALTERATIONS,
 
             /*
              * Deliberately absent:
@@ -251,6 +255,11 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
              *
              * MODIFY/CANCEL_RESERVATIONS — a booking belongs to the OTA that
              * took it. Channex relays changes to us, not the other way round.
+             * That includes a change the host wants: Channex documents no
+             * host-initiated alteration (only resolving the guest's own, and
+             * `cancel` for one the host started on Airbnb), so a change staff
+             * work out in Habitat is placed on Airbnb by a person, and Airbnb
+             * sends it to the guest.
              *
              * WEBHOOKS — Channex is asked to say when a booking or message
              * arrives ({@see ChannexWebhooks}), but the capability names a
@@ -1313,6 +1322,243 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
         }
 
         return $lines === [] ? null : implode("\n", $lines);
+    }
+
+    // ------------------------------------------------------------------
+    // Booking history and guests' change requests
+    // ------------------------------------------------------------------
+
+    /**
+     * Every revision of one Channex booking, oldest first, from the revisions
+     * list (Channex's certification refuses the bookings endpoints).
+     *
+     * @return list<array<string, mixed>> flattened booking revisions
+     *
+     * @throws ChannexRequestException
+     */
+    public function bookingRevisions(ChannelAccount $account, string $bookingId): array
+    {
+        $rows = $this->client($account)->all('booking_revisions', [
+            'filter' => ['booking_id' => $bookingId],
+        ]);
+
+        $rows = array_values(array_filter(
+            $rows,
+            fn (array $row): bool => ($this->str($row, 'booking_id') ?? $bookingId) === $bookingId,
+        ));
+
+        usort($rows, fn (array $a, array $b): int => strcmp(
+            (string) ($this->str($a, 'inserted_at') ?? ''),
+            (string) ($this->str($b, 'inserted_at') ?? ''),
+        ));
+
+        return $rows;
+    }
+
+    /**
+     * The Channex booking a message thread belongs to, read from the thread
+     * itself. Null when the thread names none or cannot be read.
+     */
+    public function bookingIdOfThread(ChannelAccount $account, string $threadId): ?string
+    {
+        try {
+            $body = $this->client($account)->get('message_threads/'.$threadId);
+        } catch (ChannexRequestException) {
+            return null;
+        }
+
+        $data = is_array($body['data'] ?? null) ? $body['data'] : [];
+        $id = $data['relationships']['booking']['data']['id'] ?? $data['attributes']['booking_id'] ?? null;
+
+        return is_string($id) && $id !== '' ? $id : null;
+    }
+
+    /**
+     * Guests' change requests in Channex's live feed, newest first: one page
+     * of them, which is more than arrive between two pulls.
+     *
+     * @return list<array<string, mixed>> flattened live-feed events
+     *
+     * @throws ChannexRequestException
+     */
+    public function alterationRequestEvents(ChannelAccount $account): array
+    {
+        $body = $this->client($account)->get('live_feed', [
+            'filter' => ['event' => 'alteration_request'],
+            'order' => ['inserted_at' => 'desc'],
+            'pagination' => ['page' => 1, 'limit' => self::INQUIRY_PAGE_SIZE],
+        ]);
+
+        // Checked, not assumed: a feed that ignored the filter would otherwise
+        // turn every inquiry into a change request.
+        return array_values(array_filter(
+            ChannexClient::records($body),
+            static fn (array $event): bool => ($event['event'] ?? null) === 'alteration_request',
+        ));
+    }
+
+    /**
+     * One live-feed event, flattened, or null when Channex has none by that id.
+     *
+     * @return array<string, mixed>|null
+     *
+     * @throws ChannexRequestException
+     */
+    public function liveFeedEvent(ChannelAccount $account, string $eventId): ?array
+    {
+        try {
+            $read = $this->client($account)->get('live_feed/'.$eventId);
+        } catch (ChannexRequestException $e) {
+            if ($e->errorCode === 404) {
+                return null;
+            }
+
+            throw $e;
+        }
+
+        $data = is_array($read['data'] ?? null) ? $read['data'] : [];
+        $attributes = is_array($data['attributes'] ?? null) ? $data['attributes'] : [];
+
+        return $attributes === [] ? null : $attributes + ['id' => $data['id'] ?? $eventId];
+    }
+
+    /**
+     * Accept or decline a guest's change request.
+     *
+     * `{"resolution": {"accept": "accept"}}` or `"decline"`: for an alteration
+     * Channex takes a string, not the boolean a request to book takes. Called
+     * only after a person confirmed it in Habitat; nothing here answers a
+     * guest on its own.
+     *
+     * @return array<string, mixed> Channex's answer
+     *
+     * @throws ChannexRequestException
+     */
+    public function resolveAlteration(ChannelAccount $account, string $eventId, bool $accept): array
+    {
+        return $this->client($account)->post('live_feed/'.$eventId.'/resolve', [
+            'resolution' => ['accept' => $accept ? 'accept' : 'decline'],
+        ]);
+    }
+
+    /**
+     * A booking in Channex's booking-revision format, as the reservation
+     * screens read it: its dates, guests, total, nightly rate and payout.
+     *
+     * Used for a booking revision and for the booking an alteration request
+     * carries (`payload.bms`), which Channex gives in the same format. The
+     * nightly rate is the nightly prices (`rooms[].days`) added up and divided
+     * by the nights where Channex gives them, and the total divided by the
+     * nights where it does not. The payout is the total less `ota_commission`
+     * where Channex gives the commission.
+     *
+     * @param  array<string, mixed>  $revision
+     * @return array{booking_id: ?string, revision_id: ?string, ota_reservation_code: ?string, ota_name: ?string, status: ?string, check_in: ?string, check_out: ?string, nights: ?int, guests: ?int, currency: ?string, total: ?int, nightly_rate: ?int, nightly_basis: ?string, payout: ?int, inserted_at: ?string, message_thread_id: ?string}
+     */
+    public static function stayOf(array $revision): array
+    {
+        $revision = self::unwrapRecord($revision);
+        $str = static fn (array $row, string $key): ?string => is_string($row[$key] ?? null) && $row[$key] !== '' ? $row[$key] : null;
+        $int = static fn (array $row, string $key): ?int => is_numeric($row[$key] ?? null) ? (int) $row[$key] : null;
+
+        $rooms = array_values(array_filter(is_array($revision['rooms'] ?? null) ? $revision['rooms'] : [], 'is_array'));
+        $first = $rooms[0] ?? [];
+        $checkIn = $str($revision, 'arrival_date') ?? $str($first, 'checkin_date');
+        $checkOut = $str($revision, 'departure_date') ?? $str($first, 'checkout_date');
+        $currency = $str($revision, 'currency');
+        $currency = $currency !== null && preg_match('/^[A-Za-z]{3}$/', $currency) === 1 ? strtoupper($currency) : null;
+
+        $occupancy = is_array($revision['occupancy'] ?? null) ? $revision['occupancy'] : [];
+        $adults = $int($occupancy, 'adults');
+        $children = $int($occupancy, 'children');
+        $guests = $adults === null && $children === null ? null : (int) $adults + (int) $children;
+
+        $nights = null;
+        if ($checkIn !== null && $checkOut !== null) {
+            try {
+                $nights = (int) CarbonImmutable::parse($checkIn)->diffInDays(CarbonImmutable::parse($checkOut));
+            } catch (\Throwable) {
+                $nights = null;
+            }
+        }
+
+        $total = $currency === null ? null : self::decimalMinor($revision['amount'] ?? null, $currency);
+
+        $days = null;
+        foreach ($rooms as $room) {
+            foreach (is_array($room['days'] ?? null) ? $room['days'] : [] as $price) {
+                $minor = $currency === null ? null : self::decimalMinor($price, $currency);
+                if ($minor !== null) {
+                    $days = ($days ?? 0) + $minor;
+                }
+            }
+        }
+
+        $rate = null;
+        $basis = null;
+        if ($nights !== null && $nights > 0) {
+            if ($days !== null) {
+                $rate = (int) round($days / $nights, 0, PHP_ROUND_HALF_UP);
+                $basis = 'nightly_prices';
+            } elseif ($total !== null) {
+                $rate = (int) round($total / $nights, 0, PHP_ROUND_HALF_UP);
+                $basis = 'total';
+            }
+        }
+
+        $commission = $currency === null ? null : self::decimalMinor($revision['ota_commission'] ?? null, $currency);
+
+        return [
+            'booking_id' => $str($revision, 'booking_id'),
+            'revision_id' => $str($revision, 'id'),
+            'ota_reservation_code' => $str($revision, 'ota_reservation_code'),
+            'ota_name' => $str($revision, 'ota_name'),
+            'status' => $str($revision, 'status'),
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
+            'nights' => $nights,
+            'guests' => $guests,
+            'currency' => $currency,
+            'total' => $total,
+            'nightly_rate' => $rate,
+            'nightly_basis' => $basis,
+            'payout' => $total !== null && $commission !== null ? $total - $commission : null,
+            'inserted_at' => $str($revision, 'inserted_at'),
+            'message_thread_id' => $str($revision, 'message_thread_id'),
+        ];
+    }
+
+    /**
+     * A record that may still be wrapped the way Channex sends one
+     * (`{data: {id, attributes}}` or `{id, attributes}`), flattened.
+     *
+     * @param  array<string, mixed>  $record
+     * @return array<string, mixed>
+     */
+    private static function unwrapRecord(array $record): array
+    {
+        if (is_array($record['data'] ?? null) && ! array_is_list($record['data'])) {
+            $record = $record['data'];
+        }
+
+        if (is_array($record['attributes'] ?? null)) {
+            return $record['attributes'] + array_intersect_key($record, array_flip(['id', 'type']));
+        }
+
+        return $record;
+    }
+
+    private static function decimalMinor(mixed $amount, string $currency): ?int
+    {
+        if (! is_string($amount) && ! is_int($amount) && ! is_float($amount)) {
+            return null;
+        }
+
+        try {
+            return Money::fromDecimal(is_float($amount) ? (string) $amount : $amount, $currency)->minorUnits;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

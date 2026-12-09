@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { api } from '@/api/client'
 import type { Paginated, Reservation } from '@/api/types'
 import { Chip } from '@/components/Chip'
+import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
 import { useRecordDialog } from '@/lib/useRecordDialog'
@@ -198,6 +199,9 @@ export function ReservationsPage() {
     },
   })
 
+  // "Adjust reservation": the booked rate, a new price, and what to send.
+  const [adjusting, setAdjusting] = useState<string | null>(null)
+
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
@@ -263,6 +267,8 @@ export function ReservationsPage() {
           onClose={datesDialog.close}
         />
       )}
+
+      {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
 
       <div className="filters">
         <div className="field">
@@ -336,6 +342,18 @@ export function ReservationsPage() {
                             onClick={() => { moveStay.reset(); datesDialog.edit(reservation) }}
                           >
                             Change dates
+                          </button>
+                        </div>
+                      )}
+                      {can('reservations.view') && (
+                        <div>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            aria-label={`Adjust reservation for ${reservation.guest?.display_name ?? reservation.confirmation_code}`}
+                            onClick={() => setAdjusting(reservation.id)}
+                          >
+                            Adjust reservation
                           </button>
                         </div>
                       )}

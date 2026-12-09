@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InboxPage } from '@/pages/InboxPage'
-import { conversation, message, session } from '@/test/fixtures'
+import { adjustmentOverview, alterationRequest, conversation, message, reservationHistory, session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
 import { page, stubApi } from '@/test/server'
 
@@ -441,5 +441,31 @@ describe('what the agent decided', () => {
     // have helped, and offering it would send somebody to fix the wrong thing.
     expect(await screen.findByText(/could not answer/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Teach the agent/ })).toBeNull()
+  })
+})
+
+describe('a booking change from the thread', () => {
+  it('shows the guest’s change request and opens “Adjust reservation” for the thread’s booking', async () => {
+    const server = renderInbox([message()], ['messages.view', 'messages.send', 'reservations.view', 'reservations.update'])
+    server.on('GET reservations/res_1/alteration-requests', { body: { data: [alterationRequest()] } })
+    server.on('GET reservations/res_1/adjustments', { body: { data: adjustmentOverview() } })
+    server.on('GET reservations/res_1/revisions', { body: reservationHistory() })
+    renderWithProviders(<InboxPage />)
+
+    const card = await screen.findByRole('region', { name: "Guest's change request" })
+    expect(within(card).getByRole('button', { name: 'Accept' })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Decline' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /Adjust reservation/ }))
+    expect(await screen.findByRole('dialog', { name: 'Adjust reservation' })).toBeInTheDocument()
+  })
+
+  it('offers neither to somebody who cannot see bookings', async () => {
+    const server = renderInbox([message()])
+    renderWithProviders(<InboxPage />)
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    expect(screen.queryByRole('button', { name: /Adjust reservation/ })).not.toBeInTheDocument()
+    expect(server.callsTo('GET', 'reservations/res_1/alteration-requests')).toHaveLength(0)
   })
 })

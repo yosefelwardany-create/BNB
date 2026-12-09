@@ -74,9 +74,12 @@ use App\Domain\Properties\Models\Unit;
 use App\Domain\Properties\Models\UnitType;
 use App\Domain\Reports\Models\SavedReport;
 use App\Domain\Reservations\Models\Reservation;
+use App\Domain\Reservations\Models\ReservationAdjustment;
+use App\Domain\Reservations\Models\ReservationAlterationRequest;
 use App\Domain\Reservations\Models\ReservationCharge;
 use App\Domain\Reservations\Models\ReservationGuest;
 use App\Domain\Reservations\Models\ReservationNight;
+use App\Domain\Reservations\Models\ReservationRevision;
 use App\Domain\Reservations\Models\ReservationStatusChange;
 use App\Domain\Reviews\Models\Review;
 use App\Domain\Upsells\Models\UpsellOrder;
@@ -184,6 +187,9 @@ return [
     'property_ownership' => PropertyOwnership::class,
     'reservation_guest' => ReservationGuest::class,
     'reservation_status_change' => ReservationStatusChange::class,
+    'reservation_adjustment' => ReservationAdjustment::class,
+    'reservation_alteration_request' => ReservationAlterationRequest::class,
+    'reservation_revision' => ReservationRevision::class,
 
     // Channels
     'channel_account' => ChannelAccount::class,
