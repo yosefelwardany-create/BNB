@@ -41,6 +41,9 @@ class AgentActivityResource extends JsonResource
             'occurred_at' => $activity->occurred_at?->toIso8601String(),
             'ask_id' => $activity->agent_ask_id,
             'reservation_id' => $activity->reservation_id,
+            'conversation_id' => $activity->conversation_id,
+            // Where it happened, so a row can be a link to the thread.
+            'url' => $activity->conversation_id === null ? null : '/inbox?conversation='.$activity->conversation_id,
             'actor' => $this->whenLoaded('actor', fn (): ?string => $activity->actor?->fullName()),
         ];
     }

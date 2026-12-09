@@ -14,6 +14,7 @@ use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AILearningSuggestion;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 use Illuminate\Contracts\Container\Container;
 use Throwable;
@@ -144,6 +145,55 @@ class ClaudeAIProvider implements AIProviderInterface
             // no entry — so a zero here is the only way to learn it.
             cacheWriteTokens: (int) ($message->usage->cacheCreationInputTokens ?? 0),
             cacheReadTokens: (int) ($message->usage->cacheReadInputTokens ?? 0),
+        );
+    }
+
+    /**
+     * Several replies in one request, as structured output.
+     *
+     * The same system prompt and cached facts as a draft, so the three are
+     * written from exactly what a single reply would have been. The schema
+     * asks for a list of strings; how many came back, and whether two are the
+     * same, is checked by the caller rather than trusted.
+     */
+    public function suggestReplies(AIMessageContext $context, string $instruction, int $count): AIReplySuggestions
+    {
+        $message = $this->call(
+            system: [
+                ['type' => 'text', 'text' => $this->replySystemPrompt($instruction, $context)],
+                ['type' => 'text', 'text' => $this->factsBlock($context), 'cacheControl' => ['type' => 'ephemeral']],
+            ],
+            messages: $this->transcript($context),
+            outputConfig: ['format' => [
+                'type' => 'json_schema',
+                'schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'replies' => [
+                            'type' => 'array',
+                            'items' => ['type' => 'string'],
+                            'description' => sprintf('Exactly %d different replies, each complete and ready to send.', $count),
+                        ],
+                    ],
+                    'required' => ['replies'],
+                    'additionalProperties' => false,
+                ],
+            ]],
+        );
+
+        $replies = [];
+
+        foreach ((array) ($this->parsedOf($message)['replies'] ?? []) as $reply) {
+            if (is_string($reply)) {
+                $replies[] = $reply;
+            }
+        }
+
+        return new AIReplySuggestions(
+            replies: $replies,
+            provider: $this->key(),
+            usedModel: true,
+            model: $this->model(),
         );
     }
 

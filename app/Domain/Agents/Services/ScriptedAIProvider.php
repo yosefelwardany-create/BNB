@@ -11,6 +11,7 @@ use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AILearningSuggestion;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 
 /**
@@ -41,8 +42,21 @@ class ScriptedAIProvider implements AIProviderInterface
      */
     public array $learningSeen = [];
 
+    /**
+     * The instruction each draft or suggestion request carried, in order, so a
+     * test can assert on what the agent was told as well as what it was shown.
+     *
+     * @var list<string|null>
+     */
+    public array $instructions = [];
+
     /** @var list<AILearningSuggestion> */
     private array $learnings = [];
+
+    /** @var list<string>|null */
+    private ?array $suggestions = null;
+
+    private ?string $suggestionRefusal = null;
 
     private ?string $learningRefusal = null;
 
@@ -88,6 +102,35 @@ class ScriptedAIProvider implements AIProviderInterface
         $this->learningRefusal = $message;
 
         return $this;
+    }
+
+    /**
+     * The replies a suggestion request gets back, exactly as given: a test can
+     * hand back two, or the same one three times, to see what the caller does.
+     *
+     * @param  list<string>  $replies
+     */
+    public function suggests(array $replies): self
+    {
+        $this->suggestions = $replies;
+        $this->suggestionRefusal = null;
+
+        return $this;
+    }
+
+    /** Fail a suggestion request the way an unreachable model does. */
+    public function refuseSuggestions(string $message = 'The model could not be reached.'): self
+    {
+        $this->suggestionRefusal = $message;
+
+        return $this;
+    }
+
+    public function lastInstruction(): string
+    {
+        $last = end($this->instructions);
+
+        return is_string($last) ? $last : '';
     }
 
     public function notLive(): self
@@ -139,6 +182,7 @@ class ScriptedAIProvider implements AIProviderInterface
     public function draftReply(AIMessageContext $context, ?string $instruction = null): AICompletion
     {
         $this->seen[] = $context;
+        $this->instructions[] = $instruction;
 
         return new AICompletion(
             text: $this->reply,
@@ -146,6 +190,26 @@ class ScriptedAIProvider implements AIProviderInterface
             model: 'scripted-1',
             promptTokens: 100,
             completionTokens: 20,
+        );
+    }
+
+    public function suggestReplies(AIMessageContext $context, string $instruction, int $count): AIReplySuggestions
+    {
+        $this->seen[] = $context;
+        $this->instructions[] = $instruction;
+
+        if ($this->suggestionRefusal !== null) {
+            throw new AIProviderUnavailableException($this->suggestionRefusal);
+        }
+
+        return new AIReplySuggestions(
+            replies: $this->suggestions ?? array_map(
+                fn (int $n): string => $n === 1 ? $this->reply : sprintf('%s (option %d)', $this->reply, $n),
+                range(1, $count),
+            ),
+            provider: $this->key(),
+            usedModel: $this->live,
+            model: 'scripted-1',
         );
     }
 

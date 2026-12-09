@@ -10,6 +10,7 @@ use App\Domain\Integrations\DataObjects\AICompletion;
 use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\Support\StaffAnswerPatterns;
 use Illuminate\Support\Str;
 
@@ -122,6 +123,31 @@ class EchoAIProvider implements AIProviderInterface
             promptTokens: (int) ceil(mb_strlen($guestMessage) / 4),
             completionTokens: (int) ceil(mb_strlen($body) / 4),
             finishReason: 'stop',
+        );
+    }
+
+    /**
+     * Three fixed shapes of reply, composed locally and labelled as such.
+     *
+     * The local draft, a holding reply and a question back. Enough to develop
+     * and test the screen that offers them; `usedModel` is false, so nobody
+     * mistakes them for a model's judgement.
+     */
+    public function suggestReplies(AIMessageContext $context, string $instruction, int $count): AIReplySuggestions
+    {
+        $name = $context->guestName ? explode(' ', trim($context->guestName))[0] : 'there';
+
+        $replies = [
+            $this->draftReply($context)->text,
+            sprintf("Hi %s,\n\nThanks for your message. Let me check this for you and I will come back to you shortly.", $name),
+            sprintf("Hi %s,\n\nThanks for getting in touch. Could you tell me a little more, so I can help properly?", $name),
+        ];
+
+        return new AIReplySuggestions(
+            replies: array_slice($replies, 0, max(1, $count)),
+            provider: $this->key(),
+            usedModel: false,
+            model: 'heuristic-v1',
         );
     }
 

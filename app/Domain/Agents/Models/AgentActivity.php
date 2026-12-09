@@ -64,6 +64,13 @@ class AgentActivity extends BaseModel
     /** Nobody answered in time. */
     public const KIND_EXPIRED = 'expired';
 
+    /**
+     * It kept an example of how a person answered a guest it had handed over,
+     * to read when a similar message comes in. Never autonomous: a person
+     * chose and sent the reply it learned from.
+     */
+    public const KIND_LEARNED_FROM_REPLY = 'learned_from_reply';
+
     protected $fillable = [
         'organization_id', 'property_id', 'agent_ask_id', 'reservation_id',
         'conversation_id', 'actor_id', 'kind', 'summary', 'detail',

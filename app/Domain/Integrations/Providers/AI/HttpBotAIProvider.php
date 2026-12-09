@@ -12,10 +12,12 @@ use App\Domain\Integrations\DataObjects\AICompletion;
 use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 use App\Domain\Integrations\Support\StaffAnswerPatterns;
 use App\Domain\Properties\Models\Property;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -39,6 +41,12 @@ use Illuminate\Support\Facades\Http;
  *
  * A bot that answers with plain text works. It just never auto-sends — see
  * below, and that is the design rather than a limitation.
+ *
+ * When a person is about to answer a guest the agent did not, Habitat asks
+ * for several replies to choose from: the same request, with
+ * `"replies_wanted": 3`. A bot offers them by answering
+ * `{ "replies": ["...", "...", "..."] }`; one that answers with a single reply
+ * is taken at its word, and the inbox says it offered one.
  *
  * ## What this provider is and is not trusted with
  *
@@ -135,6 +143,32 @@ class HttpBotAIProvider implements PerPropertyAIProvider
         );
     }
 
+    /**
+     * Several replies for a person to choose between.
+     *
+     * The same question and facts as {@see ask()}, plus how many replies are
+     * wanted. Nothing new leaves Habitat: the bot already receives exactly
+     * this for every guest message it answers.
+     */
+    public function suggestReplies(AIMessageContext $context, string $instruction, int $count): AIReplySuggestions
+    {
+        $body = $this->request($context, $instruction, ['replies_wanted' => $count])->body();
+        $decoded = json_decode(trim($body), true);
+
+        $replies = is_array($decoded) && is_array($decoded['replies'] ?? null)
+            ? array_values(array_filter($decoded['replies'], 'is_string'))
+            : [$this->interpret($body)['reply']];
+
+        return new AIReplySuggestions(
+            replies: $replies,
+            provider: $this->key(),
+            // Whatever the bot is, Habitat cannot tell; it is not the local
+            // heuristics, so it is not labelled as them.
+            usedModel: true,
+            model: $this->botName ?? $this->host(),
+        );
+    }
+
     public function classify(AIMessageContext $context): AIClassification
     {
         $answer = $this->ask($context);
@@ -222,6 +256,16 @@ class HttpBotAIProvider implements PerPropertyAIProvider
             return $this->answers[$signature];
         }
 
+        return $this->answers[$signature] = $this->interpret($this->request($context, $instruction)->body());
+    }
+
+    /**
+     * One POST to the property's bot, checked before and after.
+     *
+     * @param  array<string, mixed>  $extra
+     */
+    private function request(AIMessageContext $context, ?string $instruction, array $extra = []): Response
+    {
         if ($this->endpoint === null) {
             throw new AIProviderUnavailableException((string) $this->simulationReason());
         }
@@ -266,6 +310,7 @@ class HttpBotAIProvider implements PerPropertyAIProvider
                     'stay' => $context->reservation === [] ? null : $context->reservation,
                     'guest' => ['name' => $context->guestName, 'language' => $context->guestLanguage],
                     'voice' => $context->organizationVoice,
+                    ...$extra,
                 ]);
         } catch (ConnectionException $e) {
             throw new AIProviderUnavailableException(sprintf(
@@ -286,7 +331,7 @@ class HttpBotAIProvider implements PerPropertyAIProvider
             ));
         }
 
-        return $this->answers[$signature] = $this->interpret($response->body());
+        return $response;
     }
 
     /**
