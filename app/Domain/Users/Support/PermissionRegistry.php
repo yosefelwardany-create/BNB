@@ -62,6 +62,16 @@ final class PermissionRegistry
                 'listings.delete' => 'Archive listings',
                 'listings.publish' => 'Publish and unpublish listings',
             ],
+            /*
+             * Separate from `properties.update` on purpose. Editing a brief
+             * is everyday work; letting the agents read finished threads and
+             * propose changes to what they know is a decision the account
+             * holder takes per property, so it is its own grant and no
+             * system role below the administrators holds it.
+             */
+            'Agents' => [
+                'agents.manage' => 'Switch agent learning on and approve or reject what agents propose to learn',
+            ],
             'Guests & owners' => [
                 'guests.view' => 'View guest profiles',
                 'guests.create' => 'Create guest profiles',

@@ -10,6 +10,9 @@ use App\Domain\Agents\DataObjects\AgentBrief;
 use App\Domain\Integrations\Contracts\AIProviderInterface;
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AICompletion;
+use App\Domain\Integrations\DataObjects\AILearningContext;
+use App\Domain\Integrations\DataObjects\AILearningResult;
+use App\Domain\Integrations\DataObjects\AILearningSuggestion;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 use Illuminate\Contracts\Container\Container;
@@ -275,6 +278,98 @@ class ClaudeAIProvider implements AIProviderInterface
             suggestedTasks: array_values(array_map('strval', (array) ($parsed['suggested_tasks'] ?? []))),
             summary: isset($parsed['summary']) ? (string) $parsed['summary'] : null,
             provider: $this->key(),
+        );
+    }
+
+    /**
+     * Read how staff answered guests and suggest what the knowledge base should say.
+     *
+     * Structured output, for the same reason as classification: the kind has
+     * to be one the review understands and the thread references have to be
+     * ones it sent, and a schema says so where a prompt only asks. The review
+     * still checks every field on the way back in — the schema is a promise
+     * made by the thing being checked.
+     *
+     * What goes out is already scrubbed of guest names, contact details,
+     * booking references and codes; threads are named `T1`, `T2`.
+     */
+    public function proposeLearnings(AILearningContext $context): AILearningResult
+    {
+        $message = $this->call(
+            system: implode("\n", [
+                'You review finished guest conversations at one short-term rental property, to suggest what the property\'s '
+                .'knowledge base should learn so its guest agent can answer next time without handing over to staff.',
+                'Each exchange is a guest question and the reply a member of staff gave. handed_off=true means the agent '
+                .'could not answer and staff stepped in: those matter most.',
+                'Suggest at most '.max(1, $context->maxSuggestions).' items. Kinds:',
+                '- new_entry: a durable fact about the property that is not in the knowledge base yet.',
+                '- change_entry: an existing entry that staff replies show is wrong or incomplete. Reuse its exact topic and '
+                .'write the complete updated text, keeping whatever is still true.',
+                '- pattern_note: "guests keep asking X; staff answer Y", when the same question recurs.',
+                'Rules: only what staff actually said, never a guess. Never include guest names, contact details, booking '
+                .'references, prices agreed with one guest, or any door code, key box code, alarm code or password. Nothing '
+                .'specific to one stay. Content is plain text under 600 characters, written for the property\'s staff.',
+                'summary is one short sentence for the reviewer, in your own words: no quotes, no names, no contact details.',
+                'thread_refs lists the refs of the exchanges it came from. confidence is between 0 and 1; be honest, a person '
+                .'reads every suggestion. Suggest nothing rather than something weak.',
+            ]),
+            messages: [['role' => 'user', 'content' => (string) json_encode([
+                'property' => $context->propertyName,
+                'knowledge_base' => $context->knowledge,
+                'exchanges' => $context->exchanges,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)]],
+            outputConfig: ['format' => [
+                'type' => 'json_schema',
+                'schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'suggestions' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'kind' => ['type' => 'string', 'enum' => ['new_entry', 'change_entry', 'pattern_note']],
+                                    'topic' => ['type' => 'string'],
+                                    'content' => ['type' => 'string'],
+                                    'summary' => ['type' => 'string'],
+                                    'confidence' => ['type' => 'number', 'description' => 'Between 0 and 1.'],
+                                    'thread_refs' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => $context->refs() === [] ? ['T0'] : $context->refs()]],
+                                ],
+                                'required' => ['kind', 'topic', 'content', 'summary', 'confidence', 'thread_refs'],
+                                'additionalProperties' => false,
+                            ],
+                        ],
+                    ],
+                    'required' => ['suggestions'],
+                    'additionalProperties' => false,
+                ],
+            ]],
+        );
+
+        $suggestions = [];
+
+        foreach ((array) ($this->parsedOf($message)['suggestions'] ?? []) as $item) {
+            $item = is_object($item) ? (array) $item : $item;
+
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $suggestions[] = new AILearningSuggestion(
+                kind: (string) ($item['kind'] ?? ''),
+                topic: (string) ($item['topic'] ?? ''),
+                content: (string) ($item['content'] ?? ''),
+                summary: (string) ($item['summary'] ?? ''),
+                confidence: $this->confidenceOf($item),
+                threadRefs: array_values(array_map('strval', (array) ($item['thread_refs'] ?? []))),
+            );
+        }
+
+        return new AILearningResult(
+            suggestions: $suggestions,
+            provider: $this->key(),
+            usedModel: true,
+            model: $this->model(),
         );
     }
 

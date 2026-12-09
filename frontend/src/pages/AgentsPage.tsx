@@ -15,6 +15,7 @@ import type {
   Reservation,
 } from '@/api/types'
 import { AgentActionQueue } from '@/components/AgentActionQueue'
+import { AgentLearning } from '@/components/AgentLearning'
 import { BotAvatarGlyph } from '@/components/BotAvatarGlyph'
 import { hasBotAvatar } from '@/lib/botAvatars'
 import { AgentActivityLog } from '@/components/AgentActivityLog'
@@ -197,6 +198,12 @@ function AgentPanels({
             expires, and an expired proposal is a job somebody still has to do.
           */}
           <AgentActionQueue propertyId={property.id} />
+          {/*
+            What it proposes to learn from finished conversations. Beside the
+            queue because it is also waiting on a person, and above the
+            knowledge base because an approval writes there.
+          */}
+          <AgentLearning propertyId={property.id} />
           <PropertyKnowledgeBase propertyId={property.id} mayEdit={mayConfigure} />
           <AgentKnowledge propertyId={property.id} mayEdit={mayConfigure} />
           <PropertyHelpers propertyId={property.id} mayEdit={mayConfigure} />
