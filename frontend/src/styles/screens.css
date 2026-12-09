@@ -76,6 +76,8 @@
   white-space: nowrap;
 }
 .calendar__price--set { font-weight: 700; color: var(--text); }
+/* Converted for display only: italic, so it never reads as the price itself. */
+.calendar__price--approx { font-style: italic; }
 .calendar__day--sold .calendar__price { color: inherit; }
 /* Channels refuse a night priced at nothing: it has to stand out. */
 .calendar__price--none { font-weight: 700; color: var(--rose); }

@@ -283,8 +283,30 @@ forgery risk, and refusing them would couple endpoint registration to DNS health
 
 `StoredRateProvider` reads rates from `exchange_rates` by pair and date, and
 derives the inverse rather than storing both halves, which would eventually
-drift apart. It is genuinely live against the table and genuinely *not*
-subscribed to a market feed, and the index endpoint says so.
+drift apart. A conversion never waits on a market feed: it reads the stored
+rate for its date, and the index endpoint says so (`is_live` false).
+
+What fills the table is the daily fetch (`currencies:fetch-rates`, twice a day,
+`ExchangeRateFetcher`). Each account picks its source in Settings > Currencies:
+
+- **Bank of Canada** (Valet API, free, no key). Every series is a currency in
+  Canadian dollars (`FXUSDCAD`); a pair without CAD is crossed through it.
+- **European Central Bank**, read through Frankfurter (`api.frankfurter.dev`,
+  free, no key). About thirty currencies.
+- **Manual**: nothing is fetched.
+
+Each rate is stored with its source and the date the source published it for,
+one row per pair per day. A failed fetch keeps every stored rate and records
+the error on the account, shown in Settings with the last updated time. A rate
+already recorded for that day by hand or by another source is never
+overwritten; when two accounts choose different sources for the same pair, the
+day's first rate is kept and labelled with its source.
+
+Staff can also type a rate for a pair. It wins over the fetched one for that
+account's display until cleared, and is labelled manual. It is display only:
+the accounting keeps converting at the dated, stored rate. The calendar's
+"Show prices in" converts for the screen only ("≈", rate and date); listings
+are priced, saved and pushed to channels in their own currency.
 
 The behaviour that matters is the refusal. A rate that is not known returns
 null, and a conversion against it fails with a message naming the pair and the
@@ -326,7 +348,7 @@ is served from a guessable public path.
 | AI drafting | No | `EchoAIProvider` | `is_ai_generated` |
 | Channel replies | Through Hostex only | `SimulatedOtaAdapter` elsewhere | `delivery.simulated`, `delivery.reason` |
 | Agent actions | Yes, through a connected channel | — | `was_autonomous`, `status`, `outcome` |
-| Exchange rates | Rates you record | No market feed | `is_live`, `simulation_reason` |
+| Exchange rates | Daily from the Bank of Canada or the ECB, or recorded by hand | — | source and date per rate, last error per account |
 | Identity verification | No | `LocalIdentityVerifier` | `is_simulated`, `requires_a_person` |
 | Webhooks | Yes | — | — |
 | Report webhooks | Yes | — | — |
