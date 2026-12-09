@@ -684,7 +684,7 @@ class ChannelPullTest extends TestCase
             if (str_contains($url, '/listings/airbnb/price_and_rules')) {
                 return Http::response(['data' => ['listing_currency' => 'EUR', 'base_price' => 100]]);
             }
-            foreach (['properties', 'reservations', 'listings', 'transactions'] as $collection) {
+            foreach (['properties', 'reservations', 'listings', 'transactions', 'reviews'] as $collection) {
                 if (str_contains($url, '/'.$collection)) {
                     return Http::response(['data' => [$collection => $data[$collection] ?? []]], 200);
                 }

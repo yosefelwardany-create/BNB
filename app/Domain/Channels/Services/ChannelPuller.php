@@ -13,6 +13,7 @@ use App\Domain\Integrations\Contracts\ImportsConversations;
 use App\Domain\Integrations\Exceptions\HostexRequestException;
 use App\Domain\Integrations\Providers\Channels\HostexChannelAdapter;
 use App\Domain\Integrations\Registries\ChannelAdapterRegistry;
+use App\Domain\Reviews\Services\ChannelReviewImporter;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -319,6 +320,8 @@ class ChannelPuller
                 ? $this->attempt('transactions', fn () => app(HostexTransactionImporter::class)->sync($account))
                 : ['skipped' => 'No source transaction snapshots.'],
             'messages' => fn () => $this->pullMessages($account, $adapter, $since),
+            // Hourly (ImportCadence), for any adapter that supports() reviews.
+            'reviews' => fn () => $this->attempt('reviews', fn (): array => app(ChannelReviewImporter::class)->pull($account, $adapter, $since)),
         ];
         // Channex is asked to say when a booking arrives, so it is read in
         // seconds rather than at the next import. Never a reason to stop one.

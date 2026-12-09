@@ -154,6 +154,79 @@ Pulling does not push. Availability and rates go out through `ChannelSynchronise
 which has its own dirty tracking and backoff; running both from one place would
 mean a slow pull delaying every price change.
 
+### Reviews
+
+Guests' reviews come in through the import's **`reviews` stage**, hourly
+(`ImportCadence::INTERVALS['reviews']`), for every adapter that declares
+`CAPABILITY_REVIEWS` — Channex and Hostex today. `ChannelReviewImporter` does the
+work, for the stage and for anything that wants one property's or one review's
+reviews now. Only the properties chosen under **Which properties** on the
+Reviews screen are imported (none chosen is every property); the choice is kept
+per account in `review_preferences`.
+
+**Channex.** Reviews come from Channex's Reviews API, which only answers for a
+property with Channex's **Messages & Reviews** app installed (Channex, under
+Applications). Without it Channex answers 403: the stage is reported as
+*skipped*, naming the app, and the rest of the pull stands; where only some
+properties lack it, those are named in the stage's `issues` and the others
+still come in. The endpoints used:
+
+| Request | Used for |
+|---|---|
+| `GET /reviews?filter[property_id]=…&order[received_at]=desc&pagination[page]=…&pagination[limit]=100` | The hourly read, one Channex property at a time, newest first, back to a month before the last pull |
+| `GET /reviews/:id` | One review a webhook names, and the check before every reply |
+| `POST /reviews/:id/reply` with `{"reply": {"reply": "…"}}` | Posting the host's reply |
+
+Channex scores out of ten (`overall_score`; decimals are kept in
+`reviews.rating_value`, so Booking.com's 8.8 stays 8.8) with category `scores`.
+A review is placed on its booking through `ota_reservation_id` (the OTA's code
+the booking was imported under), or else on the property its Channex property is
+linked to. `is_replied` with `reply` becomes the response. Dedupe is on the
+channel's review id. Channex's documentation does not spell out the list
+endpoint's filter and paging parameters, so each row is also checked for the
+property it belongs to.
+
+**Airbnb hides a review until the host has reviewed the guest.** Channex marks
+those `is_hidden`. They are stored (`reviews.hidden_on_channel`), shown as
+*Hidden on Airbnb until you review the guest*, and nothing here replies to one,
+by hand or by the bot. The host's review of the guest
+(`POST /reviews/:id/guest_review`) is **not** sent from Habitat; it is done on
+Airbnb.
+
+**Replies go to the channel, once.** `ReviewService::respond()` posts through
+the adapter's `replyToReview()` (`CAPABILITY_REVIEW_REPLIES`) and marks the
+review responded only after the channel accepts. A refusal is kept with the
+channel's reason (`reply_status` *failed*, `reply_error`) and may be tried
+again. A second reply, a reply while one is posting, and a reply to a review
+the channel already shows a reply on are refused before anything is sent; the
+Channex adapter reads the review first and refuses if Channex says it is hidden
+or already replied.
+
+**Channels that cannot post replies:** Hostex (no reply endpoint is used),
+iCal, direct bookings and the simulated OTA adapters. A reply to one of their
+reviews is saved in Habitat only, and the screen says so in the channel's
+name: *Saved here only, not on Airbnb*.
+
+**The bot.** Each property is *Off* (the default; only a person with
+`reviews.auto_reply` turns it on), *Draft for approval* or *Automatic*, and only
+reviews left after it was switched on are answered. In Automatic the bot posts
+on its own only when nothing about the stay looks wrong (`ReviewIssues`): a
+score below 4.5/5 or 9/10; wording read as negative or a complaint (the
+configured AI's `analyseReview()` and the inbox's complaint word lists); a
+conversation handed to a person, or a bot reply held or failed; a `money_claim`
+or `complaint` topic; a refund, a cancellation by the host, or a booking or
+conversation tagged *incident* (staff notes have no incident flag of their
+own). Anything else waits as an agent proposal (`reply_to_review`) with the
+reasons on it, and the people who can reply to reviews are notified. Approving
+posts exactly the text shown. With no live AI the draft is a plain template and
+always waits.
+
+**Webhooks.** `App\Domain\Reviews\Jobs\ImportChannelReviews($channelAccountId,
+$externalReviewId = null, $externalPropertyId = null)` brings one review, one
+Channex property's reviews, or a connection's reviews in now. It is what a
+Channex `review` or `updated_review` webhook should dispatch, with the review id
+from `payload.id` and Channex's `property_id`.
+
 ## Payments
 
 `MockPaymentProvider` is the only provider, and `isLive()` is false.
@@ -325,6 +398,7 @@ is served from a guessable public path.
 | Smart locks | No | `MockLockProvider` | `is_simulated`, `opens_a_real_door` |
 | AI drafting | No | `EchoAIProvider` | `is_ai_generated` |
 | Channel replies | Through Hostex only | `SimulatedOtaAdapter` elsewhere | `delivery.simulated`, `delivery.reason` |
+| Review replies | Through Channex (Messages & Reviews app) | Saved here only elsewhere | `reply_status`, `reply_note`, `posts_to_channel` |
 | Agent actions | Yes, through a connected channel | — | `was_autonomous`, `status`, `outcome` |
 | Exchange rates | Rates you record | No market feed | `is_live`, `simulation_reason` |
 | Identity verification | No | `LocalIdentityVerifier` | `is_simulated`, `requires_a_person` |

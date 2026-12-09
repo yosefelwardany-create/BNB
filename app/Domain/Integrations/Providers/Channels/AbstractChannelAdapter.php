@@ -91,6 +91,11 @@ abstract class AbstractChannelAdapter implements ChannelAdapterInterface
         return [];
     }
 
+    public function replyToReview(ChannelAccount $account, string $externalReviewId, string $reply): ChannelSyncResult
+    {
+        return $this->unsupported(self::CAPABILITY_REVIEW_REPLIES);
+    }
+
     public function parseWebhook(ChannelAccount $account, string $payload, array $headers): ?WebhookEnvelope
     {
         return null;

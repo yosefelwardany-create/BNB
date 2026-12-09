@@ -57,6 +57,18 @@ enum AgentCapability: string
     case LiveRate = 'live_set_rate';
     case LiveSettings = 'live_listing_settings';
 
+    /**
+     * Post the host's public reply to a guest's review.
+     *
+     * Not granted through an agent's brief. A property's review replies are
+     * Off, Draft for approval or Automatic, chosen on the Reviews screen
+     * (`review_reply_settings`), so this is left out of {@see all()} and the
+     * brief can neither grant nor refuse it.
+     * It shares the proposal queue for what that gives: a draft waits for a
+     * person, is approved or turned down, and expires.
+     */
+    case ReplyToReview = 'reply_to_review';
+
     public function isLivePropertyWrite(): bool
     {
         return in_array($this, [self::LiveBlock, self::LiveUnblock, self::LiveRate, self::LiveSettings], true);
@@ -109,6 +121,7 @@ enum AgentCapability: string
             self::CreateTask => 'tasks.create',
             self::LiveBlock, self::LiveUnblock => 'calendar.update',
             self::LiveRate, self::LiveSettings => 'pricing.update',
+            self::ReplyToReview => 'reviews.respond',
         };
     }
 
@@ -130,6 +143,7 @@ enum AgentCapability: string
             self::LiveUnblock => 'Reopen dates on Hostex',
             self::LiveRate => 'Change Airbnb nightly prices',
             self::LiveSettings => 'Change Airbnb fees and booking settings',
+            self::ReplyToReview => 'Reply to a guest review',
         };
     }
 
@@ -152,14 +166,26 @@ enum AgentCapability: string
             self::LiveBlock, self::LiveUnblock => 'Changes only the requested nights on this property in Hostex and its connected channels.',
             self::LiveRate => 'Pushes only the requested nightly prices to this property’s Airbnb listing.',
             self::LiveSettings => 'Pushes only the explicitly requested fees or booking settings to this property’s Airbnb listing.',
+            self::ReplyToReview => 'Published under the property’s name on the channel the review is on. A reply cannot be changed or taken back there.',
         };
     }
 
     /**
+     * The capabilities an agent's brief can grant.
+     *
+     * Every one except a review reply, which a property switches on from the
+     * Reviews screen instead.
+     *
      * @return list<self>
      */
     public static function all(): array
     {
-        return self::cases();
+        return array_values(array_filter(self::cases(), static fn (self $c): bool => $c->isGrantedByBrief()));
+    }
+
+    /** Whether a property's agent brief decides if this may run. */
+    public function isGrantedByBrief(): bool
+    {
+        return $this !== self::ReplyToReview;
     }
 }
