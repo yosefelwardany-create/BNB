@@ -80,7 +80,7 @@ final class RoleRegistry
                     'guests.view', 'guests.create', 'guests.update', 'guests.merge',
                     'owners.view', 'owners.update',
                     'reservations.*', 'calendar.*',
-                    'pricing.*', 'rate_plans.manage', 'promotions.manage', 'revenue.view',
+                    'pricing.*', 'rate_plans.manage', 'promotions.manage', 'revenue.view', 'revenue.manage',
                     'tasks.*', 'checklists.manage', 'inspections.manage', 'vendors.manage',
                     'teams.view', 'teams.manage', 'recurrences.manage',
                     'messages.*', 'templates.manage', 'automations.view', 'automations.manage',

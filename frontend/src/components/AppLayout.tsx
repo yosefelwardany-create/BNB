@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import type { InboxSummary } from '@/api/types'
 import {
+  BadgePercent,
   Bot,
   Building2,
   Eye,
@@ -91,6 +92,9 @@ const NAVIGATION: { section: string; items: NavItem[]; foldedByDefault?: boolean
       { to: '/owners', label: 'Owners', icon: UserRound, permissions: ['owners.view'], keywords: 'landlords statements agreement commission' },
       { to: '/reviews', label: 'Reviews', icon: Star, permissions: ['reviews.view', 'reservations.view'], keywords: 'ratings feedback' },
       { to: '/channels', label: 'Channels', icon: Network, permissions: ['channels.view', 'channels.manage'], keywords: 'distribution airbnb booking ota hostex' },
+      // Read with revenue.view; changing a property's pricing needs
+      // revenue.manage, which the page checks for every control.
+      { to: '/pricing', label: 'Pricing', icon: BadgePercent, permissions: ['revenue.view'], keywords: 'rates automatic dynamic decay last minute floor minimum price strategy' },
     ],
   },
   {

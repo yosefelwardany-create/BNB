@@ -48,6 +48,16 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Automatic pricing: each Automatic property is recomputed once a day,
+    // just after its own local midnight. Every fifteen minutes because
+    // midnight is a different instant in every timezone; the command claims
+    // the property's local date, so the extra ticks do nothing. Off and
+    // Suggest only properties are never touched.
+    $schedule->command('pricing:recompute-automatic')
+        ->everyFifteenMinutes()
+        ->withoutOverlapping()
+        ->onOneServer();
+
     // Channel synchronisation: push any availability/pricing changes that were
     // queued, and pull remote changes for channels without webhooks.
     $schedule->command('channels:push-pending')

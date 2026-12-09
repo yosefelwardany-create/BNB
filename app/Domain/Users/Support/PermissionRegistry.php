@@ -90,7 +90,12 @@ final class PermissionRegistry
                 'pricing.update' => 'Update rates and pricing rules',
                 'rate_plans.manage' => 'Manage rate plans',
                 'promotions.manage' => 'Manage promotions and coupons',
-                'revenue.view' => 'View revenue analytics',
+                'revenue.view' => 'View revenue analytics and the Pricing page',
+                // Manage > Pricing: a property's pricing mode (Off, Suggest
+                // only, Automatic), its strategies and its minimum nightly
+                // price. Separate from `pricing.update` on purpose: Automatic
+                // changes prices on the channels without anybody typing them.
+                'revenue.manage' => 'Change automatic pricing: mode, strategies and minimum nightly price',
             ],
             'Operations' => [
                 'tasks.view' => 'View operational tasks',

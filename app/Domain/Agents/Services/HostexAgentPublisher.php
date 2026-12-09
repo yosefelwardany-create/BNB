@@ -9,8 +9,10 @@ use App\Domain\Agents\Exceptions\AgentNotConfiguredException;
 use App\Domain\Agents\Models\AgentAction;
 use App\Domain\Channels\Models\ChannelListing;
 use App\Domain\Integrations\Providers\Channels\HostexChannelAdapter;
+use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Reservations\Models\Reservation;
+use App\Support\Money\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Validator;
 
@@ -74,6 +76,7 @@ class HostexAgentPublisher
             throw new AgentNotConfiguredException('The property mapping changed after this request. Nothing was pushed; review the connection first.');
         }
         $args = Validator::make($action->arguments, self::rules($action->capability))->validate();
+        $this->refuseBelowMinimum($property, $action->capability, $args);
         $client = $this->hostex->client($mapping->account);
         if ($action->capability !== AgentCapability::LiveSettings) {
             $from = CarbonImmutable::parse($args['from'], $property->timezone);
@@ -161,5 +164,35 @@ class HostexAgentPublisher
         $client->post('listings/airbnb/price_and_rules', ['listing_id' => $listingId, 'settings' => $args['settings']]);
 
         return 'Airbnb accepted only the requested listing settings through Hostex. Other fees, dates and prices were not included. The next import will refresh the property fields.';
+    }
+
+    /**
+     * The property's minimum nightly price (Manage > Pricing) holds for a
+     * price sent straight to Airbnb as well: a nightly price, or a base or
+     * weekend price, below it is refused before anything is sent.
+     *
+     * @param  array<string, mixed>  $args
+     */
+    private function refuseBelowMinimum(Property $property, AgentCapability $capability, array $args): void
+    {
+        $settings = PropertyPricing::query()->forOrganization($property->organization_id)->where('property_id', $property->getKey())->first();
+        $currency = strtoupper((string) ($args['currency'] ?? $property->currency));
+
+        $amounts = match ($capability) {
+            AgentCapability::LiveRate => [(int) $args['amount_minor_units']],
+            AgentCapability::LiveSettings => array_map(
+                fn ($price): int => Money::fromDecimal((string) $price, $currency)->minorUnits,
+                array_values(array_intersect_key($args['settings'] ?? [], array_flip(['base_price', 'weekend_price']))),
+            ),
+            default => [],
+        };
+
+        foreach ($amounts as $amount) {
+            $refusal = PropertyPricing::refusalFor($settings, $amount, $currency);
+
+            if ($refusal !== null) {
+                throw new AgentNotConfiguredException($refusal);
+            }
+        }
     }
 }

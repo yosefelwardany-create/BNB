@@ -11,8 +11,10 @@ use App\Domain\Pricing\DataObjects\PriceLine;
 use App\Domain\Pricing\DataObjects\PriceQuote;
 use App\Domain\Pricing\DataObjects\PricingContext;
 use App\Domain\Pricing\DataObjects\PricingStep;
+use App\Domain\Pricing\Models\AutomaticNightRate;
 use App\Domain\Pricing\Models\PricingRule;
 use App\Domain\Pricing\Models\Promotion;
+use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Pricing\Models\RatePlan;
 use App\Support\Money\Money;
 use Carbon\CarbonImmutable;
@@ -28,7 +30,9 @@ use Carbon\CarbonImmutable;
  * Order of work, which is also the order a manager would explain it in:
  *
  *   1. Nightly rate — base rate, rate plan derivation, then pricing rules in
- *      priority order, then any explicit calendar override.
+ *      priority order, then what automatic pricing set for the night (only
+ *      while the property is Automatic), then the property's minimum nightly
+ *      price as the last clamp, then any explicit calendar override.
  *   2. Fees — cleaning, extra guest, pet and the rest.
  *   3. Discounts — promotions, length-of-stay, early booking.
  *   4. Taxes — last, because tax is charged on the discounted, fee-inclusive
@@ -147,12 +151,62 @@ class PricingEngine
     }
 
     /**
+     * The nightly rate as the base rate, rate plan and pricing rules make it:
+     * before automatic pricing, the minimum nightly price and any manual
+     * calendar price.
+     *
+     * What automatic pricing's strategies start from, and the "base" column
+     * on the Pricing page. Priced exactly as {@see rateCalendar()} prices a
+     * channel's calendar, so the two cannot drift apart.
+     *
+     * @return array<string, Money> date => rate
+     */
+    public function ruleRates(Listing $listing, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $context = new PricingContext(
+            listing: $listing,
+            checkIn: $from,
+            checkOut: $to,
+            adults: min(2, $listing->maxOccupancy()),
+            bookingDate: CarbonImmutable::today(),
+        );
+
+        $rates = [];
+
+        foreach ($this->priceNights($context, $listing->currency, rulesOnly: true) as $night) {
+            $rates[$night->date] = $night->rate;
+        }
+
+        return $rates;
+    }
+
+    /**
      * Rate every night of the stay.
+     *
+     * The two steps after the rules are the property's, from Manage >
+     * Pricing ({@see PropertyPricing}):
+     *
+     *  - Automatic pricing's adjustment for the night, read only while the
+     *    property's mode is Automatic. In Off and Suggest only it is not even
+     *    loaded, so nothing a strategy computed can reach a price.
+     *  - The minimum nightly price, the last clamp on every computed night,
+     *    in every mode: whatever the rules and the strategies made a night,
+     *    it is never sold below the floor. That is what makes it a floor for
+     *    every path at once — the channel calendar, quotes and bookings, the
+     *    booking site — rather than a check each of them has to remember.
+     *
+     * A manual calendar price comes after both and is not clamped: a person
+     * typed it, and automation never overrides a person. New manual prices
+     * below the floor are refused where they are typed (the calendar, the
+     * agent), so one below it can only predate the floor; the night's
+     * explanation says so.
+     *
+     * `$rulesOnly` stops after the rules, for {@see ruleRates()}.
      *
      * @param  list<string>  $withoutRuleIds  Rules to price as if absent.
      * @return list<NightPrice>
      */
-    private function priceNights(PricingContext $context, string $currency, array $withoutRuleIds = []): array
+    private function priceNights(PricingContext $context, string $currency, array $withoutRuleIds = [], bool $rulesOnly = false): array
     {
         $listing = $context->listing;
 
@@ -166,11 +220,24 @@ class PricingEngine
                 && ! in_array((string) $rule->getKey(), $withoutRuleIds, true))
             ->values();
 
-        $overrides = CalendarDay::query()
+        $overrides = $rulesOnly ? collect() : CalendarDay::query()
             ->where('listing_id', $listing->getKey())
             ->between($context->checkIn->toDateString(), $context->checkOut->toDateString())
             ->get()
             ->keyBy(fn (CalendarDay $day): string => $day->calendar_date->toDateString());
+
+        $pricing = $rulesOnly ? null : PropertyPricing::forListing($listing);
+        $floor = $pricing?->floorIn($currency);
+
+        $automatic = $pricing?->isAutomatic() === true
+            ? AutomaticNightRate::query()
+                ->forOrganization($listing->organization_id)
+                ->where('listing_id', $listing->getKey())
+                ->where('night', '>=', $context->checkIn->toDateString())
+                ->where('night', '<', $context->checkOut->toDateString())
+                ->get()
+                ->keyBy(fn (AutomaticNightRate $night): string => $night->night->toDateString())
+            : collect();
 
         $baseRate = $this->baseRateFor($context, $currency);
 
@@ -227,6 +294,43 @@ class PricingEngine
                 }
             }
 
+            if ($rulesOnly) {
+                $nights[] = new NightPrice(date: $date, rate: $rate, baseRate: $baseRate, steps: $steps, unitId: $context->unitId);
+
+                continue;
+            }
+
+            // What automatic pricing set for this night, while the property
+            // is Automatic and nowhere else.
+            $adjusted = $automatic->get($date);
+
+            if ($adjusted !== null && $adjusted->adjustment_basis_points !== 0) {
+                $before = $rate;
+                $rate = AutomaticNightRate::applyTo($rate, $adjusted->adjustment_basis_points);
+
+                $steps[] = new PricingStep(
+                    source: 'automatic',
+                    label: 'Automatic pricing: '.$adjusted->describe(),
+                    before: $before,
+                    after: $rate,
+                    adjustmentType: 'basis_points',
+                    adjustmentValue: $adjusted->adjustment_basis_points,
+                );
+            }
+
+            // The minimum nightly price: the last clamp on a computed night.
+            if ($floor !== null && $rate->lessThan($floor)) {
+                $before = $rate;
+                $rate = $floor;
+
+                $steps[] = new PricingStep(
+                    source: 'floor',
+                    label: 'Raised to the minimum nightly price',
+                    before: $before,
+                    after: $rate,
+                );
+            }
+
             // A manual calendar rate always wins: an operator who typed a
             // number into the calendar meant it.
             $override = $overrides->get($date);
@@ -237,7 +341,9 @@ class PricingEngine
 
                 $steps[] = new PricingStep(
                     source: 'calendar_override',
-                    label: 'Manual rate for this date',
+                    label: $floor !== null && $rate->lessThan($floor)
+                        ? 'Manual rate for this date (below the minimum nightly price; set by a person, so kept)'
+                        : 'Manual rate for this date',
                     before: $before,
                     after: $rate,
                 );
