@@ -29,6 +29,7 @@ import { SchedulePicker } from '@/components/inbox/SchedulePicker'
 import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessages'
 import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
+import { OpenOnAirbnb } from '@/components/GuestLinks'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -703,6 +704,7 @@ export function InboxPage() {
                   {activeId !== null && conversation?.participant_type === 'guest' && (
                     <BotStatusButton conversationId={activeId} timeZone={conversation.property?.timezone ?? null} />
                   )}
+                  {conversation?.airbnb_link != null && <OpenOnAirbnb link={conversation.airbnb_link} />}
                 </div>
                 <div className="row">
                   {conversation?.reservation != null && ENQUIRIES.includes(conversation.reservation.status) && (

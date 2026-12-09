@@ -10,6 +10,7 @@ use App\Domain\Integrations\DataObjects\ChannelMessagePayload;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Messaging\Services\ConversationService;
+use App\Domain\Messaging\Support\AirbnbLink;
 use App\Domain\Reservations\Models\Reservation;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -171,18 +172,22 @@ class ChannelMessageImporter
     public function refreshImportedThreads(ChannelAccount $account, array $payloads): void
     {
         $sources = [];
+        $otaThreads = [];
         foreach ($payloads as $payload) {
             if ($payload->externalThreadId !== null) {
                 $sources[$payload->externalThreadId] = $payload->attachments['source_channel'] ?? null;
+                if (is_string($payload->attachments['ota_thread_id'] ?? null)) {
+                    $otaThreads[$payload->externalThreadId] = $payload->attachments['ota_thread_id'];
+                }
             }
         }
         if ($sources === []) {
             return;
         }
-        DB::transaction(function () use ($account, $sources): void {
+        DB::transaction(function () use ($account, $sources, $otaThreads): void {
             ChannelAccount::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
             $threads = Conversation::query()->where('channel_account_id', $account->id)
-                ->whereIn('external_thread_id', array_keys($sources))->with('messages')->get();
+                ->whereIn('external_thread_id', array_keys($sources))->with(['messages', 'reservation'])->get();
             foreach ($threads as $thread) {
                 $messages = $thread->messages->reject(fn ($message) => $message->is_internal_note);
                 $latest = $messages->last();
@@ -197,6 +202,15 @@ class ChannelMessageImporter
                 $metadata = $thread->metadata ?? [];
                 if (is_string($sources[$thread->external_thread_id])) {
                     $metadata['source_channel'] = $sources[$thread->external_thread_id];
+                }
+                if (isset($otaThreads[$thread->external_thread_id])) {
+                    $metadata['ota_thread_id'] = $otaThreads[$thread->external_thread_id];
+                }
+                // Where "Open on Airbnb" goes, kept so a list needs no lookup.
+                $thread->metadata = $metadata;
+                $link = AirbnbLink::compute($thread, $thread->reservation);
+                if ($link !== null) {
+                    $metadata[AirbnbLink::META] = ['kind' => $link['kind'], 'url' => $link['url']];
                 }
                 $thread->forceFill([
                     'metadata' => $metadata,

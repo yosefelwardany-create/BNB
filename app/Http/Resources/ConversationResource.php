@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Support\AirbnbLink;
 use App\Domain\Messaging\Support\ThreadTopics;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -79,6 +80,9 @@ class ConversationResource extends JsonResource
 
             'channel' => $this->channel,
             'source_channel' => $this->metadata['source_channel'] ?? $this->channel,
+            // "Open on Airbnb": the conversation, else the reservation, else
+            // the host's inbox, and which of those it is. Null if not Airbnb.
+            'airbnb_link' => AirbnbLink::forConversation($this->resource),
             'messages' => MessageResource::collection($this->whenLoaded('messages')),
 
             'created_at' => $this->created_at?->toIso8601String(),

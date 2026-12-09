@@ -108,6 +108,23 @@ alongside `booking`, `message` and `message_thread_booking_assigned`, and to
 - "Why no bot reply?" on a conversation names the first thing that stopped
   the bot, read the way the reply path reads it. It changes no setting.
 
+### "Open on Airbnb" from a guest or a thread
+
+Guests and Airbnb threads carry an **Open on Airbnb** link, worked out when
+the thread is imported and kept in the conversation's metadata
+(`airbnb_link`), and labelled with what it opens:
+
+- **Airbnb conversation**, `https://www.airbnb.com/hosting/inbox/folder/all/thread/{id}`,
+  only when a thread brings Airbnb's own thread id. Channex documents no
+  such field on a message thread; Habitat reads one from the thread's meta
+  if it is ever there, and otherwise does not guess.
+- **Airbnb reservation**, `https://www.airbnb.com/hosting/reservations/details/{code}`,
+  by the booking's Airbnb confirmation code (`ota_reservation_code`).
+- **Airbnb inbox**, for an inquiry with no booking and so no code.
+
+**Message guest** always opens the guest's thread in Habitat's own inbox,
+opening one if the guest has none yet.
+
 ### Hostex
 
 The one OTA path that genuinely reaches a guest. Every direct OTA adapter here

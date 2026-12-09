@@ -332,8 +332,17 @@ export interface Reservation {
   } | null
 }
 
+/** Where "Open on Airbnb" goes: Airbnb's conversation, else the reservation, else the host's inbox. */
+export interface AirbnbLink {
+  kind: 'thread' | 'reservation' | 'inbox'
+  url: string
+  label: string
+}
+
 export interface Guest {
   id: string
+  /** The guest's latest thread here; absent without messages.view, null when there is none. */
+  conversation?: { id: string; channel: string | null; airbnb_link: AirbnbLink | null } | null
   first_name: string
   last_name: string | null
   display_name: string
@@ -567,6 +576,7 @@ export interface Conversation {
   needs_human?: { since: string; reason: string | null } | null
   /** On its property but on no room yet: a person chooses the room. */
   needs_room?: { since: string | null; reason: string | null } | null
+  airbnb_link?: AirbnbLink | null
   /** Null until classified; an empty list when it is about nothing in particular. */
   topics?: ThreadTopic[] | null
   /** A guest waiting on us. The number the inbox is really sorted by. */

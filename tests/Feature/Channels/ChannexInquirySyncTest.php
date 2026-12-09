@@ -273,6 +273,27 @@ class ChannexInquirySyncTest extends TestCase
         $this->assertSame(1, $outcome['messages']['quiet_threads_skipped']);
     }
 
+    public function test_an_airbnb_thread_keeps_where_open_on_airbnb_goes(): void
+    {
+        // An inquiry has no booking, so no confirmation code: the host's inbox.
+        $this->app->make(ChannelPuller::class)->pull($this->account);
+        $this->assertEquals(
+            ['kind' => 'inbox', 'url' => 'https://www.airbnb.com/hosting/inbox'],
+            Conversation::query()->sole()->metadata['airbnb_link'],
+        );
+
+        // A thread that names Airbnb's own thread id goes straight to it.
+        $this->channex['threadMeta'] = ['listing_id' => '1111', 'ota_message_thread_id' => '1234567890'];
+        $this->channex['rows'][] = $this->row('m-2', 'Is parking free?', 'guest', now()->subMinute());
+        $this->channex['lastMessageAt'] = now()->subMinute();
+        $this->app->make(ChannelPuller::class)->pull($this->account->fresh());
+
+        $this->assertEquals(
+            ['kind' => 'thread', 'url' => 'https://www.airbnb.com/hosting/inbox/folder/all/thread/1234567890'],
+            Conversation::query()->sole()->metadata['airbnb_link'],
+        );
+    }
+
     public function test_a_review_webhook_reads_that_review_from_channex_at_once(): void
     {
         $this->app->make(TenantContext::class)->clear();

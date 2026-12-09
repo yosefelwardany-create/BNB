@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Pencil, Plus } from 'lucide-react'
 import { api } from '@/api/client'
 import type { Guest, Paginated } from '@/api/types'
+import { MessageGuest, OpenOnAirbnb } from '@/components/GuestLinks'
 import { QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
 import { useRecordDialog } from '@/lib/useRecordDialog'
@@ -161,15 +162,21 @@ export function GuestsPage() {
                     <td className="numeric">{formatMoney(guest.stats.lifetime_value)}</td>
                     <td className="nowrap small">{formatDate(guest.stats.last_stay_date)}</td>
                     <td>
-                      {can('guests.update') && (
-                        <button
-                          type="button"
-                          className="btn btn--sm btn--ghost"
-                          onClick={() => dialog.edit(guest)}
-                        >
-                          <Pencil size={14} aria-hidden /> Edit
-                        </button>
-                      )}
+                      <div className="row wrap" style={{ justifyContent: 'flex-end' }}>
+                        <MessageGuest guest={guest} canStart={can('messages.send')} />
+                        {guest.conversation?.airbnb_link != null && (
+                          <OpenOnAirbnb link={guest.conversation.airbnb_link} compact />
+                        )}
+                        {can('guests.update') && (
+                          <button
+                            type="button"
+                            className="btn btn--sm btn--ghost"
+                            onClick={() => dialog.edit(guest)}
+                          >
+                            <Pencil size={14} aria-hidden /> Edit
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

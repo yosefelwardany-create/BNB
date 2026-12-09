@@ -1077,6 +1077,10 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
                         },
                         'guest_name' => $this->str($thread, 'title'),
                         'sender_role' => $sender === 'guest' ? 'guest' : 'host',
+                        // Airbnb's own thread id, for "Open on Airbnb". Not
+                        // in Channex's documented thread; read only if a
+                        // thread's meta carries one.
+                        'ota_thread_id' => $this->otaThreadId($thread),
                     ], static fn (mixed $value): bool => $value !== null),
                 );
             }
@@ -1085,6 +1089,28 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
         usort($messages, fn ($a, $b) => ($a->sentAt?->getTimestamp() ?? 0) <=> ($b->sentAt?->getTimestamp() ?? 0));
 
         return $messages;
+    }
+
+    /**
+     * The OTA's own id for a thread, when its meta names one. Channex's
+     * documentation lists no such field, so this is read defensively and
+     * only a plain number (Airbnb's thread ids are) is taken.
+     *
+     * @param  array<string, mixed>  $thread
+     */
+    private function otaThreadId(array $thread): ?string
+    {
+        $meta = is_array($thread['meta'] ?? null) ? $thread['meta'] : [];
+
+        foreach (['ota_message_thread_id', 'ota_thread_id', 'thread_id'] as $key) {
+            $value = $meta[$key] ?? null;
+
+            if ((is_string($value) || is_int($value)) && preg_match('/^\d{4,20}$/', (string) $value) === 1) {
+                return (string) $value;
+            }
+        }
+
+        return null;
     }
 
     /**

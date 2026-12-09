@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Domain\Guests\Models\Guest;
+use App\Domain\Messaging\Support\AirbnbLink;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -57,6 +58,15 @@ class GuestResource extends JsonResource
             'merged_into_id' => $guest->merged_into_id,
             'tags' => $this->whenLoaded('tags', fn () => $guest->tags->pluck('name')->all()),
             'reservations' => ReservationResource::collection($this->whenLoaded('reservations')),
+
+            // "Message guest" opens this thread in the inbox; "Open on
+            // Airbnb" goes where airbnb_link says. Absent for people who
+            // may not read messages; null when the guest has no thread.
+            'conversation' => $this->whenLoaded('latestConversation', fn (): ?array => $guest->latestConversation === null ? null : [
+                'id' => $guest->latestConversation->getKey(),
+                'channel' => $guest->latestConversation->metadata['source_channel'] ?? $guest->latestConversation->channel,
+                'airbnb_link' => AirbnbLink::forConversation($guest->latestConversation),
+            ]),
 
             'created_at' => $guest->created_at?->toIso8601String(),
         ];
