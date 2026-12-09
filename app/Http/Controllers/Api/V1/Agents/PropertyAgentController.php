@@ -15,6 +15,7 @@ use App\Domain\Agents\Models\AgentAsk;
 use App\Domain\Agents\Services\AgentActions;
 use App\Domain\Agents\Services\AgentBriefStore;
 use App\Domain\Agents\Services\AgentEvaluator;
+use App\Domain\Agents\Services\AgentSettings;
 use App\Domain\Agents\Services\DeferredAgent;
 use App\Domain\Agents\Services\EvalScenarioSet;
 use App\Domain\Agents\Services\GuestAgent;
@@ -86,13 +87,9 @@ class PropertyAgentController extends Controller
 
     public function update(UpdatePropertyAgentRequest $request, Property $property): JsonResponse
     {
-        $this->authorize('update', $property);
-
-        if ($request->boolean('automatic_guest_replies')) {
-            abort_unless(app(AccessControl::class)->allows($request->user(), 'messages.send', $property->organization_id), 403);
-        }
-
-        $brief = $this->briefs->save($property, $request->briefChanges());
+        // The same road the hub's switches take, so the permission checks and
+        // the go-live stamp on automatic replies cannot differ between them.
+        $brief = app(AgentSettings::class)->update($this->currentUser(), $property, $request->briefChanges());
 
         return response()->json(['data' => [
             'property_id' => $property->getKey(),

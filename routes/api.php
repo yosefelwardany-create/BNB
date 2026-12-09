@@ -131,6 +131,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         require __DIR__.'/api/team.php';
         require __DIR__.'/api/currencies.php';
         require __DIR__.'/api/agent-learning.php';
+        require __DIR__.'/api/agents.php';
     });
 
     /*
