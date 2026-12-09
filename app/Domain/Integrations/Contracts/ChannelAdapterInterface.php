@@ -65,6 +65,16 @@ interface ChannelAdapterInterface
 
     public const CAPABILITY_REVIEWS = 'reviews';
 
+    /**
+     * The channel publishes a host's reply to a guest's review.
+     *
+     * Separate from CAPABILITY_REVIEWS because reading reviews and answering
+     * them are different promises: Hostex hands reviews over and nothing here
+     * posts a reply through it. A channel without this keeps a reply in
+     * Habitat only, and the screen says so in the channel's name.
+     */
+    public const CAPABILITY_REVIEW_REPLIES = 'review_replies';
+
     public const CAPABILITY_WEBHOOKS = 'webhooks';
 
     /**
@@ -154,6 +164,15 @@ interface ChannelAdapterInterface
      * @return list<ChannelReviewPayload>
      */
     public function importReviews(ChannelAccount $account, ?\DateTimeImmutable $since = null): array;
+
+    /**
+     * Publish the host's reply to a guest's review on the channel.
+     *
+     * Checked against CAPABILITY_REVIEW_REPLIES first. Success means the
+     * channel accepted the reply; anything else is a failure with the
+     * channel's reason, and the review is not marked answered.
+     */
+    public function replyToReview(ChannelAccount $account, string $externalReviewId, string $reply): ChannelSyncResult;
 
     /**
      * Authenticate and normalise an inbound webhook. Returning null means the

@@ -420,6 +420,19 @@ class HostexChannelAdapter implements ChannelAdapterInterface, ImportsConversati
     }
 
     /**
+     * Not claimed: Hostex hands reviews over, and nothing here posts a reply
+     * through it. A reply to a Hostex review is kept in Habitat only, and the
+     * Reviews screen says so.
+     */
+    public function replyToReview(ChannelAccount $account, string $externalReviewId, string $reply): ChannelSyncResult
+    {
+        return ChannelSyncResult::permanentFailure(
+            'unsupported_capability',
+            'Hostex does not take review replies from Habitat. Reply on the booking site itself.',
+        );
+    }
+
+    /**
      * @return list<ChannelReviewPayload>
      */
     public function importReviews(ChannelAccount $account, ?DateTimeImmutable $since = null): array
@@ -445,6 +458,8 @@ class HostexChannelAdapter implements ChannelAdapterInterface, ImportsConversati
                 reviewerName: $this->string($row, ['reviewer_name', 'guest_name']),
                 submittedAt: $this->date($row, ['created_at', 'submitted_at']),
                 response: $this->string($row, ['response', 'host_response']),
+                // The site the guest booked on, as Hostex names it on threads.
+                ota: ($channel = $this->string($row, ['channel_type'])) === null ? null : mb_strtolower($channel),
             );
         }
 

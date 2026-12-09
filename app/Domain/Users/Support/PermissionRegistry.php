@@ -162,6 +162,7 @@ final class PermissionRegistry
             'Reviews' => [
                 'reviews.view' => 'View reviews',
                 'reviews.respond' => 'Respond to reviews',
+                'reviews.auto_reply' => 'Choose whether the bot answers reviews (off, draft for approval, automatic)',
             ],
             'Reporting' => [
                 'reports.view' => 'View reports',

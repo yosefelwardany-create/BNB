@@ -24,6 +24,7 @@ use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Properties\Services\PropertyService;
 use App\Domain\Reservations\Models\Reservation;
+use App\Domain\Reviews\Services\ReviewAutoReplies;
 use App\Domain\Users\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -142,7 +143,10 @@ class AgentActions
      */
     public function approve(AgentAction $action, User $approver): AgentAction
     {
-        if (! in_array($action->capability->value, AgentBrief::fromSettings($action->property->settings)->mayDo, true)) {
+        // A review reply is switched on per property on the Reviews screen,
+        // not in the brief; the person approving still needs reviews.respond.
+        if ($action->capability->isGrantedByBrief()
+            && ! in_array($action->capability->value, AgentBrief::fromSettings($action->property->settings)->mayDo, true)) {
             throw new AgentNotConfiguredException('This capability is no longer enabled for this property.');
         }
         if (! $action->isOpen()) {
@@ -226,6 +230,8 @@ class AgentActions
                 AgentCapability::CancelReservation => $this->cancelReservation($action),
                 AgentCapability::UpdateProperty => $this->updateProperty($action),
                 AgentCapability::CreateTask => $this->createTask($action),
+                // Posts exactly the stored text, once ({@see ReviewAutoReplies::postApproved()}).
+                AgentCapability::ReplyToReview => app(ReviewAutoReplies::class)->postApproved($action),
             };
         } catch (Throwable $e) {
             $action->forceFill([

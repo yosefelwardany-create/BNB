@@ -369,6 +369,8 @@ class ChannexMessagingTest extends TestCase
             '*/room_types*' => $empty,
             '*/rate_plans*' => $empty,
             '*/restrictions*' => Http::response(['data' => []]),
+            // The hourly reviews stage reads Channex's Reviews API too.
+            '*/reviews*' => Http::response(['data' => [], 'meta' => ['total' => 0]]),
         ]);
     }
 
