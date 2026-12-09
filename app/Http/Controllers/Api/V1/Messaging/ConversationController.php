@@ -53,7 +53,7 @@ class ConversationController extends Controller
             'guest:id,organization_id,first_name,last_name,display_name,email,phone,language',
             'owner',
             'property:id,organization_id,name,internal_name,timezone',
-            'reservation:id,organization_id,confirmation_code,status,check_in_date,check_out_date',
+            'reservation:id,organization_id,confirmation_code,source,external_reservation_id,external_confirmation_code,status,check_in_date,check_out_date',
             'assignee',
         ]);
 

@@ -85,6 +85,22 @@ class AirbnbLinkTest extends TestCase
         $this->assertNull($rows->firstWhere('id', $quiet->getKey())['conversation']);
     }
 
+    public function test_the_inbox_list_gives_each_thread_its_airbnb_link(): void
+    {
+        $guest = $this->guest('Rowan');
+        $reservation = $this->reservation($guest, 'HMTEST1234');
+        $conversation = $this->conversation($guest, ['source_channel' => 'airbnb'], now()->subHour(), $reservation);
+
+        $row = collect($this->actingAsUser($this->createUser($this->organization), $this->organization)
+            ->getJson('/api/v1/conversations')
+            ->assertOk()
+            ->json('data'))
+            ->firstWhere('id', $conversation->getKey());
+
+        $this->assertSame('reservation', $row['airbnb_link']['kind']);
+        $this->assertSame('https://www.airbnb.com/hosting/reservations/details/HMTEST1234', $row['airbnb_link']['url']);
+    }
+
     public function test_someone_who_may_not_read_messages_is_not_given_the_thread(): void
     {
         $guest = $this->guest('Rowan');
