@@ -15,6 +15,10 @@ import { cleanup } from '@testing-library/react'
 // keeps its highlighted row in view with this.
 Element.prototype.scrollIntoView = function scrollIntoView() {}
 
+// Long lists draw only the rows in view and keep the page's scroll position
+// steady as rows are measured, which jsdom answers with a "not implemented".
+window.scrollTo = () => {}
+
 // React only warns when two siblings share a key, and the warning scrolls
 // past. In a browser the clash remounts part of the screen on the next redraw
 // and leaves the first copy drawn but dead: the Accounts page's Add login

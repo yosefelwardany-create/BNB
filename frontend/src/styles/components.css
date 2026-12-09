@@ -145,6 +145,9 @@ table.data tbody tr:last-child td { border-bottom: none; }
 table.data tbody tr { position: relative; }
 table.data tbody tr:hover td { background: var(--accent-subtle); }
 table.data tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--lime-500); }
+/* Stands in for the rows of a long table scrolled out of view. */
+tr.virtual-spacer > td { padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+tr.virtual-spacer { pointer-events: none; }
 tr.is-selected > td { background: var(--accent-subtle); }
 tr.is-selected > td:first-child { box-shadow: inset 3px 0 0 var(--lime-600); }
 tr[style*='cursor'] { cursor: pointer; }

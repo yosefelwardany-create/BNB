@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HostexReservationDetails } from '@/components/HostexDetails'
 import { channelLabel } from '@/lib/channelLabel'
@@ -18,6 +18,7 @@ import { formatDateRange, formatDateTime, formatMoney } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { useListingOptions } from '@/lib/options'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import { useWindowRows } from '@/lib/virtual'
 
 const STATUSES = [
   { value: '', label: 'All statuses' },
@@ -31,6 +32,9 @@ const STATUSES = [
 
 /** A stay no longer to be moved: gone, never came, or already left. */
 const STAYS_OVER = ['cancelled', 'no_show', 'checked_out']
+
+const NONE: Reservation[] = []
+const COLUMNS = 9
 
 export function ReservationsPage() {
   const { can } = useAuth()
@@ -212,8 +216,27 @@ export function ReservationsPage() {
   const term = useDebouncedValue(search.trim())
   const query = useQuery(reservationsQuery({ search: term, status, page }))
 
-  const reservations = query.data?.data ?? []
+  const reservations = query.data?.data ?? NONE
   const meta = query.data?.meta
+
+  // Handed to every row, so they stay the same functions while typing in the
+  // search box: a row redraws when its booking changes, not on a keystroke.
+  const { edit: editDates } = datesDialog
+  const resetMove = moveStay.reset
+  const changeDates = useCallback(
+    (reservation: Reservation) => {
+      resetMove()
+      editDates(reservation)
+    },
+    [resetMove, editDates],
+  )
+
+  const tableBody = useRef<HTMLTableSectionElement>(null)
+  const table = useWindowRows(tableBody, {
+    count: reservations.length,
+    estimate: 88,
+    getKey: useCallback((index: number) => reservations[index]?.id ?? index, [reservations]),
+  })
 
   return (
     <>
@@ -301,7 +324,7 @@ export function ReservationsPage() {
           emptyBody="Try widening the filters."
         >
           <div className="table-wrap">
-            <table className="data">
+            <table className="data data--virtual">
               <thead>
                 <tr>
                   <th>Reference</th>
@@ -315,62 +338,26 @@ export function ReservationsPage() {
                   <th className="numeric">Owed</th>
                 </tr>
               </thead>
-              <tbody>
-                {reservations.map((reservation) => (
-                  <tr key={reservation.id}>
-                    <td><div className="mono">{reservation.display_reference ?? reservation.external_confirmation_code ?? reservation.confirmation_code}</div><div className="small faint">{reservation.reference_label ?? 'Internal reference'}</div>{reservation.hostex && <HostexReservationDetails source={reservation.hostex} />}</td>
-                    <td className="truncate" style={{ maxWidth: 180 }}>
-                      {reservation.guest?.display_name ?? '—'}
-                    </td>
-                    <td className="nowrap">
-                      {formatDateRange(reservation.stay.check_in_date, reservation.stay.check_out_date)}
-                      {can('reservations.update') && !STAYS_OVER.includes(reservation.status ?? '') && (
-                        <div>
-                          <button
-                            type="button"
-                            className="btn btn--ghost btn--sm"
-                            aria-label={`Change dates for ${reservation.guest?.display_name ?? reservation.confirmation_code}`}
-                            onClick={() => { moveStay.reset(); datesDialog.edit(reservation) }}
-                          >
-                            Change dates
-                          </button>
-                        </div>
-                      )}
-                      {can('reservations.view') && (
-                        <div>
-                          <button
-                            type="button"
-                            className="btn btn--ghost btn--sm"
-                            aria-label={`Adjust reservation for ${reservation.guest?.display_name ?? reservation.confirmation_code}`}
-                            onClick={() => setAdjusting(reservation.id)}
-                          >
-                            Adjust reservation
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                    <td className="numeric">{reservation.stay.nights}</td>
-                    <td className="numeric">{reservation.guests.total ?? 'Unavailable'}</td>
-                    <td className="small muted">{channelLabel(reservation.booking_channel ?? reservation.hostex?.channel_type ?? reservation.source)}</td>
-                    <td>
-                      <Chip label={reservation.status_label} colour={reservation.status_colour} />
-                      {reservation.website_request?.status === 'requested' && reservation.status === 'tentative' && (
-                        <WebsiteRequest reservation={reservation} canAnswer={can('reservations.update')} />
-                      )}
-                      {reservation.website_request?.refund_on_store && (
-                        <RefundOnStore refund={reservation.website_request.refund_on_store} />
-                      )}
-                    </td>
-                    <td className="numeric">{formatMoney(reservation.financials.grand_total)}{reservation.hostex && <div className="small faint">Stay rate · includes commission</div>}</td>
-                    <td className="numeric">
-                      {reservation.financials.balance_due == null ? <span className="faint">Unavailable</span> : reservation.financials.balance_due.amount > 0 ? (
-                        <span className="strong">{formatMoney(reservation.financials.balance_due)}</span>
-                      ) : (
-                        <span className="faint">Paid</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+              <tbody ref={tableBody}>
+                {table.before > 0 && <SpacerRow height={table.before} />}
+                {table.rows.map((row) => {
+                  const reservation = reservations[row.index]
+                  if (reservation === undefined) return null
+
+                  return (
+                    <ReservationRow
+                      key={row.key}
+                      index={row.index}
+                      measure={table.measure}
+                      reservation={reservation}
+                      canUpdate={can('reservations.update')}
+                      canView={can('reservations.view')}
+                      onChangeDates={changeDates}
+                      onAdjust={setAdjusting}
+                    />
+                  )
+                })}
+                {table.after > 0 && <SpacerRow height={table.after} />}
               </tbody>
             </table>
           </div>
@@ -403,6 +390,93 @@ export function ReservationsPage() {
         )}
       </div>
     </>
+  )
+}
+
+/**
+ * One booking's row. Drawn again only when the booking itself, or what the
+ * person may do with it, changes.
+ */
+const ReservationRow = memo(function ReservationRow({
+  index,
+  measure,
+  reservation,
+  canUpdate,
+  canView,
+  onChangeDates,
+  onAdjust,
+}: {
+  index: number
+  measure: (element: Element | null) => void
+  reservation: Reservation
+  canUpdate: boolean
+  canView: boolean
+  onChangeDates: (reservation: Reservation) => void
+  onAdjust: (id: string) => void
+}) {
+  return (
+    <tr ref={measure} data-index={index}>
+      <td><div className="mono">{reservation.display_reference ?? reservation.external_confirmation_code ?? reservation.confirmation_code}</div><div className="small faint">{reservation.reference_label ?? 'Internal reference'}</div>{reservation.hostex && <HostexReservationDetails source={reservation.hostex} />}</td>
+      <td className="truncate" style={{ maxWidth: 180 }}>
+        {reservation.guest?.display_name ?? '—'}
+      </td>
+      <td className="nowrap">
+        {formatDateRange(reservation.stay.check_in_date, reservation.stay.check_out_date)}
+        {canUpdate && !STAYS_OVER.includes(reservation.status ?? '') && (
+          <div>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              aria-label={`Change dates for ${reservation.guest?.display_name ?? reservation.confirmation_code}`}
+              onClick={() => onChangeDates(reservation)}
+            >
+              Change dates
+            </button>
+          </div>
+        )}
+        {canView && (
+          <div>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              aria-label={`Adjust reservation for ${reservation.guest?.display_name ?? reservation.confirmation_code}`}
+              onClick={() => onAdjust(reservation.id)}
+            >
+              Adjust reservation
+            </button>
+          </div>
+        )}
+      </td>
+      <td className="numeric">{reservation.stay.nights}</td>
+      <td className="numeric">{reservation.guests.total ?? 'Unavailable'}</td>
+      <td className="small muted">{channelLabel(reservation.booking_channel ?? reservation.hostex?.channel_type ?? reservation.source)}</td>
+      <td>
+        <Chip label={reservation.status_label} colour={reservation.status_colour} />
+        {reservation.website_request?.status === 'requested' && reservation.status === 'tentative' && (
+          <WebsiteRequest reservation={reservation} canAnswer={canUpdate} />
+        )}
+        {reservation.website_request?.refund_on_store && (
+          <RefundOnStore refund={reservation.website_request.refund_on_store} />
+        )}
+      </td>
+      <td className="numeric">{formatMoney(reservation.financials.grand_total)}{reservation.hostex && <div className="small faint">Stay rate · includes commission</div>}</td>
+      <td className="numeric">
+        {reservation.financials.balance_due == null ? <span className="faint">Unavailable</span> : reservation.financials.balance_due.amount > 0 ? (
+          <span className="strong">{formatMoney(reservation.financials.balance_due)}</span>
+        ) : (
+          <span className="faint">Paid</span>
+        )}
+      </td>
+    </tr>
+  )
+})
+
+/** Stands in for the rows scrolled out of view, so the table keeps its height. */
+function SpacerRow({ height }: { height: number }) {
+  return (
+    <tr className="virtual-spacer" aria-hidden="true">
+      <td colSpan={COLUMNS} style={{ height }} />
+    </tr>
   )
 }
 

@@ -52,7 +52,7 @@ describe('one poller per piece of data', () => {
       'GET notifications/unread-count': { body: { data: { unread: 0 } } },
     })
 
-    const { client } = renderWithProviders(
+    const rendered = renderWithProviders(
       <AppLayout>
         <AttentionCard />
       </AppLayout>,
@@ -63,6 +63,8 @@ describe('one poller per piece of data', () => {
 
     // The sidebar and the card both read the counts; only one of them has a
     // timer on them, so a minute brings one request and not two.
+    const client = rendered.client
+    if (client === undefined) throw new Error('No query client was made.')
     const summary = client.getQueryCache().find({ queryKey: ['conversations', 'summary'] })
     const polling = summary?.observers.filter((observer) => observer.options.refetchInterval !== undefined)
 

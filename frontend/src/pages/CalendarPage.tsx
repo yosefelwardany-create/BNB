@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
@@ -12,8 +12,9 @@ import {
   rateBasis,
   useDisplayCurrency,
   type CurrenciesResponse,
+  type DisplayRate,
 } from '@/api/currencies'
-import type { CalendarDay } from '@/api/types'
+import type { CalendarDay, CalendarRow as CalendarListing } from '@/api/types'
 import { QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
 import { Segmented } from '@/components/Segmented'
@@ -23,6 +24,10 @@ import { bookingChannelName, channelBadge } from '@/lib/channelBadge'
 import { addCalendarDays, dateInTimezone, formatDateRange, toDateInput } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { usePropertyOptions } from '@/lib/options'
+import { useWindowRows } from '@/lib/virtual'
+
+const NO_LISTINGS: CalendarListing[] = []
+const NO_RATES: DisplayRate[] = []
 
 const RANGE_OPTIONS = [
   { days: 14, label: '2 weeks' },
@@ -57,7 +62,7 @@ export function CalendarPage() {
     staleTime: FRESH.reference,
   })
   const accountCurrencies = currencies.data?.data ?? []
-  const displayRates = currencies.data?.meta.rates ?? []
+  const displayRates = currencies.data?.meta.rates ?? NO_RATES
   const [chosenCurrency, chooseCurrency] = useDisplayCurrency(session?.user.id)
   // A choice no longer in the account's list falls back to each listing's own.
   const displayCurrency = accountCurrencies.some((currency) => currency.code === chosenCurrency) ? chosenCurrency : null
@@ -116,14 +121,30 @@ export function CalendarPage() {
   const today = dateInTimezone(new Date(), session?.organization?.timezone ?? 'UTC')
   const [start, setStart] = useState(today)
   const [span, setSpan] = useState(CALENDAR_DEFAULT_SPAN)
-  // The date under the pointer, so its whole column lights up.
-  const [hoverDate, setHoverDate] = useState<string | null>(null)
+
+  /*
+   * The date under the pointer lights up its whole column. Done with one
+   * style rule written straight into the page rather than with state: as
+   * state, every cell the pointer crossed redrew the whole grid, a hundred
+   * listings by sixty nights, to move one highlight.
+   */
+  const highlight = useRef<HTMLStyleElement>(null)
+  const hovered = useRef<string | null>(null)
+  const hoverColumn = (date: string | null) => {
+    if (date === hovered.current) return
+    hovered.current = date
+    if (highlight.current !== null) highlight.current.textContent = date === null ? '' : columnRule(date)
+  }
+  const pointAt = (event: MouseEvent) => {
+    const cell = (event.target as Element).closest('[data-date]')
+    hoverColumn(cell?.getAttribute('data-date') ?? null)
+  }
 
   const end = useMemo(() => addCalendarDays(start, span), [start, span])
 
   const query = useQuery(calendarQuery(start, end))
 
-  const rows = query.data?.listings ?? []
+  const rows = query.data?.listings ?? NO_LISTINGS
   const blocks = query.data?.blocks ?? []
 
   /*
@@ -227,6 +248,25 @@ export function CalendarPage() {
 
     return list
   }, [start, span])
+
+  const columns = useMemo<Column[]>(
+    () =>
+      dates.map((date) => ({
+        date,
+        key: toDateInput(date),
+        weekend: date.getUTCDay() === 0 || date.getUTCDay() === 6,
+      })),
+    [dates],
+  )
+
+  // Only the listings in view are drawn; the rest are spacer height.
+  const gridBody = useRef<HTMLTableSectionElement>(null)
+  const grid = useWindowRows(gridBody, {
+    count: rows.length,
+    estimate: 96,
+    getKey: useCallback((index: number) => rows[index]?.listing_id ?? index, [rows]),
+    overscan: 6,
+  })
 
   /*
    * A booking's guest name, keyed by the dates it covers, so a cell can show who
@@ -397,150 +437,52 @@ export function CalendarPage() {
           emptyTitle="Nothing to show a calendar for"
           emptyBody="Add a property and it appears here. A listing does not have to be published — a draft shows too, because bookings can be taken against one by hand."
         >
-          <div className="calendar" onMouseLeave={() => setHoverDate(null)}>
+          <div className="calendar" onMouseOver={pointAt} onMouseLeave={() => hoverColumn(null)}>
+            <style ref={highlight} />
             <table>
               <thead>
                 <tr>
                   <th className="calendar__listing">Listing</th>
-                  {dates.map((date) => {
-                    const weekend = date.getUTCDay() === 0 || date.getUTCDay() === 6
-
-                    return (
-                      <th
-                        key={date.toISOString()}
-                        className={[
-                          'calendar__header',
-                          weekend ? 'calendar__day--weekend' : '',
-                          toDateInput(date) === today ? 'calendar__day--today' : '',
-                          toDateInput(date) === hoverDate ? 'calendar__day--column' : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
-                      >
-                        <div>{date.toLocaleDateString('en-GB', { weekday: 'narrow', timeZone: 'UTC' })}</div>
-                        <div className="strong">{date.getUTCDate()}</div>
-                      </th>
-                    )
-                  })}
+                  {columns.map(({ date, key, weekend }) => (
+                    <th
+                      key={key}
+                      data-date={key}
+                      className={[
+                        'calendar__header',
+                        weekend ? 'calendar__day--weekend' : '',
+                        key === today ? 'calendar__day--today' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      <div>{date.toLocaleDateString('en-GB', { weekday: 'narrow', timeZone: 'UTC' })}</div>
+                      <div className="strong">{date.getUTCDate()}</div>
+                    </th>
+                  ))}
                 </tr>
               </thead>
 
-              <tbody>
-                {rows.map((row) => {
-                  const byDate = new Map(row.days.map((day) => [day.date, day]))
-                  const converting = displayCurrency !== null && displayCurrency !== row.currency
-                  const rowRate = converting ? findRate(displayRates, row.currency, displayCurrency) : undefined
+              <tbody ref={gridBody}>
+                {grid.before > 0 && <SpacerRow height={grid.before} columns={columns.length + 1} />}
+                {grid.rows.map((item) => {
+                  const row = rows[item.index]
+                  if (row === undefined) return null
 
                   return (
-                    <tr key={row.listing_id}>
-                      <td className="calendar__listing">
-                        <div className="strong truncate">{row.property_name}</div>
-                        <div className="small faint truncate">{row.listing_name}</div>
-                        {/* Said plainly: these nights can be booked by hand but
-                            no guest can reach them. */}
-                        {row.listing_status !== 'published' && (
-                          <div className="small faint">not on sale · {row.listing_status}</div>
-                        )}
-                        {converting && (
-                          <div className="small faint" data-testid="calendar-row-currency">
-                            {rowRate?.known === true
-                              ? `${row.currency} shown ≈ ${displayCurrency} ${rateBasis(rowRate)}`
-                              : `No ${row.currency}→${displayCurrency} rate yet: shown in ${row.currency}`}
-                          </div>
-                        )}
-                        <div className="small faint">
-                          {row.summary.occupancy_rate}% occupied
-                        </div>
-                        <div className="occupancy" aria-hidden="true">
-                          <span style={{ width: `${Math.min(100, row.summary.occupancy_rate)}%` }} />
-                        </div>
-                      </td>
-
-                      {dates.map((date) => {
-                        const key = toDateInput(date)
-                        const day = byDate.get(key)
-                        const weekend = date.getUTCDay() === 0 || date.getUTCDay() === 6
-                        const guest =
-                          occupants.get(`${row.listing_id}|${key}`) ??
-                          occupants.get(`property:${row.property_id}|${key}`)
-
-                        const classes = ['calendar__day']
-
-                        if (weekend) classes.push('calendar__day--weekend')
-                        if (key === today) classes.push('calendar__day--today')
-                        if (key === hoverDate) classes.push('calendar__day--column')
-
-                        if (day !== undefined) {
-                          if (day.sold_units > 0) classes.push('calendar__day--sold')
-                          else if (day.manually_blocked || day.blocked_units > 0) {
-                            classes.push('calendar__day--blocked')
-                          }
-
-                          if (day.closed_to_arrival) classes.push('calendar__day--closed')
-                        }
-
-                        const converted =
-                          displayCurrency !== null && typeof day?.rate === 'number' && day.rate > 0
-                            ? convertMinor(day.rate, row.currency, displayCurrency, displayRates)
-                            : null
-
-                        const label = day === undefined
-                          ? key
-                          : [
-                              key,
-                              day.available ? 'Available' : 'Not available',
-                              day.source_available === false ? 'Unavailable (booked or blocked)' : null,
-                              day.source_synced_at ? `Imported calendar refreshed: ${day.source_synced_at}` : null,
-                              guest !== undefined
-                                ? `Guest: ${guest.name}${guest.channel !== undefined ? ` · ${bookingChannelName(guest.channel, guest.channelName)}` : ''}`
-                                : null,
-                              day.total_units > 1
-                                ? `${day.remaining_units} of ${day.total_units} free`
-                                : null,
-                              day.minimum_nights !== null ? `Min ${day.minimum_nights} nights` : null,
-                              day.closed_to_arrival ? 'Closed to arrival' : null,
-                              priceLabel(day, row.currency),
-                              converted !== null ? approxLabel(converted) : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')
-
-                        return (
-                          <td
-                            key={key}
-                            className={classes.join(' ')}
-                            title={label}
-                            onMouseEnter={() => setHoverDate(key)}
-                          >
-                            {day !== undefined && day.total_units > 1
-                              ? day.remaining_units
-                              : day?.sold_units
-                                ? guest?.channel !== undefined
-                                  ? (
-                                    <span className={`calendar__channel calendar__channel--${channelBadge(guest.channel).tone}`}>
-                                      {channelBadge(guest.channel).letter}
-                                    </span>
-                                  )
-                                  : '●'
-                                : day?.source_available === false ? '×' : ''}
-                            {typeof day?.rate === 'number' && (
-                              <span
-                                className={[
-                                  'calendar__price',
-                                  day.rate_override !== null ? 'calendar__price--set' : '',
-                                  day.rate <= 0 ? 'calendar__price--none' : '',
-                                  converted !== null ? 'calendar__price--approx' : '',
-                                ].filter(Boolean).join(' ')}
-                              >
-                                {converted !== null ? approxShort(converted) : shortPrice(day.rate)}
-                              </span>
-                            )}
-                          </td>
-                        )
-                      })}
-                    </tr>
+                    <ListingRow
+                      key={item.key}
+                      index={item.index}
+                      measure={grid.measure}
+                      row={row}
+                      columns={columns}
+                      today={today}
+                      occupants={occupants}
+                      displayCurrency={displayCurrency}
+                      displayRates={displayRates}
+                    />
                   )
                 })}
+                {grid.after > 0 && <SpacerRow height={grid.after} columns={columns.length + 1} />}
               </tbody>
             </table>
           </div>
@@ -647,6 +589,167 @@ export function CalendarPage() {
 }
 
 /** Who is staying a night, and where they booked it. */
+interface Column {
+  date: Date
+  key: string
+  weekend: boolean
+}
+
+/**
+ * One listing's nights. Drawn again only when its own nights, the dates shown,
+ * the bookings or the currency change; not when the pointer moves, and not for
+ * the rows scrolled out of view.
+ */
+const ListingRow = memo(function ListingRow({
+  index,
+  measure,
+  row,
+  columns,
+  today,
+  occupants,
+  displayCurrency,
+  displayRates,
+}: {
+  index: number
+  measure: (element: Element | null) => void
+  row: CalendarListing
+  columns: Column[]
+  today: string
+  occupants: Map<string, Occupant>
+  displayCurrency: string | null
+  displayRates: DisplayRate[]
+}) {
+  const byDate = new Map(row.days.map((day) => [day.date, day]))
+  const converting = displayCurrency !== null && displayCurrency !== row.currency
+  const rowRate = converting ? findRate(displayRates, row.currency, displayCurrency) : undefined
+
+  return (
+    <tr ref={measure} data-index={index}>
+      <td className="calendar__listing">
+        <div className="strong truncate">{row.property_name}</div>
+        <div className="small faint truncate">{row.listing_name}</div>
+        {/* Said plainly: these nights can be booked by hand but
+            no guest can reach them. */}
+        {row.listing_status !== 'published' && (
+          <div className="small faint">not on sale · {row.listing_status}</div>
+        )}
+        {converting && (
+          <div className="small faint" data-testid="calendar-row-currency">
+            {rowRate?.known === true
+              ? `${row.currency} shown ≈ ${displayCurrency} ${rateBasis(rowRate)}`
+              : `No ${row.currency}→${displayCurrency} rate yet: shown in ${row.currency}`}
+          </div>
+        )}
+        <div className="small faint">
+          {row.summary.occupancy_rate}% occupied
+        </div>
+        <div className="occupancy" aria-hidden="true">
+          <span style={{ width: `${Math.min(100, row.summary.occupancy_rate)}%` }} />
+        </div>
+      </td>
+
+      {columns.map(({ key, weekend }) => {
+        const day = byDate.get(key)
+        const guest =
+          occupants.get(`${row.listing_id}|${key}`) ??
+          occupants.get(`property:${row.property_id}|${key}`)
+
+        const classes = ['calendar__day']
+
+        if (weekend) classes.push('calendar__day--weekend')
+        if (key === today) classes.push('calendar__day--today')
+
+        if (day !== undefined) {
+          if (day.sold_units > 0) classes.push('calendar__day--sold')
+          else if (day.manually_blocked || day.blocked_units > 0) {
+            classes.push('calendar__day--blocked')
+          }
+
+          if (day.closed_to_arrival) classes.push('calendar__day--closed')
+        }
+
+        const converted =
+          displayCurrency !== null && typeof day?.rate === 'number' && day.rate > 0
+            ? convertMinor(day.rate, row.currency, displayCurrency, displayRates)
+            : null
+
+        const label = day === undefined
+          ? key
+          : [
+              key,
+              day.available ? 'Available' : 'Not available',
+              day.source_available === false ? 'Unavailable (booked or blocked)' : null,
+              day.source_synced_at ? `Imported calendar refreshed: ${day.source_synced_at}` : null,
+              guest !== undefined
+                ? `Guest: ${guest.name}${guest.channel !== undefined ? ` · ${bookingChannelName(guest.channel, guest.channelName)}` : ''}`
+                : null,
+              day.total_units > 1
+                ? `${day.remaining_units} of ${day.total_units} free`
+                : null,
+              day.minimum_nights !== null ? `Min ${day.minimum_nights} nights` : null,
+              day.closed_to_arrival ? 'Closed to arrival' : null,
+              priceLabel(day, row.currency),
+              converted !== null ? approxLabel(converted) : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+
+        return (
+          <td
+            key={key}
+            data-date={key}
+            className={classes.join(' ')}
+            title={label}
+          >
+            {day !== undefined && day.total_units > 1
+              ? day.remaining_units
+              : day?.sold_units
+                ? guest?.channel !== undefined
+                  ? (
+                    <span className={`calendar__channel calendar__channel--${channelBadge(guest.channel).tone}`}>
+                      {channelBadge(guest.channel).letter}
+                    </span>
+                  )
+                  : '●'
+                : day?.source_available === false ? '×' : ''}
+            {typeof day?.rate === 'number' && (
+              <span
+                className={[
+                  'calendar__price',
+                  day.rate_override !== null ? 'calendar__price--set' : '',
+                  day.rate <= 0 ? 'calendar__price--none' : '',
+                  converted !== null ? 'calendar__price--approx' : '',
+                ].filter(Boolean).join(' ')}
+              >
+                {converted !== null ? approxShort(converted) : shortPrice(day.rate)}
+              </span>
+            )}
+          </td>
+        )
+      })}
+    </tr>
+  )
+})
+
+/** Stands in for the listings scrolled out of view, so the grid keeps its height. */
+function SpacerRow({ height, columns }: { height: number; columns: number }) {
+  return (
+    <tr className="virtual-spacer" aria-hidden="true">
+      <td colSpan={columns} style={{ height }} />
+    </tr>
+  )
+}
+
+/** The style rule that lights up one date's column, header and nights. */
+function columnRule(date: string): string {
+  const cell = `[data-date="${date}"]`
+
+  return (
+    `.calendar tbody ${cell}:not(.calendar__day--sold) { background-color: var(--accent-subtle); }\n` +
+    `.calendar thead ${cell}:not(.calendar__day--today) { background: var(--accent-soft); }`
+  )
+}
+
 interface Occupant {
   name: string
   channel?: string
