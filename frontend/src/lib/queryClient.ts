@@ -13,10 +13,23 @@ export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        // Operational data changes constantly; a short stale window keeps the
-        // interface fresh without hammering the API on every render.
-        staleTime: 30_000,
-        refetchOnWindowFocus: true,
+        // A minute unless a query says otherwise (see api/queries for the
+        // kinds of data and what each uses). Every request costs the server a
+        // second or more, so a screen opened again within the minute is drawn
+        // from what is here, and anything older is drawn from it too while it
+        // is asked for again in the background.
+        staleTime: 60_000,
+
+        // Kept for half an hour after the last screen using it closes, so
+        // going back to a screen shows its rows at once rather than a
+        // skeleton, then refreshes them.
+        gcTime: 30 * 60_000,
+
+        // Not on every return to the window: with a dozen queries mounted,
+        // switching back to the tab sent a dozen slow requests at once. The
+        // queries whose data changes behind the person's back (the inbox,
+        // arrivals, the calendar) opt in where they are defined.
+        refetchOnWindowFocus: false,
         retry: (failureCount, error) => {
           // A response that belongs to a previously selected account is
           // discarded, and asking again under the new one is the remount's

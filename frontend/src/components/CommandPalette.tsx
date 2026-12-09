@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { useSlideBetween } from '@/lib/slide'
 import { ArrowDownUp, CornerDownLeft, Search } from 'lucide-react'
 
 /**
@@ -29,11 +29,7 @@ export function CommandPalette({
   onClose: () => void
   commands: Command[]
 }) {
-  return (
-    <AnimatePresence>
-      {open && <PaletteDialog key="palette" onClose={onClose} commands={commands} />}
-    </AnimatePresence>
-  )
+  return open ? <PaletteDialog onClose={onClose} commands={commands} /> : null
 }
 
 function PaletteDialog({ onClose, commands }: { onClose: () => void; commands: Command[] }) {
@@ -93,25 +89,17 @@ function PaletteDialog({ onClose, commands }: { onClose: () => void; commands: C
   }
 
   return (
-    <motion.div
+    <div
       className="palette-backdrop"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.18 }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <motion.div
+      <div
         className="palette"
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        initial={{ opacity: 0, y: -16, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: -10, scale: 0.97 }}
-        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
         onKeyDown={onKeyDown}
       >
         <div className="palette__search">
@@ -158,13 +146,7 @@ function PaletteDialog({ onClose, commands }: { onClose: () => void; commands: C
                   onMouseMove={() => setActive(index)}
                   onClick={() => run(command)}
                 >
-                  {isActive && (
-                    <motion.span
-                      layoutId="palette-highlight"
-                      className="palette__highlight"
-                      transition={{ type: 'spring', stiffness: 600, damping: 42 }}
-                    />
-                  )}
+                  {isActive && <Highlight />}
                   <span className="palette__item-icon" aria-hidden="true">
                     <Icon size={16} />
                   </span>
@@ -189,7 +171,14 @@ function PaletteDialog({ onClose, commands }: { onClose: () => void; commands: C
             <kbd>esc</kbd> close
           </span>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   )
+}
+
+/** The highlighted row's background, which glides from row to row. */
+function Highlight() {
+  const ref = useSlideBetween<HTMLSpanElement>('palette-highlight')
+
+  return <span ref={ref} className="palette__highlight" />
 }

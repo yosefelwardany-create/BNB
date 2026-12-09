@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, Bot, CheckCheck, CircleHelp, GraduationCap, TriangleAlert, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
+import { notificationsQuery, unreadNotificationsQuery } from '@/api/queries'
 import type { AppNotification, Paginated } from '@/api/types'
 import { useAuth } from '@/lib/auth'
 
@@ -42,8 +43,7 @@ export function NotificationBell() {
   const signedIn = session !== null
 
   const unread = useQuery({
-    queryKey: ['notifications', 'unread'],
-    queryFn: () => api.get<{ data: { unread: number } }>('notifications/unread-count'),
+    ...unreadNotificationsQuery(),
     enabled: signedIn,
     // Polled rather than pushed. A minute is slower than a websocket and
     // enormously simpler, and nothing here is urgent to the second.
@@ -51,20 +51,61 @@ export function NotificationBell() {
   })
 
   const list = useQuery({
-    queryKey: ['notifications', 'list'],
-    queryFn: () => api.get<Paginated<AppNotification>>('notifications', { per_page: 15 }),
+    ...notificationsQuery(),
     // Only once it is opened: most sessions never look.
     enabled: signedIn && open,
   })
 
+  /*
+   * Read the moment it is clicked: the count drops and the row loses its
+   * unread mark before the server answers, and both come back if it refuses.
+   */
+  async function readLocally(ids: string[] | 'all') {
+    await queryClient.cancelQueries({ queryKey: ['notifications'] })
+
+    const before = {
+      unread: queryClient.getQueryData<{ data: { unread: number } }>(['notifications', 'unread']),
+      list: queryClient.getQueryData<Paginated<AppNotification>>(['notifications', 'list']),
+    }
+    const isTarget = (item: AppNotification) => !item.is_read && (ids === 'all' || ids.includes(item.id))
+    const changed = ids === 'all' ? (before.unread?.data.unread ?? 0) : ids.length
+
+    if (before.unread !== undefined) {
+      queryClient.setQueryData(['notifications', 'unread'], {
+        ...before.unread,
+        data: { unread: Math.max(0, before.unread.data.unread - changed) },
+      })
+    }
+
+    if (before.list !== undefined) {
+      const now = new Date().toISOString()
+      queryClient.setQueryData(['notifications', 'list'], {
+        ...before.list,
+        data: before.list.data.map((item) => (isTarget(item) ? { ...item, is_read: true, read_at: now } : item)),
+      })
+    }
+
+    return before
+  }
+
+  function putBack(before: Awaited<ReturnType<typeof readLocally>> | undefined) {
+    if (before === undefined) return
+    queryClient.setQueryData(['notifications', 'unread'], before.unread)
+    queryClient.setQueryData(['notifications', 'list'], before.list)
+  }
+
   const markRead = useMutation({
     mutationFn: (id: string) => api.post(`notifications/${id}/read`),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onMutate: (id) => readLocally([id]),
+    onError: (_error, _id, before) => putBack(before),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   })
 
   const markAllRead = useMutation({
     mutationFn: () => api.post('notifications/read-all'),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onMutate: () => readLocally('all'),
+    onError: (_error, _variables, before) => putBack(before),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   })
 
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { useCallback, useState, type ComponentType, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { motion } from 'motion/react'
+import { useSlideBetween } from '@/lib/slide'
 import { ChevronRight, Menu, PanelLeftClose, Search } from 'lucide-react'
 import { BrandMark } from '@/components/BrandMark'
 import { CommandPalette, type Command } from '@/components/CommandPalette'
@@ -8,6 +8,8 @@ import { useCommandPaletteShortcut } from '@/lib/shortcuts'
 import { NotificationBell } from '@/components/NotificationBell'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { TopProgress } from '@/components/TopProgress'
+import { RouteBoundary } from '@/routes/RouteBoundary'
+import { usePreloadIntent } from '@/routes/usePreloadIntent'
 
 /**
  * The frame both interfaces share: a forest sidebar, a glass top bar, the
@@ -22,6 +24,11 @@ export interface ShellNavItem {
   end?: boolean
   /** A count that wants somebody's attention, such as chats the agent handed over. */
   badge?: { count: number; label: string }
+  /**
+   * Get the screen ready before it is opened: its code always, its first
+   * request too when `withData` is set. Called on hover and focus.
+   */
+  preload?: (withData: boolean) => void
 }
 
 export interface ShellNavGroup {
@@ -290,7 +297,8 @@ export function Shell({
 
         <main className="content">
           <div className="page" key={location.pathname}>
-            {children}
+            {/* The page area alone waits for a screen's code to arrive. */}
+            <RouteBoundary>{children}</RouteBoundary>
           </div>
         </main>
       </div>
@@ -302,23 +310,19 @@ export function Shell({
 
 function SidebarLink({ item, collapsed }: { item: ShellNavItem; collapsed: boolean }) {
   const Icon = item.icon
+  const intent = usePreloadIntent(item.preload)
 
   return (
     <NavLink
       to={item.to}
       end={item.end}
       title={collapsed ? item.label : undefined}
+      {...intent}
       className={({ isActive }) => (isActive ? 'nav-link nav-link--active' : 'nav-link')}
     >
       {({ isActive }) => (
         <>
-          {isActive && (
-            <motion.span
-              layoutId="nav-pill"
-              className="nav-link__pill"
-              transition={{ type: 'spring', stiffness: 520, damping: 40 }}
-            />
-          )}
+          {isActive && <NavPill />}
           <Icon size={18} className="nav-link__icon" aria-hidden />
           <span className="nav-link__label">{item.label}</span>
           {item.badge !== undefined && item.badge.count > 0 && (
@@ -330,4 +334,11 @@ function SidebarLink({ item, collapsed }: { item: ShellNavItem; collapsed: boole
       )}
     </NavLink>
   )
+}
+
+/** The active link's pill, which glides from the link that was active. */
+function NavPill() {
+  const ref = useSlideBetween<HTMLSpanElement>('nav-pill')
+
+  return <span ref={ref} className="nav-link__pill" />
 }

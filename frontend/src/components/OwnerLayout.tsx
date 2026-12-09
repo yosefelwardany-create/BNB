@@ -9,6 +9,7 @@ import { AccountSelector } from '@/components/AccountSelector'
 import { ViewSwitch } from '@/components/ViewSwitch'
 import { setClientView } from '@/lib/clientView'
 import { initials } from '@/lib/format'
+import { preloadRoute } from '@/routes/pages'
 
 const NAVIGATION: (ShellNavItem & { keywords?: string })[] = [
   { to: '/', label: 'Overview', icon: Gauge, end: true, keywords: 'summary performance occupancy revenue' },
@@ -16,7 +17,7 @@ const NAVIGATION: (ShellNavItem & { keywords?: string })[] = [
   { to: '/calendar', label: 'Calendar', icon: CalendarDays, keywords: 'availability booked nights' },
   { to: '/money', label: 'Money', icon: Receipt, keywords: 'revenue commission statements payouts' },
   { to: '/website', label: 'Website', icon: Globe, keywords: 'site pages booking online' },
-]
+].map((item) => ({ ...item, preload: () => preloadRoute(item.to, 'portal') }))
 
 /**
  * The shell a client sees.

@@ -45,12 +45,20 @@ export default defineConfig({
     sourcemap: true,
     rollupOptions: {
       output: {
-        // Split the vendor bundle so a change to application code does not
-        // invalidate the whole download for returning users.
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
-          query: ['@tanstack/react-query'],
-          motion: ['motion/react'],
+        // Split the vendor code so a change to application code does not
+        // invalidate the whole download for returning users. By path rather
+        // than by package name: the application imports `react-dom/client`,
+        // which the name list never matched, so react-dom (the largest library
+        // here) sat in the application chunk and was re-downloaded on every
+        // release. Everything else is left to the per-route chunks.
+        manualChunks(id) {
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|cookie|set-cookie-parser)[\\/]/.test(id)) {
+            return 'react'
+          }
+          if (/[\\/]node_modules[\\/]@tanstack[\\/](query-core|react-query)[\\/]/.test(id)) {
+            return 'query'
+          }
+          return undefined
         },
       },
     },

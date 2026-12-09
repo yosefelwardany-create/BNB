@@ -1,18 +1,26 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Bot, CalendarClock, Copy, GraduationCap, LifeBuoy, MessageSquarePlus, Plus, Search } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import {
+  conversationQuery,
+  conversationsQuery,
+  INBOX_SORT_KEY as SORT_KEY,
+  INBOX_SORTS as SORTS,
+  inboxSummaryQuery,
+  rememberedInboxSort as rememberedSort,
+  type InboxSort as Sort,
+} from '@/api/queries'
+import { optimisticHandled } from '@/lib/inboxCache'
 import type {
   AgentAnswer,
   Conversation,
   InboxSummary,
   Message,
   MessageSender,
-  Paginated,
   ReplySuggestions as SuggestedReplies,
   ScheduledMessage,
-  ThreadTopic,
 } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
@@ -22,9 +30,8 @@ import { useAuth } from '@/lib/auth'
 import { usePropertyOptions } from '@/lib/options'
 import { toast } from '@/lib/toast'
 import { useRecordDialog } from '@/lib/useRecordDialog'
-import { channelLabel } from '@/lib/channelLabel'
 import { formatDateRange } from '@/lib/format'
-import { formatCompact, formatMoment, zoneLabel } from '@/lib/datetime'
+import { formatMoment, zoneLabel } from '@/lib/datetime'
 import { choicePayload, type ScheduleChoice } from '@/api/scheduling'
 import { SchedulePicker } from '@/components/inbox/SchedulePicker'
 import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessages'
@@ -32,6 +39,8 @@ import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
 import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
+import { ThreadList } from '@/components/inbox/ThreadList'
+import { ENQUIRIES, TOPIC_COLOURS } from '@/components/inbox/topics'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { AlterationRequests } from '@/components/reservations/AlterationRequests'
@@ -62,37 +71,6 @@ const TOPIC_FILTERS: { value: keyof InboxSummary; label: string }[] = [
   { value: 'review_risk', label: 'Review risk' },
 ]
 
-const SORTS = [
-  { value: 'recent', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-  { value: 'waiting', label: 'Waiting longest' },
-  { value: 'unread', label: 'Unread first' },
-] as const
-
-type Sort = (typeof SORTS)[number]['value']
-
-const SORT_KEY = 'habitat.inbox.sort'
-
-/** The sort chosen last time, for an inbox opened without one in its address. */
-function rememberedSort(): Sort {
-  try {
-    const stored = localStorage.getItem(SORT_KEY)
-    return SORTS.some((option) => option.value === stored) ? (stored as Sort) : 'recent'
-  } catch {
-    return 'recent'
-  }
-}
-
-const TOPIC_COLOURS: Record<ThreadTopic['key'], string> = {
-  money_claim: 'rose',
-  complaint: 'rose',
-  check_in_issue: 'amber',
-  change_request: 'sky',
-  review_risk: 'orange',
-}
-
-const PAGE_SIZE = 30
-
 /**
  * Which of the agent's suggested replies a reply from the composer came from,
  * so the agent can learn from it. A null index means the person had the three
@@ -103,16 +81,12 @@ interface SuggestionPick {
   picked_index: number | null
 }
 
-/** States a booking is only being asked about in, shown on the row. */
-const ENQUIRIES = ['inquiry', 'pre_approved', 'quote']
-
 const SENDER_CHIPS: Record<MessageSender['kind'], { label: string; colour: string }> = {
   guest: { label: 'Guest', colour: 'slate' },
   owner: { label: 'Owner', colour: 'slate' },
   staff: { label: 'Staff', colour: 'emerald' },
   bot: { label: 'Bot', colour: 'indigo' },
 }
-
 
 /**
  * The inbox.
@@ -228,35 +202,17 @@ export function InboxPage() {
     [properties],
   )
 
-  const summary = useQuery({
-    queryKey: ['conversations', 'summary'],
-    queryFn: () => api.get<{ data: InboxSummary }>('conversations/summary'),
-    refetchInterval: 60_000,
-    retry: false,
-  })
+  // Read, not polled: the layout polls the counts for every screen.
+  const summary = useQuery(inboxSummaryQuery())
   const counts = summary.data?.data
 
   // A page at a time: the whole history of every chat is not one request.
-  const list = useInfiniteQuery({
-    queryKey: ['conversations', { filter, sort, property: propertyFilter, from, to, search: term }],
-    queryFn: ({ pageParam }) =>
-      api.get<Paginated<Conversation>>('conversations', {
-        filter,
-        sort,
-        per_page: PAGE_SIZE,
-        page: pageParam,
-        ...(term !== '' ? { search: term } : {}),
-        ...(propertyFilter !== '' ? { property_id: propertyFilter } : {}),
-        ...(from !== '' ? { from } : {}),
-        ...(to !== '' ? { to } : {}),
-      }),
-    initialPageParam: 1,
-    getNextPageParam: (last) =>
-      last.meta.current_page < last.meta.last_page ? last.meta.current_page + 1 : undefined,
-    placeholderData: keepPreviousData,
-  })
+  const list = useInfiniteQuery(
+    conversationsQuery({ filter, sort, property: propertyFilter, from, to, search: term }),
+  )
 
-  const conversations = list.data?.pages.flatMap((result) => result.data) ?? []
+  // The same array until a page changes, so the thread list can skip a redraw.
+  const conversations = useMemo(() => list.data?.pages.flatMap((result) => result.data) ?? [], [list.data])
   const total = list.data?.pages[0]?.meta.total
   const activeId = selectedId ?? conversations[0]?.id ?? null
 
@@ -267,11 +223,7 @@ export function InboxPage() {
     retry: false,
   })
 
-  const thread = useQuery({
-    queryKey: ['conversation', activeId],
-    queryFn: () => api.get<{ data: Conversation }>(`conversations/${activeId}`),
-    enabled: activeId !== null,
-  })
+  const thread = useQuery({ ...conversationQuery(activeId ?? ''), enabled: activeId !== null })
 
   function refreshThread() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
@@ -287,6 +239,7 @@ export function InboxPage() {
 
   const markHandled = useMutation({
     mutationFn: () => api.post(`conversations/${activeId}/handled`),
+    ...optimisticHandled(queryClient, activeId),
     onSuccess: () => {
       refreshThread()
       toast('Marked as handled.')
@@ -726,82 +679,18 @@ export function InboxPage() {
       </div>
 
       <div className="inbox">
-        <aside className="inbox__list card">
-          <QueryState
-            isLoading={list.isLoading}
-            error={list.error}
-            isEmpty={conversations.length === 0}
-            emptyTitle={term !== '' ? 'No match' : 'Nothing here'}
-            emptyBody={term !== '' ? `No conversation matches “${term}”.` : 'No conversations match this filter.'}
-          >
-            {conversations.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={
-                  item.id === activeId
-                    ? 'inbox__item inbox__item--active'
-                    : 'inbox__item'
-                }
-                onClick={() => setSelectedId(item.id)}
-              >
-                <div className="row row--between">
-                  <span className="strong truncate">{item.title}</span>
-                  <span className="row">
-                    {item.unread_count > 0 && (
-                      <span className="chip chip--indigo">{item.unread_count}</span>
-                    )}
-                    {item.last_message_at !== null && (
-                      <time className="small faint inbox__when" dateTime={item.last_message_at}>
-                        {formatCompact(item.last_message_at, { timeZone: item.property?.timezone })}
-                      </time>
-                    )}
-                  </span>
-                </div>
-
-                <div className="small faint truncate">{item.last_message_preview ?? '—'}</div>
-
-                <div className="row mt-1 wrap">
-                  {item.channel !== null && <Chip label={channelLabel(item.source_channel ?? item.channel)} colour="slate" />}
-
-                  {item.needs_human != null && <Chip label="Needs help" colour="rose" />}
-
-                  {/* What the thread is about; the reason is on the thread. */}
-                  {(item.topics ?? []).map((topic) => (
-                    <Chip key={topic.key} label={topic.label} colour={TOPIC_COLOURS[topic.key] ?? 'slate'} />
-                  ))}
-
-                  {/* An inquiry or pre-approval: a guest asking, not booked. */}
-                  {item.reservation != null && ENQUIRIES.includes(item.reservation.status) && (
-                    <Chip label={item.reservation.status_label} colour="sky" />
-                  )}
-
-                  {/* How long a guest has been waiting, stated rather than
-                      left to be worked out from a timestamp. */}
-                  {item.is_awaiting_reply && item.minutes_waiting !== null && (
-                    <Chip
-                      label={`Waiting ${formatWait(item.minutes_waiting)}`}
-                      colour={item.minutes_waiting > 240 ? 'rose' : 'amber'}
-                    />
-                  )}
-                </div>
-              </button>
-            ))}
-
-            {list.hasNextPage && (
-              <button
-                type="button"
-                className="btn btn--sm btn--ghost inbox__more"
-                onClick={() => void list.fetchNextPage()}
-                disabled={list.isFetchingNextPage}
-              >
-                {list.isFetchingNextPage
-                  ? 'Loading…'
-                  : `Show more (${conversations.length} of ${total ?? '…'})`}
-              </button>
-            )}
-          </QueryState>
-        </aside>
+        <ThreadList
+          conversations={conversations}
+          activeId={activeId}
+          onSelect={setSelectedId}
+          isLoading={list.isLoading}
+          error={list.error}
+          term={term}
+          total={total}
+          hasNextPage={list.hasNextPage}
+          isFetchingNextPage={list.isFetchingNextPage}
+          fetchNextPage={list.fetchNextPage}
+        />
 
         <section className="inbox__thread card">
           {activeId === null ? (
@@ -1352,12 +1241,5 @@ function MessageBubble({
       )}
     </div>
   )
-}
-
-function formatWait(minutes: number): string {
-  if (minutes < 60) return `${Math.round(minutes)}m`
-  if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h`
-
-  return `${Math.round(minutes / (60 * 24))}d`
 }
 
