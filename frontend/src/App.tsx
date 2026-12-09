@@ -4,66 +4,84 @@ import { useClientView } from '@/lib/clientView'
 import { AppLayout } from '@/components/AppLayout'
 import { BrandMark } from '@/components/BrandMark'
 import { OwnerLayout } from '@/components/OwnerLayout'
-import { LoginPage } from '@/pages/LoginPage'
-import { RegisterPage } from '@/pages/RegisterPage'
-import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/PasswordResetPage'
-import { AcceptInvitationPage } from '@/pages/AcceptInvitationPage'
-import { DashboardPage } from '@/pages/DashboardPage'
-import { ScheduledTemplatesPage } from '@/pages/ScheduledTemplatesPage'
-import { PropertiesPage } from '@/pages/PropertiesPage'
-import { AgentsPage } from '@/pages/AgentsPage'
-import { ReservationsPage } from '@/pages/ReservationsPage'
-import { CalendarPage } from '@/pages/CalendarPage'
-import { GuestsPage } from '@/pages/GuestsPage'
-import { OperationsPage } from '@/pages/OperationsPage'
-import { InboxPage } from '@/pages/InboxPage'
-import { FinancialsPage } from '@/pages/FinancialsPage'
-import { ChannelsPage } from '@/pages/ChannelsPage'
-import { RevenuePage } from '@/pages/RevenuePage'
-import { PricingPage } from '@/pages/PricingPage'
-import { ReportsPage } from '@/pages/ReportsPage'
-import { OwnersPage } from '@/pages/OwnersPage'
-import { ReviewsPage } from '@/pages/ReviewsPage'
-import { SettingsPage } from '@/pages/SettingsPage'
-import { AccountsPage } from '@/pages/AccountsPage'
-import { WebsitesPage } from '@/pages/WebsitesPage'
-import { SiteEditorPage } from '@/pages/site-editor/SiteEditor'
-import { OwnerOverviewPage } from '@/pages/owner/OwnerOverviewPage'
-import { OwnerPropertiesPage } from '@/pages/owner/OwnerPropertiesPage'
-import { OwnerCalendarPage } from '@/pages/owner/OwnerCalendarPage'
-import { OwnerMoneyPage } from '@/pages/owner/OwnerMoneyPage'
-import { OwnerSiteEditorPage, OwnerWebsitePage } from '@/pages/owner/OwnerWebsitePage'
+import {
+  AcceptInvitationPage,
+  AccountsPage,
+  AgentsPage,
+  CalendarPage,
+  ChannelsPage,
+  DashboardPage,
+  FinancialsPage,
+  ForgotPasswordPage,
+  GuestsPage,
+  InboxPage,
+  LoginPage,
+  OperationsPage,
+  OwnerCalendarPage,
+  OwnerMoneyPage,
+  OwnerOverviewPage,
+  OwnerPropertiesPage,
+  OwnerSiteEditorPage,
+  OwnerWebsitePage,
+  OwnersPage,
+  PricingPage,
+  PropertiesPage,
+  RegisterPage,
+  ReportsPage,
+  ReservationsPage,
+  ResetPasswordPage,
+  RevenuePage,
+  ReviewsPage,
+  ScheduledTemplatesPage,
+  SettingsPage,
+  SiteEditorPage,
+  WebsitesPage,
+} from '@/routes/pages'
+import { RouteBoundary } from '@/routes/RouteBoundary'
+
+/*
+  Every screen is its own chunk (see routes/pages). The shell around them is
+  not: it is the first thing drawn, and it draws the skeleton a screen shows
+  while its code arrives. Screens that take the whole window, and the signed-out
+  ones, wait behind the splash instead.
+*/
+
+function Splash() {
+  return (
+    <div className="auth">
+      <div className="splash">
+        <BrandMark size={26} />
+        <span className="splash__word">Habitat</span>
+        <span className="muted small">Loading…</span>
+      </div>
+    </div>
+  )
+}
 
 export function App() {
   const { session, loading } = useAuth()
   const clientView = useClientView()
 
   if (loading) {
-    return (
-      <div className="auth">
-        <div className="splash">
-          <BrandMark size={26} />
-          <span className="splash__word">Habitat</span>
-          <span className="muted small">Loading…</span>
-        </div>
-      </div>
-    )
+    return <Splash />
   }
 
   if (session === null) {
     return (
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
-        {/*
-          Reachable signed out by definition — the invitation is how somebody
-          without an account gets one.
-        */}
-        <Route path="/invitations/:token" element={<AcceptInvitationPage />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+      <RouteBoundary fallback={<Splash />}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          {/*
+            Reachable signed out by definition — the invitation is how somebody
+            without an account gets one.
+          */}
+          <Route path="/invitations/:token" element={<AcceptInvitationPage />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </RouteBoundary>
     )
   }
 
@@ -106,9 +124,11 @@ function OwnerRoutes({ preview = false }: { preview?: boolean }) {
   // Not in the platform owner's client view: they edit it from Websites.
   if (editingSite !== null && !preview) {
     return (
-      <Routes>
-        <Route path="/website/:websiteId/edit" element={<OwnerSiteEditorPage />} />
-      </Routes>
+      <RouteBoundary fallback={<Splash />}>
+        <Routes>
+          <Route path="/website/:websiteId/edit" element={<OwnerSiteEditorPage />} />
+        </Routes>
+      </RouteBoundary>
     )
   }
 
@@ -159,9 +179,11 @@ function TenantRoutes() {
   // The page builder takes the whole window: the site it edits needs the room.
   if (editingSite !== null && session?.is_platform_admin === true) {
     return (
-      <Routes>
-        <Route path="/websites/:websiteId/edit" element={<SiteEditorPage />} />
-      </Routes>
+      <RouteBoundary fallback={<Splash />}>
+        <Routes>
+          <Route path="/websites/:websiteId/edit" element={<SiteEditorPage />} />
+        </Routes>
+      </RouteBoundary>
     )
   }
 

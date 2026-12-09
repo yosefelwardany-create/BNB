@@ -39,6 +39,7 @@ import type { Command } from '@/components/CommandPalette'
 import { Shell } from '@/components/Shell'
 import { initials } from '@/lib/format'
 import { DEFAULT_DISPLAY } from '@/lib/datetime'
+import { preloadRoute } from '@/routes/pages'
 
 interface NavItem {
   to: string
@@ -51,6 +52,7 @@ interface NavItem {
   end?: boolean
   badge?: { count: number; label: string }
   keywords?: string
+  preload?: (withData: boolean) => void
 }
 
 /**
@@ -190,11 +192,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
         return item.permissions === undefined || canAny(item.permissions)
       })
-      .map((item) =>
-        item.to === '/inbox' && needsHelp > 0
-          ? { ...item, badge: { count: needsHelp, label: `${needsHelp} conversation(s) the agent handed to a person` } }
-          : item,
-      ),
+      .map((item) => ({
+        ...item,
+        preload: () => preloadRoute(item.to),
+        ...(item.to === '/inbox' && needsHelp > 0
+          ? { badge: { count: needsHelp, label: `${needsHelp} conversation(s) the agent handed to a person` } }
+          : {}),
+      })),
   })).filter((group) => group.items.length > 0)
 
   const organizationId = session?.organization?.id

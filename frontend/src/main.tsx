@@ -8,6 +8,7 @@ import { initTheme } from '@/lib/theme'
 import { installInteractions } from '@/lib/interactions'
 import { Toaster } from '@/components/Toaster'
 import { App } from '@/App'
+import { preloadCommonRoutes, preloadInitialRoute } from '@/routes/pages'
 import '@fontsource-variable/plus-jakarta-sans'
 import '@fontsource-variable/outfit'
 import '@/styles/app.css'
@@ -15,6 +16,9 @@ import '@/styles/app.css'
 // Before the first render, so the page never paints in the wrong theme.
 initTheme()
 installInteractions()
+
+// The screen being opened downloads alongside the session check, not after it.
+preloadInitialRoute()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -33,3 +37,6 @@ createRoot(document.getElementById('root')!).render(
     </MotionConfig>
   </StrictMode>,
 )
+
+// The screens people open most, once the first one is up.
+window.addEventListener('load', preloadCommonRoutes, { once: true })

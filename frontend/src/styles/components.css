@@ -1136,3 +1136,16 @@ input[type='checkbox'], input[type='radio'] {
   align-items: center;
   gap: 4px;
 }
+
+/* ---------- Skeleton shapes ----------
+   Drawn by components/QueryState while a query or a route's code loads. */
+.skeleton--value { display: inline-block; height: 0.9em; vertical-align: middle; }
+.skeleton-table { gap: 14px; }
+.skeleton-table__row { display: flex; gap: 16px; align-items: center; }
+.skeleton-table__row > .skeleton { flex: 1; }
+.skeleton-table__row--head { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.skeleton-grid { gap: 8px; overflow: hidden; }
+.skeleton-grid__row { display: flex; gap: 4px; align-items: center; }
+.skeleton-grid__label { flex: 0 0 190px; gap: 6px; padding-right: 16px; }
+.skeleton-grid__cell { flex: 0 0 34px; height: 34px; border-radius: 6px; }
+.page-skeleton .page-header { min-height: 58px; }
