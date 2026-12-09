@@ -32,6 +32,10 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
     Route::get('summary', [ConversationController::class, 'summary'])
         ->middleware('permission:messages.view')->name('summary');
 
+    // What needs a person now, for the dashboard.
+    Route::get('attention', [ConversationController::class, 'attention'])
+        ->middleware('permission:messages.view')->name('attention');
+
     Route::post('/', [ConversationController::class, 'store'])
         ->middleware('permission:messages.send')->name('store');
 
@@ -77,6 +81,15 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
         ->middleware('permission:messages.view')->name('scheduled.options');
     Route::post('{conversation}/schedule-preview', [ScheduledMessageController::class, 'preview'])
         ->middleware('permission:messages.view')->name('scheduled.preview');
+
+    // Why the bot did or did not answer the latest guest message. Read-only.
+    Route::get('{conversation}/bot-status', [ConversationController::class, 'botStatus'])
+        ->middleware('permission:messages.view')->name('bot-status');
+
+    // A conversation the channel could not put on a room is put on one by a
+    // person.
+    Route::post('{conversation}/room', [ConversationController::class, 'chooseRoom'])
+        ->middleware('permission:messages.send')->name('room');
 
     Route::post('{conversation}/assign', [ConversationController::class, 'assign'])
         ->middleware('permission:messages.assign')->name('assign');

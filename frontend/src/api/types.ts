@@ -565,6 +565,8 @@ export interface Conversation {
    * not yet answered by one. Null otherwise.
    */
   needs_human?: { since: string; reason: string | null } | null
+  /** On its property but on no room yet: a person chooses the room. */
+  needs_room?: { since: string | null; reason: string | null } | null
   /** Null until classified; an empty list when it is about nothing in particular. */
   topics?: ThreadTopic[] | null
   /** A guest waiting on us. The number the inbox is really sorted by. */
@@ -619,7 +621,21 @@ export interface InboxSummary {
   check_in_issue?: number
   change_request?: number
   review_risk?: number
+  /** Conversations needing a person now: the dashboard's attention card. */
+  attention?: number
   longest_wait_minutes: number | null
+}
+
+/** One row of the dashboard's "needs immediate staff intervention" card. */
+export interface AttentionItem {
+  id: string
+  kind: 'needs_room' | 'held' | 'failed' | 'handed_over' | 'money_claim' | 'complaint'
+  label: string
+  reason: string | null
+  guest: string | null
+  property: string | null
+  waiting_since: string | null
+  minutes_waiting: number | null
 }
 
 /** A topic the classifier filed a thread under, with the words that put it there. */

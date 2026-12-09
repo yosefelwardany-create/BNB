@@ -24,6 +24,7 @@ use App\Domain\Integrations\DataObjects\WebhookEnvelope;
 use App\Domain\Integrations\Exceptions\ChannexRequestException;
 use App\Domain\Integrations\Support\ChannexClient;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Reservations\Models\Reservation;
 use App\Support\Money\Money;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
@@ -138,6 +139,23 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
      * Channex live-feed event it came from.
      */
     public const INQUIRY = 'inquiry:';
+
+    /** How many inquiries Channex is asked for at a time, and how many pages at most. */
+    private const INQUIRY_PAGE_SIZE = 50;
+
+    private const INQUIRY_PAGES = 10;
+
+    /** New threads left out of the last read for being quiet two months or more. */
+    public int $quietThreadCount = 0;
+
+    /**
+     * Airbnb inquiries the last read of conversations found described only
+     * in a thread's system line, because the live feed did not give them.
+     * The puller keeps them as inquiries before recording the messages.
+     *
+     * @var list<ChannelReservationPayload>
+     */
+    public array $threadInquiries = [];
 
     public function key(): string
     {
@@ -592,7 +610,7 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             $feed,
         )));
 
-        return [...$this->existingBookings($account, $client, $since === null, $waiting), ...$feed, ...$this->inquiries($client)];
+        return [...$this->existingBookings($account, $client, $since === null, $waiting), ...$feed, ...$this->inquiries($client, $account)];
     }
 
     /**
@@ -607,35 +625,87 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
      *
      * Never acknowledged: there is nothing in Channex's feed to acknowledge.
      *
+     * A busy account can take more than one page of inquiries between two
+     * pulls. A page is read past the first only while the one before was
+     * full, none of it was known here already and its stays are not all
+     * over: then there may be newer inquiries further down that nothing
+     * else would bring in. At most {@see INQUIRY_PAGES} pages.
+     *
      * @return list<ChannelReservationPayload>
      */
-    private function inquiries(ChannexClient $client): array
+    private function inquiries(ChannexClient $client, ChannelAccount $account): array
     {
-        try {
-            $body = $client->get('live_feed', [
-                'filter' => ['event' => 'inquiry'],
-                'order' => ['inserted_at' => 'desc'],
-                'pagination' => ['page' => 1, 'limit' => 50],
-            ]);
-        } catch (ChannexRequestException $e) {
-            // The bookings are what this pull is for; inquiries wait for the
-            // next one.
-            Log::warning('Could not read Channex inquiries.', ['error' => $e->getMessage()]);
-
-            return [];
-        }
-
         $payloads = [];
 
-        foreach (ChannexClient::records($body) as $event) {
-            $payload = $this->inquiry($event);
+        for ($page = 1; $page <= self::INQUIRY_PAGES; $page++) {
+            try {
+                $body = $client->get('live_feed', [
+                    'filter' => ['event' => 'inquiry'],
+                    'order' => ['inserted_at' => 'desc'],
+                    'pagination' => ['page' => $page, 'limit' => self::INQUIRY_PAGE_SIZE],
+                ]);
+            } catch (ChannexRequestException $e) {
+                // The bookings are what this pull is for; inquiries wait for
+                // the next one.
+                Log::warning('Could not read Channex inquiries.', ['error' => $e->getMessage(), 'page' => $page]);
 
-            if ($payload !== null) {
-                $payloads[] = $payload;
+                break;
+            }
+
+            $events = ChannexClient::records($body);
+            $readable = [];
+
+            foreach ($events as $event) {
+                $payload = $this->inquiry($event);
+
+                if ($payload !== null) {
+                    $readable[] = $payload;
+                }
+            }
+
+            $payloads = [...$payloads, ...$readable];
+
+            if (count($events) < self::INQUIRY_PAGE_SIZE || $readable === []) {
+                break;
+            }
+
+            $known = Reservation::query()
+                ->where('channel_account_id', $account->getKey())
+                ->whereIn('external_reservation_id', array_map(
+                    static fn (ChannelReservationPayload $payload): string => $payload->externalReservationId,
+                    $readable,
+                ))
+                ->exists();
+
+            if ($known) {
+                break;
             }
         }
 
         return $payloads;
+    }
+
+    /**
+     * The inquiry a Channex `inquiry` webhook is about, read from the
+     * webhook itself, so it is in the inbox within seconds rather than at the
+     * next pull. Null when the body does not carry one this can read.
+     *
+     * @param  array<string, mixed>  $body  the webhook's whole body
+     */
+    public function inquiryFromWebhook(array $body): ?ChannelReservationPayload
+    {
+        $details = is_array($body['payload'] ?? null) ? $body['payload'] : [];
+        $id = $this->str($details, 'live_feed_event_id');
+
+        if ($id === null) {
+            return null;
+        }
+
+        return $this->inquiry([
+            'id' => $id,
+            'inserted_at' => $this->str($body, 'timestamp'),
+            'payload' => $details,
+        ]);
     }
 
     /**
@@ -672,7 +742,12 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             checkOut: new DateTimeImmutable($departure),
             currency: $currency,
             totalAmount: 0,
-            payoutAmount: $this->minorUnits($details['payout_amount'] ?? null, $currency),
+            // Channex's live feed names it `payout_amount`; its system line
+            // about the same inquiry says `expected_payout_amount_accurate`.
+            payoutAmount: $this->minorUnits(
+                $details['payout_amount'] ?? $details['expected_payout_amount_accurate'] ?? $details['expected_payout_amount'] ?? null,
+                $currency,
+            ),
             adults: max(1, $this->int($details, 'number_of_adults') ?? $this->int($details, 'number_of_guests') ?? 1),
             children: $this->int($details, 'number_of_children') ?? 0,
             infants: $this->int($details, 'number_of_infants') ?? 0,
@@ -841,6 +916,8 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
     {
         $this->readIssues = [];
         $this->unmappedConversationCount = 0;
+        $this->quietThreadCount = 0;
+        $this->threadInquiries = [];
         $this->conversationsUnavailable = null;
 
         $client = $this->client($account);
@@ -882,6 +959,10 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             $from = $isNew && $since !== null ? CarbonImmutable::now()->subDays(60) : $since;
 
             if ($threadId === null || ($from !== null && $lastMessageAt !== null && $lastMessageAt < $from)) {
+                if ($isNew && $from !== null) {
+                    $this->quietThreadCount++;
+                }
+
                 continue;
             }
 
@@ -907,10 +988,20 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
                 continue;
             }
 
-            if (! in_array($threadId, $known, true) && $anchor['reservation'] === null && $anchor['room_type'] === null) {
-                $this->unmappedConversationCount++;
+            /*
+             * New, and no room linked here can be named for it: an Airbnb
+             * inquiry in a property with several rooms, whose live-feed event
+             * could not be read and whose system line names no room. It used
+             * to be counted and dropped, so a guest asking about a room never
+             * appeared anywhere. It is brought in on its property instead,
+             * marked as needing its room chosen, and handed to a person
+             * ({@see ChannelMessageImporter}); a later pull that can place it
+             * puts it on its room.
+             */
+            $placeOnProperty = ! in_array($threadId, $known, true) && $anchor['reservation'] === null && $anchor['room_type'] === null;
 
-                continue;
+            if ($placeOnProperty) {
+                $this->unmappedConversationCount++;
             }
 
             foreach ($rows as $row) {
@@ -933,6 +1024,8 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
                     sentAt: $sentAt,
                     attachments: array_filter([
                         'listing_id' => $anchor['room_type'],
+                        'channel_property_id' => $placeOnProperty ? $this->str($thread, 'property_id') : null,
+                        'needs_mapping' => $placeOnProperty ? 'room' : null,
                         // In the inbox's words for the OTA, not Channex's
                         // ("BookingCom", "AirBNB").
                         'source_channel' => match (mb_strtolower((string) $this->str($thread, 'provider'))) {
@@ -1086,6 +1179,25 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             $roomType = is_array($details) ? $this->str($details, 'room_type_id') : null;
 
             if ($roomType !== null) {
+                // The live feed did not give the inquiry; the system line
+                // describes it, dates and payout included, so it is kept
+                // from there ({@see $threadInquiries}).
+                if ($inquiry === null) {
+                    $found = $this->inquiry([
+                        'id' => $eventId ?? 'thread:'.$this->str($thread, 'id'),
+                        'inserted_at' => $this->str($row, 'inserted_at'),
+                        'payload' => [
+                            'status' => $this->str($details, 'status') ?? $this->str($row['meta'], 'status'),
+                            'message_thread_id' => $this->str($thread, 'id'),
+                            'booking_details' => $details,
+                        ],
+                    ]);
+
+                    if ($found !== null) {
+                        $this->threadInquiries[] = $found;
+                    }
+                }
+
                 return ['reservation' => $inquiry['reservation'] ?? null, 'room_type' => $roomType];
             }
         }

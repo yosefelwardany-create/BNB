@@ -78,6 +78,34 @@ Two commercial facts are modelled per account and matter more than the adapter:
 - **`commission_basis_points`** — integer basis points, not a percentage, so a
   commission cannot drift by a rounding.
 
+### Channex: Airbnb inquiries, requests and webhooks
+
+Channex relays Airbnb's three kinds of request as live-feed events: an
+**inquiry** (a guest asking about dates), a **request to book**, and a
+guest's **change request** on a confirmed booking. Habitat subscribes to
+Channex's `inquiry`, `reservation_request` and `alteration_request` webhooks
+alongside `booking`, `message` and `message_thread_booking_assigned`.
+
+- An inquiry is imported from its webhook at once (status Inquiry or
+  Pre-approved), then its conversation is read. The five-minute pull also
+  reads the live feed, newest first, and reads past the first page of 50
+  while the page is full of inquiries not seen here yet (at most ten pages).
+- The payout of an inquiry is read from `payout_amount` (live feed) or
+  `expected_payout_amount_accurate` (the thread's system line).
+- A thread whose room cannot be named (several rooms linked from the
+  Channex property, no readable live-feed event, no room in the system
+  line) is no longer dropped. It is kept on its property with a
+  "Which room is this about?" line, handed to a person (Needs help, one
+  notification), and not answered by the bot until a room is chosen. A
+  later pull that can place it puts it on its room. Threads for a Channex
+  property not linked here are still counted as `unmapped_threads`.
+- New threads quiet for 60 days or more are history and are not imported;
+  the pull reports how many (`quiet_threads_skipped`).
+- Before go-live nothing changes: older threads are shown, never answered,
+  flagged or notified.
+- "Why no bot reply?" on a conversation names the first thing that stopped
+  the bot, read the way the reply path reads it. It changes no setting.
+
 ### Hostex
 
 The one OTA path that genuinely reaches a guest. Every direct OTA adapter here

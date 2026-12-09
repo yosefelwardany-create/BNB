@@ -292,14 +292,24 @@ class ReservationImporter
             ], static fn (mixed $value): bool => $value !== null),
         ])->save();
 
-        // A chat that arrived before its inquiry did is put on it now.
+        // A chat that arrived before its inquiry did is put on it now, and on
+        // its room if it was waiting for one.
         $thread = $payload->raw['message_thread_id'] ?? null;
         if (is_string($thread) && $thread !== '') {
             Conversation::query()
                 ->where('channel_account_id', $account->getKey())
                 ->where('external_thread_id', $thread)
                 ->whereNull('reservation_id')
-                ->update(['reservation_id' => $reservation->getKey(), 'guest_id' => $guest->getKey()]);
+                ->get()
+                ->each(function (Conversation $conversation) use ($reservation, $guest): void {
+                    if (isset($conversation->metadata[ChannelMessageImporter::NEEDS_ROOM])) {
+                        ChannelMessageImporter::placeOnRoom($conversation, (string) $reservation->listing_id, $reservation);
+
+                        return;
+                    }
+
+                    $conversation->forceFill(['reservation_id' => $reservation->getKey(), 'guest_id' => $guest->getKey()])->save();
+                });
         }
 
         return ['result' => 'imported', 'reservation' => $reservation, 'conflicted' => false];

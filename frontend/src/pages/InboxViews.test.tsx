@@ -571,3 +571,66 @@ describe('scheduled messages in the conversation', () => {
     expect(within(ghost).getByText('Template “Arrival details”, switched on by Ana Ferreira')).toBeInTheDocument()
   })
 })
+
+describe('a conversation the channel could not put on a room', () => {
+  it('asks a person to choose the room, among the property’s rooms, and saves it', async () => {
+    const user = userEvent.setup()
+    const api = renderInbox({
+      thread: { listing_id: null, needs_room: { since: '2030-01-09T10:00:00+00:00', reason: 'The channel did not say.' } },
+      extra: {
+        'GET listings': {
+          body: page([
+            { id: 'lst_grey', name: 'Grey Room' },
+            { id: 'lst_blue', name: 'Blue Room' },
+          ]),
+        },
+        'POST conversations/con_1/room': { body: { data: conversation({ listing_id: 'lst_blue', needs_room: null }) } },
+      },
+    })
+
+    const notice = await screen.findByRole('status', { name: 'Choose the room' })
+    expect(within(notice).getByText(/The bot does not answer until a room is chosen/)).toBeInTheDocument()
+    await waitFor(() => expect(api.callsTo('GET', 'listings')[0]?.query.get('property_id')).toBe('prp_1'))
+
+    await user.selectOptions(within(notice).getByLabelText('Room'), await within(notice).findByRole('option', { name: 'Blue Room' }))
+    await user.click(within(notice).getByRole('button', { name: 'Save room' }))
+
+    await waitFor(() => expect(api.callsTo('POST', 'conversations/con_1/room')[0]?.body).toEqual({ listing_id: 'lst_blue' }))
+  })
+
+  it('says nothing about rooms on a conversation that has one', async () => {
+    renderInbox()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    expect(screen.queryByRole('status', { name: 'Choose the room' })).not.toBeInTheDocument()
+  })
+})
+
+describe('why the bot did not answer', () => {
+  it('asks only when somebody wants to know, and says the first thing that stopped it', async () => {
+    const user = userEvent.setup()
+    const api = renderInbox({
+      extra: {
+        'GET conversations/con_1/bot-status': {
+          body: {
+            data: {
+              state: 'blocked',
+              code: 'agent_off',
+              reason: 'This property’s agent is switched off.',
+              message_id: 'msg_1',
+              message_at: '2030-01-09T10:00:00+00:00',
+            },
+          },
+        },
+      },
+    })
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    expect(api.callsTo('GET', 'conversations/con_1/bot-status')).toHaveLength(0)
+
+    await user.click(screen.getByRole('button', { name: /Why no bot reply/ }))
+
+    const answer = await screen.findByRole('status', { name: 'Bot status' })
+    await within(answer).findByText('This property’s agent is switched off.')
+  })
+})

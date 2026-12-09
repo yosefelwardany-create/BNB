@@ -8,7 +8,9 @@ use App\Domain\Channels\Models\ChannelWebhookEvent;
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Channels\Services\ReservationImporter;
 use App\Domain\Integrations\DataObjects\ChannelMessagePayload;
+use App\Domain\Integrations\Providers\Channels\ChannexChannelAdapter;
 use App\Domain\Integrations\Providers\Channels\HostexChannelAdapter;
+use App\Domain\Integrations\Registries\ChannelAdapterRegistry;
 use App\Domain\Organization\Models\Organization;
 use App\Support\Tenancy\TenantContext;
 use DateTimeImmutable;
@@ -84,7 +86,7 @@ class ProcessChannelWebhookEvent implements ShouldQueue
             }
 
             if ($account->channel === 'channex') {
-                $this->channex($event);
+                $this->channex($event, $reservations);
 
                 return;
             }
@@ -109,8 +111,33 @@ class ProcessChannelWebhookEvent implements ShouldQueue
      * connection's recent conversations are read now, as the import reads
      * them, so the message is in the inbox within seconds.
      */
-    private function channex(ChannelWebhookEvent $event): void
+    private function channex(ChannelWebhookEvent $event, ReservationImporter $reservations): void
     {
+        if ($event->type === 'inquiry') {
+            $this->channexInquiry($event, $reservations);
+
+            return;
+        }
+
+        if ($event->type === 'reservation_request') {
+            // A request to book is answered on Airbnb. Its booking, once
+            // accepted, and its conversation are read now.
+            $event->settle(ChannelWebhookEvent::PROCESSED, 'A guest asked to book; answer the request on Airbnb. The connection\'s bookings and conversations are being read from Channex.');
+
+            PullChannelBookings::dispatch($event->channel_account_id)->delay(now()->addSeconds(2));
+            PullChannelMessages::dispatch($event->channel_account_id)->delay(now()->addSeconds(10));
+
+            return;
+        }
+
+        if ($event->type === 'alteration_request') {
+            $event->settle(ChannelWebhookEvent::PROCESSED, 'A guest asked to change a booking; the conversation is being read from Channex.');
+
+            PullChannelMessages::dispatch($event->channel_account_id)->delay(now()->addSeconds(2));
+
+            return;
+        }
+
         if (str_starts_with($event->type, 'message')) {
             $event->settle(ChannelWebhookEvent::PROCESSED, 'The connection\'s new messages are being read from Channex.');
 
@@ -131,6 +158,37 @@ class ProcessChannelWebhookEvent implements ShouldQueue
         $event->settle(ChannelWebhookEvent::PROCESSED, 'The connection\'s new bookings are being read from Channex.');
 
         PullChannelBookings::dispatch($event->channel_account_id)->delay(now()->addSeconds(2));
+    }
+
+    /**
+     * An Airbnb inquiry: imported from the webhook itself, so it is in
+     * Reservations within seconds, then its conversation is read. One whose
+     * body cannot be read is fetched the way the pull fetches inquiries.
+     */
+    private function channexInquiry(ChannelWebhookEvent $event, ReservationImporter $reservations): void
+    {
+        $adapter = app(ChannelAdapterRegistry::class)->make('channex');
+        $payload = $adapter instanceof ChannexChannelAdapter ? $adapter->inquiryFromWebhook($event->payload ?? []) : null;
+
+        if ($payload === null) {
+            $event->settle(ChannelWebhookEvent::PROCESSED, 'An inquiry arrived; the connection\'s inquiries and conversations are being read from Channex.');
+
+            PullChannelBookings::dispatch($event->channel_account_id)->delay(now()->addSeconds(2));
+            PullChannelMessages::dispatch($event->channel_account_id)->delay(now()->addSeconds(10));
+
+            return;
+        }
+
+        $outcome = $reservations->importOne($event->channelAccount, $payload);
+
+        $event->settle(
+            $outcome['result'] === 'failed' ? ChannelWebhookEvent::FAILED : ChannelWebhookEvent::PROCESSED,
+            $outcome['result'] === 'failed'
+                ? 'The inquiry is for a room not linked to a home here. Link the room type, then pull.'
+                : sprintf('Inquiry %s; its conversation is being read from Channex.', $outcome['result']),
+        );
+
+        PullChannelMessages::dispatch($event->channel_account_id)->delay(now()->addSeconds(2));
     }
 
     private function reservation(

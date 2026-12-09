@@ -1145,3 +1145,62 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
   border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
+
+/* Why the bot did not answer: asked on demand, answered in one line. */
+.inbox__bot-status {
+  margin-top: 4px;
+}
+.inbox__bot-status-answer {
+  margin-top: 4px;
+  max-width: 60ch;
+}
+
+/* Dashboard: what needs a person now. */
+.attention--waiting {
+  border-left: 4px solid var(--rose);
+}
+.attention__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6em;
+  padding: 0 6px;
+  margin-left: 8px;
+  border-radius: 999px;
+  font-size: 0.8em;
+  background: var(--bg-subtle);
+}
+.attention--waiting .attention__count {
+  background: var(--rose);
+  color: #fff;
+}
+.attention__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.attention__item + .attention__item {
+  border-top: 1px solid var(--border);
+}
+.attention__link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 16px;
+  color: inherit;
+  text-decoration: none;
+}
+.attention__link:hover {
+  background: var(--bg-subtle);
+}
+.attention__who {
+  min-width: 12ch;
+}
+.attention__reason {
+  flex: 1 1 20ch;
+  min-width: 0;
+}
+.attention__wait {
+  margin-left: auto;
+}

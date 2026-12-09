@@ -6,6 +6,7 @@ namespace App\Domain\Messaging\Models;
 
 use App\Domain\Guests\Models\Guest;
 use App\Domain\Listings\Models\Listing;
+use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Operations\Models\Team;
 use App\Domain\Owners\Models\Owner;
 use App\Domain\Properties\Models\Property;
@@ -15,6 +16,7 @@ use App\Domain\Users\Models\User;
 use App\Support\Concerns\BelongsToOrganization;
 use App\Support\Concerns\HasTags;
 use App\Support\Models\BaseModel;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -179,6 +181,26 @@ class Conversation extends BaseModel
             ReservationStatus::PreApproved->value,
             ReservationStatus::Quote->value,
         ]));
+    }
+
+    /**
+     * What needs a person now: handed over by the bot (it held or could not
+     * send a reply, or could not tell which room a guest meant), or a money
+     * claim or complaint that nobody has answered. The latter only from
+     * `$since` (go-live) on: older threads are history.
+     */
+    public function scopeNeedsAttention(Builder $query, \DateTimeInterface $since): Builder
+    {
+        return $query->where(function (Builder $q) use ($since): void {
+            $q->whereNotNull('needs_human_at')
+                ->orWhere(fn (Builder $claims) => $claims
+                    ->whereNotIn('status', [self::STATUS_ARCHIVED, self::STATUS_CLOSED])
+                    ->awaitingReply()
+                    ->where('last_inbound_at', '>=', CarbonImmutable::instance($since)->utc())
+                    ->where(fn (Builder $topic) => $topic
+                        ->whereRaw('topics @> ?::jsonb', [json_encode([ThreadTopics::MONEY_CLAIM])])
+                        ->orWhereRaw('topics @> ?::jsonb', [json_encode([ThreadTopics::COMPLAINT])])));
+        });
     }
 
     public function scopeAssignedTo(Builder $query, string $userId): Builder

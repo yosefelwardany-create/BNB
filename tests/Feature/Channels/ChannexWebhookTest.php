@@ -183,9 +183,11 @@ class ChannexWebhookTest extends TestCase
 
             return $webhook['property_id'] === self::OTHER_PROPERTY
                 && $webhook['callback_url'] === $callback
-                // Bookings, guest messages, and a conversation being tied to
-                // its booking: Channex's names, separated as it stores them.
-                && $webhook['event_mask'] === 'booking;message;message_thread_booking_assigned'
+                // Bookings, guest messages, a conversation being tied to its
+                // booking, and Airbnb's inquiries, requests to book and
+                // change requests: Channex's names, separated as it stores
+                // them.
+                && $webhook['event_mask'] === 'booking;message;message_thread_booking_assigned;inquiry;reservation_request;alteration_request'
                 && $webhook['is_active'] === true
                 && $webhook['send_data'] === true
                 && $webhook['headers'] === ['X-Habitat-Webhook-Secret' => self::SECRET];

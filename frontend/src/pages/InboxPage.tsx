@@ -28,6 +28,7 @@ import { choicePayload, type ScheduleChoice } from '@/api/scheduling'
 import { SchedulePicker } from '@/components/inbox/SchedulePicker'
 import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessages'
 import { splitScheduled } from '@/lib/schedule'
+import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -699,6 +700,9 @@ export function InboxPage() {
                     </div>
                   )}
                   <div className="small faint">Times in {zoneLabel(conversation?.property?.timezone)}</div>
+                  {activeId !== null && conversation?.participant_type === 'guest' && (
+                    <BotStatusButton conversationId={activeId} timeZone={conversation.property?.timezone ?? null} />
+                  )}
                 </div>
                 <div className="row">
                   {conversation?.reservation != null && ENQUIRIES.includes(conversation.reservation.status) && (
@@ -709,6 +713,15 @@ export function InboxPage() {
                   )}
                 </div>
               </header>
+
+              {activeId !== null && conversation?.needs_room != null && (
+                <RoomChooser
+                  conversationId={activeId}
+                  propertyId={conversation.property_id ?? null}
+                  reason={conversation.needs_room.reason}
+                  canChoose={can('messages.send')}
+                />
+              )}
 
               {/* The agent handed this to a person: said at the top of the
                   thread, with why, until somebody answers or marks it done. */}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Support\ThreadTopics;
 use Illuminate\Http\Request;
@@ -68,6 +69,13 @@ class ConversationResource extends JsonResource
                 'label' => ThreadTopics::LABELS[$topic] ?? $topic,
                 'reason' => $this->topic_reasons[$topic] ?? null,
             ], array_filter($this->topics, fn ($topic): bool => is_string($topic)))),
+
+            // On its property but on no room yet: the inbox asks a person to
+            // choose the room, and the bot leaves it alone until then.
+            'needs_room' => is_array($this->metadata[ChannelMessageImporter::NEEDS_ROOM] ?? null) ? [
+                'since' => $this->metadata[ChannelMessageImporter::NEEDS_ROOM]['since'] ?? null,
+                'reason' => $this->metadata[ChannelMessageImporter::NEEDS_ROOM]['reason'] ?? null,
+            ] : null,
 
             'channel' => $this->channel,
             'source_channel' => $this->metadata['source_channel'] ?? $this->channel,

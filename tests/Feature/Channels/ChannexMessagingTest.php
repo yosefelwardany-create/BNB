@@ -246,7 +246,7 @@ class ChannexMessagingTest extends TestCase
         $this->assertSame(['Is the flat free next weekend?'], $conversation->messages()->pluck('body')->all());
     }
 
-    public function test_a_thread_that_could_be_any_of_several_room_types_is_left_out(): void
+    public function test_a_thread_that_could_be_any_of_several_room_types_waits_on_its_property_for_its_room(): void
     {
         $other = Listing::factory()->published()->create([
             'organization_id' => $this->organization->getKey(),
@@ -262,9 +262,14 @@ class ChannexMessagingTest extends TestCase
 
         $outcome = $this->app->make(ChannelPuller::class)->pull($this->account);
 
-        // Never a guess between two rooms.
-        $this->assertSame(0, Conversation::query()->count());
+        // Never a guess between two rooms, and never dropped: it is kept on
+        // its property, waiting for a person to choose the room.
+        $conversation = Conversation::query()->sole();
+        $this->assertSame($this->listing->property_id, $conversation->property_id);
+        $this->assertNull($conversation->listing_id);
+        $this->assertArrayHasKey('needs_room', $conversation->metadata);
         $this->assertSame(1, $outcome['messages']['unmapped_threads'] ?? null);
+        $this->assertSame(1, $outcome['messages']['needs_room_threads'] ?? null);
     }
 
     // ------------------------------------------------------------------
