@@ -19,6 +19,7 @@ import { AgentLearning } from '@/components/AgentLearning'
 import { BotAvatarGlyph } from '@/components/BotAvatarGlyph'
 import { hasBotAvatar } from '@/lib/botAvatars'
 import { AgentActivityLog } from '@/components/AgentActivityLog'
+import { AgentReplyExamples } from '@/components/AgentReplyExamples'
 import { AgentKnowledge } from '@/components/AgentKnowledge'
 import { PropertyKnowledgeBase } from '@/components/PropertyKnowledgeBase'
 import { AgentReply } from '@/components/AgentReply'
@@ -208,6 +209,8 @@ function AgentPanels({
           <PropertyKnowledgeBase propertyId={property.id} mayEdit={mayConfigure} />
           <AgentKnowledge propertyId={property.id} mayEdit={mayConfigure} />
           <PropertyHelpers propertyId={property.id} mayEdit={mayConfigure} />
+          {/* Beside the log that says when each was learned. */}
+          <AgentReplyExamples propertyId={property.id} mayEdit={mayConfigure} />
           <AgentActivityLog propertyId={property.id} />
         </>
       )}

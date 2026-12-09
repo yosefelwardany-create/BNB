@@ -1739,7 +1739,15 @@ export interface PropertyHelper {
 export interface AgentActivity {
   id: string
   property_id: string
-  kind: 'asked' | 'answered' | 'drafted' | 'held' | 'failed' | 'expired'
+  kind:
+    | 'asked'
+    | 'answered'
+    | 'drafted'
+    | 'held'
+    | 'acted'
+    | 'failed'
+    | 'expired'
+    | 'learned_from_reply'
   summary: string
   detail: Record<string, unknown> | null
   agent_name: string | null
@@ -1747,7 +1755,45 @@ export interface AgentActivity {
   occurred_at: string | null
   ask_id: string | null
   reservation_id: string | null
+  /** The thread it happened in, and a link to it there. */
+  conversation_id?: string | null
+  url?: string | null
   actor?: string | null
+}
+
+/**
+ * Three replies the agent prepared for a guest message it did not answer.
+ *
+ * `options` is empty unless `status` is `ready`. `answered` is true once a
+ * person has replied to the guest since, so the cards would only be offering
+ * to answer the same question twice. Nothing here was sent: a suggestion
+ * reaches a guest only through the conversation's send, after a click.
+ */
+export interface ReplySuggestions {
+  id: string
+  conversation_id: string
+  guest_message_id: string
+  status: 'pending' | 'ready' | 'failed' | 'used' | 'dismissed'
+  trigger: 'held' | 'failed' | 'handed_off'
+  options: string[]
+  error: string | null
+  /** Composed locally rather than by a model. */
+  is_simulated: boolean
+  generated_at: string | null
+  answered: boolean
+  attempts: number
+  can_regenerate: boolean
+}
+
+/** How staff answered a guest, kept for the agent to follow next time. */
+export interface AgentReplyExample {
+  id: string
+  guest_text: string
+  staff_text: string
+  topics: string[]
+  conversation_id: string | null
+  created_by: string | null
+  created_at: string | null
 }
 
 /**

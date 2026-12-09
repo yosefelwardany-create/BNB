@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Bot, CalendarClock, Copy, GraduationCap, LifeBuoy, MessageSquarePlus, Plus, Search } from 'lucide-react'
@@ -10,6 +10,7 @@ import type {
   Message,
   MessageSender,
   Paginated,
+  ReplySuggestions as SuggestedReplies,
   ScheduledMessage,
   ThreadTopic,
 } from '@/api/types'
@@ -30,6 +31,7 @@ import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessage
 import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
+import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { AlterationRequests } from '@/components/reservations/AlterationRequests'
@@ -90,6 +92,16 @@ const TOPIC_COLOURS: Record<ThreadTopic['key'], string> = {
 }
 
 const PAGE_SIZE = 30
+
+/**
+ * Which of the agent's suggested replies a reply from the composer came from,
+ * so the agent can learn from it. A null index means the person had the three
+ * in front of them and wrote their own.
+ */
+interface SuggestionPick {
+  suggestion_id: string
+  picked_index: number | null
+}
 
 /** States a booking is only being asked about in, shown on the row. */
 const ENQUIRIES = ['inquiry', 'pre_approved', 'quote']
@@ -185,6 +197,14 @@ export function InboxPage() {
   const [received, setReceived] = useState('')
   const [agentAnswer, setAgentAnswer] = useState<AgentAnswer | null>(null)
   const [copied, setCopied] = useState(false)
+
+  /*
+   * The suggested reply put into the composer with "Use", remembered with the
+   * thread it belongs to so a draft carried to another conversation is not
+   * credited to this one's suggestions.
+   */
+  const [picked, setPicked] = useState<{ conversationId: string; suggestionId: string; index: number } | null>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
 
   const { options: properties } = usePropertyOptions()
   const newThread = useRecordDialog<never>()
@@ -290,7 +310,7 @@ export function InboxPage() {
   })
 
   const send = useMutation({
-    mutationFn: (body: string) => {
+    mutationFn: ({ body, suggestion }: { body: string; suggestion?: SuggestionPick }) => {
       if (elsewhere && !isNote) {
         // Records history; sends nothing. The person carried it already.
         return api.post(`conversations/${activeId}/delivered`, {
@@ -302,13 +322,15 @@ export function InboxPage() {
         })
       }
 
-      return api.post(`conversations/${activeId}/${isNote ? 'notes' : 'messages'}`, { body })
+      return api.post(`conversations/${activeId}/${isNote ? 'notes' : 'messages'}`, { body, ...suggestion })
     },
     onSuccess: () => {
       setDraft('')
       setAgentAnswer(null)
       setCopied(false)
+      setPicked(null)
       refreshThread()
+      void queryClient.invalidateQueries({ queryKey: ['reply-suggestions', activeId] })
     },
   })
 
@@ -377,6 +399,121 @@ export function InboxPage() {
     },
   })
   const messages = conversation?.messages ?? []
+
+  /*
+   * The agent's three suggested replies, for a thread it did not answer: its
+   * latest guest message was held or failed, or the thread was handed over.
+   * Asked for only then, so an ordinary thread costs no extra request.
+   */
+  const lastGuestMessage =
+    [...messages].reverse().find((message) => message.direction === 'inbound' && !message.is_internal_note) ?? null
+  const lastAttempt = lastGuestMessage?.automatic_reply?.status ?? null
+  const wantsSuggestions =
+    activeId !== null &&
+    conversation?.participant_type === 'guest' &&
+    (conversation.needs_human != null || lastAttempt === 'held' || lastAttempt === 'failed')
+
+  const suggestionsQuery = useQuery({
+    queryKey: ['reply-suggestions', activeId],
+    queryFn: () => api.get<{ data: SuggestedReplies | null }>(`conversations/${activeId}/reply-suggestions`),
+    enabled: wantsSuggestions,
+    retry: false,
+    /*
+     * A queued job writes them a few seconds after the hold, so they are asked
+     * for again while they are being written, and for a couple of minutes
+     * after a fresh guest message before the job has started — then left
+     * alone, so a thread that will never have any does not poll forever.
+     */
+    refetchInterval: (query) => {
+      const current = query.state.data?.data
+      if (current?.status === 'pending') return 3_000
+      if (
+        current === null &&
+        lastGuestMessage !== null &&
+        Date.now() - Date.parse(lastGuestMessage.created_at) < 120_000
+      ) {
+        return 4_000
+      }
+
+      return false
+    },
+  })
+
+  const offered = suggestionsQuery.data?.data ?? null
+  // Gone once somebody has answered, used or put them away; a failure stays
+  // up, with its reason, so nobody waits for three replies that are not coming.
+  const shownSuggestions =
+    wantsSuggestions &&
+    offered !== null &&
+    offered.conversation_id === activeId &&
+    !offered.answered &&
+    ['pending', 'ready', 'failed'].includes(offered.status)
+      ? offered
+      : null
+  const readySuggestions = shownSuggestions?.status === 'ready' ? shownSuggestions : null
+
+  // Under the held notice when the message they answer has one, so the
+  // choices sit beside the question; otherwise under the hand-off banner.
+  const suggestionsUnder =
+    shownSuggestions !== null &&
+    messages.some(
+      (message) =>
+        message.id === shownSuggestions.guest_message_id &&
+        ['held', 'failed'].includes(message.automatic_reply?.status ?? ''),
+    )
+      ? shownSuggestions.guest_message_id
+      : null
+
+  /** "Use": the suggestion, as edited, into the composer for the person to finish. */
+  function takeSuggestion(suggestionId: string, index: number, text: string) {
+    if (activeId === null) return
+    setDraft(text)
+    setIsNote(false)
+    setAgentAnswer(null)
+    setCopied(false)
+    setPicked({ conversationId: activeId, suggestionId, index })
+    composer.current?.focus()
+  }
+
+  /*
+   * What a reply from the composer says about the suggestions on screen.
+   * Only a reply to the guest sent from here counts: a note, a scheduled
+   * message or one recorded as sent elsewhere is not an answer the agent saw
+   * reach the guest.
+   */
+  function composerPick(): SuggestionPick | undefined {
+    if (readySuggestions === null || isNote || elsewhere) return undefined
+
+    return {
+      suggestion_id: readySuggestions.id,
+      picked_index:
+        picked !== null && picked.conversationId === activeId && picked.suggestionId === readySuggestions.id
+          ? picked.index
+          : null,
+    }
+  }
+
+  function suggestionCards(placement: 'message' | 'banner') {
+    if (shownSuggestions === null || activeId === null) return null
+
+    return (
+      <ReplySuggestions
+        // A fresh set starts from the agent's words again.
+        key={`${shownSuggestions.id}:${shownSuggestions.status}:${shownSuggestions.generated_at ?? ''}`}
+        conversationId={activeId}
+        suggestions={shownSuggestions}
+        agentName={conversation?.property?.agent?.name ?? null}
+        placement={placement}
+        canSend={can('messages.send')}
+        canSendDirect={!elsewhere}
+        onUse={(index, text) => takeSuggestion(shownSuggestions.id, index, text)}
+        onSent={() => {
+          setPicked(null)
+          refreshThread()
+        }}
+      />
+    )
+  }
 
   return (
     <>
@@ -775,16 +912,20 @@ export function InboxPage() {
                 </div>
               )}
 
+              {suggestionsUnder === null && suggestionCards('banner')}
+
               <div className="inbox__messages">
                 {messages.map((message) => (
-                  <MessageBubble
-                    key={message.id}
-                    message={message}
-                    propertyId={conversation?.property_id ?? null}
-                    timeZone={conversation?.property?.timezone ?? null}
-                    agentName={conversation?.property?.agent?.name ?? null}
-                    onTeach={setTeaching}
-                  />
+                  <Fragment key={message.id}>
+                    <MessageBubble
+                      message={message}
+                      propertyId={conversation?.property_id ?? null}
+                      timeZone={conversation?.property?.timezone ?? null}
+                      agentName={conversation?.property?.agent?.name ?? null}
+                      onTeach={setTeaching}
+                    />
+                    {suggestionsUnder === message.id && suggestionCards('message')}
+                  </Fragment>
                 ))}
 
                 {/* What is queued for the next three days, where it will
@@ -867,7 +1008,7 @@ export function InboxPage() {
                     event.preventDefault()
                     if (draft.trim() === '') return
                     if (scheduling && !isNote && !elsewhere) schedule.mutate(draft)
-                    else send.mutate(draft)
+                    else send.mutate({ body: draft, suggestion: composerPick() })
                   }}
                 >
                   {schedule.error !== null && (
@@ -904,6 +1045,7 @@ export function InboxPage() {
                   )}
 
                   <textarea
+                    ref={composer}
                     rows={3}
                     value={draft}
                     placeholder={isNote ? 'A note for colleagues…' : 'Reply to the guest…'}
