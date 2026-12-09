@@ -88,6 +88,19 @@ alongside `booking`, `message` and `message_thread_booking_assigned`, and to
 `review` and `updated_review`, which read that review from Channex at once
 (the hourly reviews stage catches anything a webhook missed).
 
+- **Answering an inquiry from Habitat.** On an inquiry's thread, a person
+  with `messages.send` can **Pre-approve** the guest or **Send special
+  offer**, each only after a confirmation dialog. Both call
+  `POST live_feed/{event_id}/resolve` with
+  `{"resolution":{"type":"preapproval","block_instant_booking":true}}` or
+  `{"resolution":{"type":"special_offer","total_price":450}}`, where the
+  price is the whole stay (nights and cleaning, not taxes) as a whole number
+  in the listing's currency. Channex has **no decline** (an unanswered
+  inquiry lapses) and an offer **cannot be withdrawn or changed**; the
+  dialog says so. What was sent, by whom and when is kept on the inquiry
+  only after Channex accepts it; a refusal is shown and nothing is recorded.
+  An inquiry known only from its thread's system line has no live-feed event
+  id and must be answered on Airbnb. Nothing answers an inquiry by itself.
 - An inquiry is imported from its webhook at once (status Inquiry or
   Pre-approved), then its conversation is read. The five-minute pull also
   reads the live feed, newest first, and reads past the first page of 50

@@ -72,6 +72,9 @@ interface ChannelAdapterInterface
      */
     public const CAPABILITY_RESOLVE_ALTERATIONS = 'resolve_alterations';
 
+    /** Answer an Airbnb inquiry: pre-approve the guest or send a special offer. */
+    public const CAPABILITY_ANSWER_INQUIRIES = 'answer_inquiries';
+
     public const CAPABILITY_MESSAGING = 'messaging';
 
     public const CAPABILITY_REVIEWS = 'reviews';

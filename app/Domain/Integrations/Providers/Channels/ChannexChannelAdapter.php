@@ -245,6 +245,10 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             // live feed), accepted or declined through `live_feed/{id}/resolve`
             // — only ever after a person confirms it ({@see resolveAlteration()}).
             self::CAPABILITY_RESOLVE_ALTERATIONS,
+            // An Airbnb inquiry answered through the same `resolve`: a
+            // pre-approval or a special offer, only after a person confirms
+            // ({@see answerInquiry()}). There is no decline.
+            self::CAPABILITY_ANSWER_INQUIRIES,
 
             /*
              * Deliberately absent:
@@ -1420,6 +1424,25 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
         $attributes = is_array($data['attributes'] ?? null) ? $data['attributes'] : [];
 
         return $attributes === [] ? null : $attributes + ['id' => $data['id'] ?? $eventId];
+    }
+
+    /**
+     * Answer an Airbnb inquiry's live-feed event, as a person decided:
+     * `{"type":"preapproval","block_instant_booking":true}`, or
+     * `{"type":"special_offer","total_price":450}` where the price is the
+     * whole stay (nights and cleaning, not taxes) as a whole number in the
+     * listing's currency. Channex offers no decline, and an offer cannot be
+     * withdrawn or changed afterwards.
+     *
+     * @return array<string, mixed>
+     */
+    public function answerInquiry(ChannelAccount $account, string $eventId, ?int $specialOfferTotal = null): array
+    {
+        $resolution = $specialOfferTotal === null
+            ? ['type' => 'preapproval', 'block_instant_booking' => true]
+            : ['type' => 'special_offer', 'total_price' => $specialOfferTotal];
+
+        return $this->client($account)->post('live_feed/'.$eventId.'/resolve', ['resolution' => $resolution]);
     }
 
     /**

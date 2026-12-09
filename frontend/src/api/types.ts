@@ -278,9 +278,24 @@ export interface HostexReservation {
   }
 }
 
+/** An Airbnb inquiry: what Habitat sent it, and whether it can be answered from here. */
+export interface InquiryAnswerState {
+  sent: {
+    type: 'preapproval' | 'special_offer'
+    total_price?: number
+    currency?: string
+    answered_at: string
+    answered_by?: string
+  } | null
+  can_preapprove: boolean
+  can_offer: boolean
+  reason: string | null
+}
+
 export interface Reservation {
   id: string
   confirmation_code: string
+  inquiry_answer?: InquiryAnswerState | null
   display_reference?: string
   reference_label?: string
   external_confirmation_code?: string | null

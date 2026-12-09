@@ -29,6 +29,7 @@ import { SchedulePicker } from '@/components/inbox/SchedulePicker'
 import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessages'
 import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
+import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { AlterationRequests } from '@/components/reservations/AlterationRequests'
@@ -724,6 +725,17 @@ export function InboxPage() {
                   )}
                 </div>
               </header>
+
+              {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
+              {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
+                <InquiryAnswer
+                  reservationId={conversation.reservation.id}
+                  conversationId={activeId}
+                  state={conversation.reservation.inquiry_answer}
+                  currency={conversation.reservation.currency ?? ''}
+                  canSend={can('messages.send')}
+                />
+              )}
 
               {/* A guest's own change request, to accept or decline after confirming. */}
               {conversation?.reservation_id != null && can('reservations.view') && (

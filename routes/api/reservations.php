@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\V1\Experience\GeneratedDocumentController;
 use App\Http\Controllers\Api\V1\Reservations\AlterationRequestController;
 use App\Http\Controllers\Api\V1\Reservations\CalendarController;
+use App\Http\Controllers\Api\V1\Reservations\InquiryAnswerController;
 use App\Http\Controllers\Api\V1\Reservations\ReservationAdjustmentController;
 use App\Http\Controllers\Api\V1\Reservations\ReservationController;
 use App\Http\Controllers\Api\V1\Reservations\WebsiteRequestController;
@@ -96,6 +97,11 @@ Route::prefix('reservations')->name('reservations.')->group(function (): void {
     // A guest's own change request. Answering it answers the guest on Airbnb.
     Route::get('{reservation}/alteration-requests', [AlterationRequestController::class, 'index'])
         ->middleware('permission:reservations.view')->name('alteration-requests.index');
+
+    // Pre-approve an Airbnb inquiry or send it a special offer: a person's
+    // confirmed decision, sent through Channex. There is no decline.
+    Route::post('{reservation}/inquiry-answer', [InquiryAnswerController::class, 'store'])
+        ->middleware('permission:messages.send')->name('inquiry-answer.store');
 
     Route::post('{reservation}/alteration-requests/{alterationRequest}/resolve', [AlterationRequestController::class, 'resolve'])
         ->middleware(['permission:reservations.update', 'permission:messages.send'])->name('alteration-requests.resolve');
