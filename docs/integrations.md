@@ -106,6 +106,75 @@ alongside `booking`, `message` and `message_thread_booking_assigned`.
 - "Why no bot reply?" on a conversation names the first thing that stopped
   the bot, read the way the reply path reads it. It changes no setting.
 
+### Channex: adjusting a booking, its history and guests' change requests
+
+"Adjust reservation" (on a booking in Reservations, and from its thread in
+the Inbox) works out a change to an Airbnb booking: new dates, guests or a
+price. It never changes the booking itself and never places anything on
+Airbnb by itself.
+
+- **Booked nightly rate.** (total − cleaning − other fees − taxes) ÷ nights,
+  or the nightly prices (`reservation_nights`) ÷ nights where they are stored
+  and differ, with the working shown as a sentence
+  ("(1,240.00 − 120.00 cleaning − 35.00 fees) ÷ 7 nights = 155.00"). Rounded
+  half up to the currency's minor unit, in the booking's currency
+  (`BookedRate`). The **Airbnb payout** is the payout the channel reported,
+  else the latest Channex revision's `amount − ota_commission`, else the
+  total less the commission recorded here, else "not stored".
+- **Live price.** As staff pick dates or type a price, the new total, the
+  difference and the new nightly rate are worked out in the browser with the
+  same maths; the server (`POST …/adjustments/preview`) is the source of
+  truth when the adjustment is saved. Only new dates or guests keep the
+  booked nightly rate; a new total gives the nightly rate; a new nightly
+  rate gives the total. Cleaning, fees and taxes are carried over.
+- **History.** `reservation_revisions` keeps the booking as it was each
+  time Channex changed it: the date of the change, old and new dates,
+  guests, total and nightly rate, the payout, and who or what changed it
+  ("Airbnb, through Channex", with "the change proposed in Habitat by …" or
+  "the guest's change request, accepted in Habitat by …" when one of those
+  explains it). The importer writes the row before it applies a
+  modification, idempotent on Channex's revision id. Opening the screen
+  reads `booking_revisions?filter[booking_id]=…` for that booking at most
+  once every 10 minutes and stores what is missing. The importer still
+  updates the booking in place exactly as before; Channex's booking id is
+  now also kept in `source_metadata.channex_booking_id`. A booking that did
+  not come through Channex shows only what Habitat recorded, and says so.
+- **Sending a change: not supported by Channex.** Channex documents no
+  host-initiated alteration (only a guest's `alteration_request`, which the
+  host resolves), so Habitat cannot place a change request on Airbnb. The
+  adjustment is saved as a draft or as proposed (`reservation_adjustments`);
+  "Request change on Airbnb" copies the exact numbers and opens
+  `https://www.airbnb.com/hosting/reservations/details/{confirmation code}`,
+  where the host sends the change request, and Airbnb sends it to the guest.
+  When the confirmation code is not stored, the screen says so instead of
+  linking. Staff may then post a courteous message in the guest's Channex
+  thread saying a change request is coming and what it contains: the text is
+  shown in a confirmation dialog, can be edited, and goes only when a person
+  with `messages.send` confirms it, through the inbox's ordinary send path.
+  The UI says "Airbnb sends the change request to the guest; Habitat cannot
+  place it for you." For a booking that is not an Airbnb booking through
+  Channex (Hostex, Booking.com, direct, …) it says "Sending a change request
+  is not supported for this channel" and keeps the draft and the
+  copy-numbers fallback. Staff record the guest's answer on Airbnb
+  themselves (Accepted, Declined, Withdrawn); a later Channex revision with
+  the proposed dates marks it accepted.
+- **A guest's change request.** The `alteration_request` webhook (or, when
+  the webhook does not name its event, the live feed) records the request in
+  `reservation_alteration_requests`, once per live-feed event, on its
+  booking and conversation, with the dates, guests and price asked for,
+  pending. The bookings import also reads
+  `live_feed?filter[event]=alteration_request` so a missed webhook is still
+  recorded. Staff holding `messages.view` get one notification; one from
+  before go-live is kept as history and not notified. The thread and the
+  booking show it with **Accept** and **Decline**: each asks for
+  confirmation, then calls `POST live_feed/{id}/resolve` with
+  `{"resolution": {"accept": "accept"}}` or `"decline"`, and needs
+  `reservations.update` and `messages.send`. A Channex error is shown and the
+  request stays pending; otherwise who answered and when is recorded.
+  Nothing is ever resolved automatically. One answered on Airbnb or in
+  Channex is closed here when the feed says so. A request that did not come
+  through Channex can only be answered on Airbnb.
+
 ### Hostex
 
 The one OTA path that genuinely reaches a guest. Every direct OTA adapter here
@@ -376,6 +445,7 @@ is served from a guessable public path.
 | AI drafting | No | `EchoAIProvider` | `is_ai_generated` |
 | Channel replies | Through Hostex only | `SimulatedOtaAdapter` elsewhere | `delivery.simulated`, `delivery.reason` |
 | Agent actions | Yes, through a connected channel | — | `was_autonomous`, `status`, `outcome` |
+| Booking change requests | A guest's request answered through Channex, after a person confirms; a host-initiated one is not supported by Channex | Saved adjustment, copied numbers and a link to the booking on Airbnb | `channel.supported`, `channel.notice`, `can_resolve` |
 | Exchange rates | Daily from the Bank of Canada or the ECB, or recorded by hand | — | source and date per rate, last error per account |
 | Identity verification | No | `LocalIdentityVerifier` | `is_simulated`, `requires_a_person` |
 | Webhooks | Yes | — | — |

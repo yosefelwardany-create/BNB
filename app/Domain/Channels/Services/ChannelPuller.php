@@ -461,10 +461,26 @@ class ChannelPuller
             return ['skipped' => 'This connection is not set to import reservations.'];
         }
 
-        return $this->attempt(
+        $outcome = $this->attempt(
             'reservations',
             fn (): array => $this->reservations->importFor($account, $since),
         );
+
+        // A guest's request to change a booking waits in Channex's live feed
+        // until somebody answers it. Read here too, so one whose webhook was
+        // missed is still recorded. Recorded only: nothing is answered.
+        if ($account->channel === 'channex') {
+            try {
+                $outcome['alteration_requests'] = app(AlterationRequests::class)->pull($account)['recorded'];
+            } catch (Throwable $e) {
+                Log::warning('Could not read change requests from Channex.', [
+                    'channel_account_id' => $account->getKey(),
+                    'exception_type' => $e::class,
+                ]);
+            }
+        }
+
+        return $outcome;
     }
 
     private function keepBookingWebhooks(ChannelAccount $account): void

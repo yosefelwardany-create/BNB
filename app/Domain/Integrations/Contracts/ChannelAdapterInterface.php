@@ -61,6 +61,17 @@ interface ChannelAdapterInterface
 
     public const CAPABILITY_CANCEL_RESERVATIONS = 'cancel_reservations';
 
+    /**
+     * The channel relays a guest's own request to change a booking (Airbnb's
+     * alteration request) and takes the host's accept or decline.
+     *
+     * Not CAPABILITY_MODIFY_RESERVATIONS: answering what the guest asked is
+     * not changing the booking ourselves, and no channel here lets the host
+     * start a change. Airbnb sends a host's change request to the guest from
+     * Airbnb's own screens.
+     */
+    public const CAPABILITY_RESOLVE_ALTERATIONS = 'resolve_alterations';
+
     public const CAPABILITY_MESSAGING = 'messaging';
 
     public const CAPABILITY_REVIEWS = 'reviews';
