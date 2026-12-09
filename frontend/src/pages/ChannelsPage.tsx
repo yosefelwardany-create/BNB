@@ -65,7 +65,7 @@ function latestPull(local: PullOutcome | undefined, saved: PullOutcome | null | 
  */
 function describePull(outcome: PullOutcome): { stage: string; text: string; failed: boolean }[] {
   if (outcome.status === 'queued') return [{ stage: 'queued', failed: false, text: 'Import queued. It will start on the next background check; you can leave this page.' }]
-  return ['listings', 'properties', 'availability', 'reservations', 'transactions', 'messages'].map((stage) => {
+  return ['listings', 'properties', 'availability', 'reservations', 'transactions', 'messages', 'reviews'].map((stage) => {
     if (outcome.status === 'running' && !outcome[stage]) {
       return { stage, failed: false, text: stage === outcome.current_stage ? `${stage}: running…` : `${stage}: waiting for the current pull.` }
     }
