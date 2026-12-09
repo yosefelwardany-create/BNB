@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import { CALENDAR_DEFAULT_SPAN, calendarQuery, FRESH } from '@/api/queries'
 import {
   approxLabel,
   approxShort,
@@ -12,7 +13,7 @@ import {
   useDisplayCurrency,
   type CurrenciesResponse,
 } from '@/api/currencies'
-import type { CalendarDay, CalendarResponse } from '@/api/types'
+import type { CalendarDay } from '@/api/types'
 import { QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
 import { Segmented } from '@/components/Segmented'
@@ -53,7 +54,7 @@ export function CalendarPage() {
     queryKey: CURRENCIES_KEY,
     queryFn: () => api.get<CurrenciesResponse>('currencies'),
     enabled: canAny(['calendar.view', 'organization.view']),
-    staleTime: 5 * 60_000,
+    staleTime: FRESH.reference,
   })
   const accountCurrencies = currencies.data?.data ?? []
   const displayRates = currencies.data?.meta.rates ?? []
@@ -114,16 +115,13 @@ export function CalendarPage() {
 
   const today = dateInTimezone(new Date(), session?.organization?.timezone ?? 'UTC')
   const [start, setStart] = useState(today)
-  const [span, setSpan] = useState(30)
+  const [span, setSpan] = useState(CALENDAR_DEFAULT_SPAN)
   // The date under the pointer, so its whole column lights up.
   const [hoverDate, setHoverDate] = useState<string | null>(null)
 
   const end = useMemo(() => addCalendarDays(start, span), [start, span])
 
-  const query = useQuery({
-    queryKey: ['calendar', start, end],
-    queryFn: () => api.get<CalendarResponse>('calendar', { from: start, to: end }),
-  })
+  const query = useQuery(calendarQuery(start, end))
 
   const rows = query.data?.listings ?? []
   const blocks = query.data?.blocks ?? []

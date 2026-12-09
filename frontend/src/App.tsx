@@ -1,4 +1,6 @@
-import { Navigate, Route, Routes, useMatch } from 'react-router-dom'
+import { useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Navigate, Route, Routes, useLocation, useMatch } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import { useClientView } from '@/lib/clientView'
 import { AppLayout } from '@/components/AppLayout'
@@ -38,6 +40,7 @@ import {
   WebsitesPage,
 } from '@/routes/pages'
 import { RouteBoundary } from '@/routes/RouteBoundary'
+import { prefetchAtStartup, rememberSession } from '@/routes/prefetch'
 
 /*
   Every screen is its own chunk (see routes/pages). The shell around them is
@@ -61,6 +64,19 @@ function Splash() {
 export function App() {
   const { session, loading } = useAuth()
   const clientView = useClientView()
+  const client = useQueryClient()
+  const location = useLocation()
+
+  // The opening screen's data is asked for alongside the session check, not
+  // after it (see routes/prefetch). Once per page load.
+  useEffect(() => {
+    if (loading) prefetchAtStartup(location.pathname, client)
+  }, [loading, location.pathname, client])
+
+  // What the next start-up needs to do the same.
+  useEffect(() => {
+    if (!loading) rememberSession(session)
+  }, [loading, session])
 
   if (loading) {
     return <Splash />

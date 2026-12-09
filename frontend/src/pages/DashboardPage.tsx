@@ -12,8 +12,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
-import { api } from '@/api/client'
-import type { Paginated, Reservation } from '@/api/types'
+import { arrivalsQuery, unpaidQuery } from '@/api/queries'
 import { AttentionCard } from '@/components/AttentionCard'
 import { Chip } from '@/components/Chip'
 import { CountUp } from '@/components/CountUp'
@@ -21,6 +20,8 @@ import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
 import { addCalendarDays, dateInTimezone, formatDate, formatMoney } from '@/lib/format'
 import { formatClock } from '@/lib/datetime'
+import { usePrefetchRoute } from '@/routes/prefetch'
+import { usePreloadIntent } from '@/routes/usePreloadIntent'
 
 /**
  * The operational overview: who is arriving, who is leaving, and what is owed.
@@ -40,30 +41,8 @@ export function DashboardPage() {
   const horizon = addCalendarDays(today, 6)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
 
-  const arrivals = useQuery({
-    queryKey: ['reservations', 'arrivals', today],
-    queryFn: () =>
-      api.get<Paginated<Reservation>>('reservations', {
-        from: today,
-        to: horizon,
-        status: 'confirmed,checked_in',
-        sort: 'check_in_date',
-        per_page: 50,
-      }),
-    enabled: can('reservations.view'),
-  })
-
-  const unpaid = useQuery({
-    queryKey: ['reservations', 'unpaid'],
-    queryFn: () =>
-      api.get<Paginated<Reservation>>('reservations', {
-        unpaid_only: true,
-        status: 'confirmed,checked_in,checked_out',
-        sort: 'check_in_date',
-        per_page: 20,
-      }),
-    enabled: can('reservations.view'),
-  })
+  const arrivals = useQuery({ ...arrivalsQuery(today), enabled: can('reservations.view') })
+  const unpaid = useQuery({ ...unpaidQuery(), enabled: can('reservations.view') })
 
   const arriving = (arrivals.data?.data ?? []).filter((r) => r.stay.check_in_date >= today && r.stay.check_in_date <= horizon)
   const departing = (arrivals.data?.data ?? []).filter((r) => r.stay.check_out_date >= today && r.stay.check_out_date <= horizon)
@@ -365,11 +344,7 @@ function Hero({
           {actions
             .filter((action) => action.allowed)
             .map((action) => (
-              <Link key={action.to} to={action.to} className="hero__action">
-                <action.icon size={16} aria-hidden />
-                {action.label}
-                <ArrowRight size={14} className="hero__action-arrow" aria-hidden />
-              </Link>
+              <HeroAction key={action.to} to={action.to} label={action.label} icon={action.icon} />
             ))}
         </nav>
       </div>
@@ -379,6 +354,20 @@ function Hero({
         <span className="hero__clock-label">local time</span>
       </div>
     </section>
+  )
+}
+
+/** A quick link that gets its screen ready while the pointer rests on it. */
+function HeroAction({ to, label, icon: Icon }: { to: string; label: string; icon: LucideIcon }) {
+  const prefetchRoute = usePrefetchRoute()
+  const intent = usePreloadIntent((withData) => prefetchRoute(to, withData))
+
+  return (
+    <Link to={to} className="hero__action" {...intent}>
+      <Icon size={16} aria-hidden />
+      {label}
+      <ArrowRight size={14} className="hero__action-arrow" aria-hidden />
+    </Link>
   )
 }
 

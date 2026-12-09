@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { LifeBuoy } from 'lucide-react'
-import { api } from '@/api/client'
-import type { AttentionItem, InboxSummary } from '@/api/types'
+import { attentionQuery, INBOX_POLL_MS, inboxSummaryQuery } from '@/api/queries'
+import type { AttentionItem } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
 import { formatMoment, formatWaiting } from '@/lib/datetime'
@@ -22,16 +22,9 @@ const COLOURS: Record<AttentionItem['kind'], 'rose' | 'amber' | 'sky' | 'slate'>
  * nobody has answered. Longest waiting first. Polled with the inbox badge.
  */
 export function AttentionCard() {
-  const summary = useQuery({
-    queryKey: ['conversations', 'summary'],
-    queryFn: () => api.get<{ data: InboxSummary }>('conversations/summary'),
-    refetchInterval: 60_000,
-  })
-  const list = useQuery({
-    queryKey: ['conversations', 'attention'],
-    queryFn: () => api.get<{ data: AttentionItem[] }>('conversations/attention'),
-    refetchInterval: 60_000,
-  })
+  // Read, not polled: the layout polls the counts for every screen at once.
+  const summary = useQuery(inboxSummaryQuery())
+  const list = useQuery({ ...attentionQuery(), refetchInterval: INBOX_POLL_MS })
   const items = list.data?.data ?? []
   const count = summary.data?.data.attention ?? items.length
 

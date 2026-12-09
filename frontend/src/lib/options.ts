@@ -1,5 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
+import { FRESH } from '@/api/queries'
 import type { Listing, Paginated, Property } from '@/api/types'
 
 /**
@@ -15,35 +17,39 @@ export interface Option {
   label: string
 }
 
-export function usePropertyOptions(): { options: Option[]; isLoading: boolean } {
-  const query = useQuery({
+export const propertyOptionsQuery = () =>
+  queryOptions({
     queryKey: ['properties', { for: 'picker' }],
     queryFn: () => api.get<Paginated<Property>>('properties', { per_page: 100 }),
     // These barely change during a session, and every form on the screen wants
     // the same list.
-    staleTime: 5 * 60 * 1000,
+    staleTime: FRESH.reference,
   })
 
-  return {
-    options: (query.data?.data ?? []).map((property) => ({
-      value: property.id,
-      label: property.name,
-    })),
-    isLoading: query.isLoading,
-  }
+export const listingOptionsQuery = () =>
+  queryOptions({
+    queryKey: ['listings', { for: 'picker' }],
+    queryFn: () => api.get<Paginated<Listing>>('listings', { per_page: 100 }),
+    staleTime: FRESH.reference,
+  })
+
+export function usePropertyOptions(): { options: Option[]; isLoading: boolean } {
+  const query = useQuery(propertyOptionsQuery())
+
+  // The same array until the data changes: forms and pickers memoise on it.
+  const options = useMemo(
+    () => (query.data?.data ?? []).map((property) => ({ value: property.id, label: property.name })),
+    [query.data],
+  )
+
+  return { options, isLoading: query.isLoading }
 }
 
 export function useListingOptions(): { options: Option[]; isLoading: boolean } {
-  const query = useQuery({
-    queryKey: ['listings', { for: 'picker' }],
-    queryFn: () => api.get<Paginated<Listing>>('listings', { per_page: 100 }),
-    staleTime: 5 * 60 * 1000,
-  })
+  const query = useQuery(listingOptionsQuery())
+  const options = useMemo(() => listingOptions(query.data?.data ?? []), [query.data])
 
-  return {
-    options: listingOptions(query.data?.data ?? []),
-    isLoading: query.isLoading,
-  }
+  return { options, isLoading: query.isLoading }
 }
 
 /**

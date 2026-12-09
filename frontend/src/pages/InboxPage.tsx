@@ -1,15 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Bot, CalendarClock, Copy, GraduationCap, LifeBuoy, MessageSquarePlus, Plus, Search } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import {
+  conversationQuery,
+  conversationsQuery,
+  INBOX_SORT_KEY as SORT_KEY,
+  INBOX_SORTS as SORTS,
+  inboxSummaryQuery,
+  rememberedInboxSort as rememberedSort,
+  type InboxSort as Sort,
+} from '@/api/queries'
+import { optimisticHandled } from '@/lib/inboxCache'
 import type {
   AgentAnswer,
   Conversation,
   InboxSummary,
   Message,
   MessageSender,
-  Paginated,
   ScheduledMessage,
   ThreadTopic,
 } from '@/api/types'
@@ -60,27 +69,6 @@ const TOPIC_FILTERS: { value: keyof InboxSummary; label: string }[] = [
   { value: 'review_risk', label: 'Review risk' },
 ]
 
-const SORTS = [
-  { value: 'recent', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-  { value: 'waiting', label: 'Waiting longest' },
-  { value: 'unread', label: 'Unread first' },
-] as const
-
-type Sort = (typeof SORTS)[number]['value']
-
-const SORT_KEY = 'habitat.inbox.sort'
-
-/** The sort chosen last time, for an inbox opened without one in its address. */
-function rememberedSort(): Sort {
-  try {
-    const stored = localStorage.getItem(SORT_KEY)
-    return SORTS.some((option) => option.value === stored) ? (stored as Sort) : 'recent'
-  } catch {
-    return 'recent'
-  }
-}
-
 const TOPIC_COLOURS: Record<ThreadTopic['key'], string> = {
   money_claim: 'rose',
   complaint: 'rose',
@@ -88,8 +76,6 @@ const TOPIC_COLOURS: Record<ThreadTopic['key'], string> = {
   change_request: 'sky',
   review_risk: 'orange',
 }
-
-const PAGE_SIZE = 30
 
 /** States a booking is only being asked about in, shown on the row. */
 const ENQUIRIES = ['inquiry', 'pre_approved', 'quote']
@@ -208,33 +194,14 @@ export function InboxPage() {
     [properties],
   )
 
-  const summary = useQuery({
-    queryKey: ['conversations', 'summary'],
-    queryFn: () => api.get<{ data: InboxSummary }>('conversations/summary'),
-    refetchInterval: 60_000,
-    retry: false,
-  })
+  // Read, not polled: the layout polls the counts for every screen.
+  const summary = useQuery(inboxSummaryQuery())
   const counts = summary.data?.data
 
   // A page at a time: the whole history of every chat is not one request.
-  const list = useInfiniteQuery({
-    queryKey: ['conversations', { filter, sort, property: propertyFilter, from, to, search: term }],
-    queryFn: ({ pageParam }) =>
-      api.get<Paginated<Conversation>>('conversations', {
-        filter,
-        sort,
-        per_page: PAGE_SIZE,
-        page: pageParam,
-        ...(term !== '' ? { search: term } : {}),
-        ...(propertyFilter !== '' ? { property_id: propertyFilter } : {}),
-        ...(from !== '' ? { from } : {}),
-        ...(to !== '' ? { to } : {}),
-      }),
-    initialPageParam: 1,
-    getNextPageParam: (last) =>
-      last.meta.current_page < last.meta.last_page ? last.meta.current_page + 1 : undefined,
-    placeholderData: keepPreviousData,
-  })
+  const list = useInfiniteQuery(
+    conversationsQuery({ filter, sort, property: propertyFilter, from, to, search: term }),
+  )
 
   const conversations = list.data?.pages.flatMap((result) => result.data) ?? []
   const total = list.data?.pages[0]?.meta.total
@@ -247,11 +214,7 @@ export function InboxPage() {
     retry: false,
   })
 
-  const thread = useQuery({
-    queryKey: ['conversation', activeId],
-    queryFn: () => api.get<{ data: Conversation }>(`conversations/${activeId}`),
-    enabled: activeId !== null,
-  })
+  const thread = useQuery({ ...conversationQuery(activeId ?? ''), enabled: activeId !== null })
 
   function refreshThread() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
@@ -267,6 +230,7 @@ export function InboxPage() {
 
   const markHandled = useMutation({
     mutationFn: () => api.post(`conversations/${activeId}/handled`),
+    ...optimisticHandled(queryClient, activeId),
     onSuccess: () => {
       refreshThread()
       toast('Marked as handled.')

@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HostexReservationDetails } from '@/components/HostexDetails'
 import { channelLabel } from '@/lib/channelLabel'
 import { Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api/client'
-import type { Paginated, Reservation } from '@/api/types'
+import { reservationsQuery } from '@/api/queries'
+import type { Reservation } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { QueryState } from '@/components/QueryState'
@@ -16,6 +17,7 @@ import { Segmented } from '@/components/Segmented'
 import { formatDateRange, formatDateTime, formatMoney } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { useListingOptions } from '@/lib/options'
+import { useDebouncedValue } from '@/lib/useDebouncedValue'
 
 const STATUSES = [
   { value: '', label: 'All statuses' },
@@ -206,20 +208,9 @@ export function ReservationsPage() {
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
 
-  const query = useQuery({
-    queryKey: ['reservations', { search, status, page }],
-    queryFn: () =>
-      api.get<Paginated<Reservation>>('reservations', {
-        search: search || undefined,
-        status: status || undefined,
-        page,
-        per_page: 25,
-        sort: 'check_in_date',
-      }),
-    // Keeping the previous page visible while the next loads avoids the table
-    // collapsing to a spinner on every keystroke.
-    placeholderData: keepPreviousData,
-  })
+  // Asked for once typing pauses, not once per keystroke.
+  const term = useDebouncedValue(search.trim())
+  const query = useQuery(reservationsQuery({ search: term, status, page }))
 
   const reservations = query.data?.data ?? []
   const meta = query.data?.meta

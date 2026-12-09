@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/api/client'
+import { FRESH } from '@/api/queries'
 import type {
   Paginated,
   ReportDefinition,
@@ -42,6 +43,7 @@ export function ReportSchedules({ report }: { report: ReportDefinition | null })
   const destinations = useQuery({
     queryKey: ['report-destinations'],
     queryFn: () => api.get<{ data: ReportDestinationOption[] }>('reports/destinations'),
+    staleTime: FRESH.reference,
   })
 
   const remove = useMutation({
