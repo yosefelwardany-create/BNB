@@ -6,11 +6,13 @@ namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Domain\Audit\Services\AuditLogger;
 use App\Domain\Users\Models\Membership;
+use App\Domain\Users\Support\DisplayPreferences;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -50,6 +52,9 @@ class ProfileController extends Controller
             'phone' => ['sometimes', 'nullable', 'string', 'max:40'],
             'timezone' => ['sometimes', 'string', 'timezone'],
             'locale' => ['sometimes', 'string', 'max:10'],
+            'display' => ['sometimes', 'array'],
+            'display.date_style' => ['sometimes', Rule::in(DisplayPreferences::DATE_STYLES)],
+            'display.clock' => ['sometimes', Rule::in(DisplayPreferences::CLOCKS)],
             'email' => ['sometimes', 'email', 'max:255'],
             // Checked below rather than with `required_with`, so the failure
             // names the password rather than the email.
@@ -80,7 +85,15 @@ class ProfileController extends Controller
 
         $previousEmail = $user->email;
 
-        $user->fill(collect($data)->except('current_password', 'email')->all());
+        $user->fill(collect($data)->except('current_password', 'email', 'display')->all());
+
+        if (isset($data['display'])) {
+            // Merged over what is stored, so choosing a clock keeps the date
+            // style chosen before.
+            $user->display_preferences = DisplayPreferences::resolve(
+                array_merge(DisplayPreferences::resolve($user->display_preferences), $data['display']),
+            );
+        }
 
         if ($changingEmail) {
             $user->email = $data['email'];

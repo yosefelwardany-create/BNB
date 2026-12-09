@@ -1,4 +1,5 @@
 import type { Money, SourceMoney } from '@/api/types'
+import { displayPreferences, formatDay, formatMoment } from '@/lib/datetime'
 
 /**
  * Formatting helpers.
@@ -29,31 +30,36 @@ export function formatSourceMoney(money: SourceMoney | null | undefined): string
   return `${formatMoney({ amount: money.amount, currency: money.currency, formatted: money.formatted })} ${money.currency}`
 }
 
-export function formatDate(value: string | null | undefined, locale = 'en-GB'): string {
-  if (!value) return '—'
-
-  return new Intl.DateTimeFormat(locale, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date(value))
+/**
+ * A date in the person's chosen style (Settings > Display). Kept here, under
+ * its old name, so every screen that already called it follows the choice.
+ */
+export function formatDate(value: string | null | undefined, _locale = 'en-GB'): string {
+  return formatDay(value)
 }
 
-export function formatDateRange(from: string, to: string, locale = 'en-GB'): string {
-  const start = new Date(from)
-  const end = new Date(to)
+export function formatDateRange(from: string, to: string, _locale = 'en-GB'): string {
+  if (displayPreferences().date_style !== 'medium') return `${formatDay(from)} – ${formatDay(to)}`
 
-  const sameMonth = start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()
+  // A bare day is a day, not an instant: read in UTC so a stay starting on
+  // the 1st never shows as the 31st west of Greenwich.
+  const zone = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? 'UTC' : undefined)
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(from) ? new Date(`${from}T12:00:00Z`) : new Date(from)
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(to) ? new Date(`${to}T12:00:00Z`) : new Date(to)
 
-  const startFormat = new Intl.DateTimeFormat(locale, {
+  const sameMonth = start.getUTCMonth() === end.getUTCMonth() && start.getUTCFullYear() === end.getUTCFullYear()
+
+  const startFormat = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: sameMonth ? undefined : 'short',
+    timeZone: zone(from),
   }).format(start)
 
-  const endFormat = new Intl.DateTimeFormat(locale, {
+  const endFormat = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
+    timeZone: zone(to),
   }).format(end)
 
   return `${startFormat} – ${endFormat}`
@@ -109,15 +115,7 @@ export function initials(name: string | undefined): string {
   return (first + last).toUpperCase()
 }
 
-/** A timestamp with its time, or a dash: for audit rows and last sign-ins. */
-export function formatDateTime(value: string | null | undefined, locale = 'en-GB'): string {
-  if (!value) return '—'
-
-  return new Intl.DateTimeFormat(locale, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
+/** A timestamp with its time, or a dash, in the person's chosen style. */
+export function formatDateTime(value: string | null | undefined, _locale = 'en-GB'): string {
+  return formatMoment(value)
 }

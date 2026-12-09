@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { setDisplayPreferences } from '@/lib/datetime'
 import type { ReactNode } from 'react'
 import { api, currentAuth, storeAuth } from '@/api/client'
 import type {
@@ -106,6 +107,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      // Before the session lands, so the first render already writes dates
+      // the way this person chose.
+      setDisplayPreferences(me.user.display)
       setSession(me)
       // From the session rather than only from sign-in, so the account list
       // survives a reload.

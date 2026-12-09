@@ -5,11 +5,12 @@ import type { ApiKey, Paginated, WebhookDelivery, WebhookEndpoint } from '@/api/
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
 import { MfaPanel } from '@/components/MfaPanel'
+import { DisplayPanel } from '@/components/DisplayPanel'
 import { ProfilePanel } from '@/components/ProfilePanel'
 import { TeamPanel } from '@/components/TeamPanel'
 import { useAuth } from '@/lib/auth'
 
-export type Tab = 'account' | 'security' | 'team' | 'keys' | 'webhooks'
+export type Tab = 'account' | 'display' | 'security' | 'team' | 'keys' | 'webhooks'
 
 /**
  * Developer settings.
@@ -28,6 +29,8 @@ export function SettingsPage({ initialTab }: { initialTab?: Tab } = {}) {
     // developer settings, and gating them behind one would hide them from
     // everybody who most needs them.
     { key: 'account', label: 'Your account', visible: true },
+    // How dates and times are written for you, on every screen.
+    { key: 'display', label: 'Display', visible: true },
     { key: 'security', label: 'Your security', visible: true },
     // Who is in the account and what each of them sees.
     { key: 'team', label: 'Team', visible: can('users.view') },
@@ -79,6 +82,7 @@ export function SettingsPage({ initialTab }: { initialTab?: Tab } = {}) {
       </div>
 
       {tab === 'account' && <ProfilePanel />}
+      {tab === 'display' && <DisplayPanel />}
       {tab === 'security' && <MfaPanel />}
       {tab === 'team' && <TeamPanel />}
       {tab === 'keys' && <ApiKeysTab />}

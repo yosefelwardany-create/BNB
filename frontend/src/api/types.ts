@@ -1,3 +1,4 @@
+import type { DisplayPreferences } from '@/lib/datetime'
 /**
  * The API's response shapes.
  *
@@ -27,6 +28,8 @@ export interface SessionUser {
   phone: string | null
   timezone: string
   locale: string
+  /** How dates and times are written for this person; absent from older sessions. */
+  display?: DisplayPreferences
   status: string
   email_verified: boolean
   mfa_enabled: boolean
