@@ -84,7 +84,9 @@ Channex relays Airbnb's three kinds of request as live-feed events: an
 **inquiry** (a guest asking about dates), a **request to book**, and a
 guest's **change request** on a confirmed booking. Habitat subscribes to
 Channex's `inquiry`, `reservation_request` and `alteration_request` webhooks
-alongside `booking`, `message` and `message_thread_booking_assigned`.
+alongside `booking`, `message` and `message_thread_booking_assigned`, and to
+`review` and `updated_review`, which read that review from Channex at once
+(the hourly reviews stage catches anything a webhook missed).
 
 - An inquiry is imported from its webhook at once (status Inquiry or
   Pre-approved), then its conversation is read. The five-minute pull also

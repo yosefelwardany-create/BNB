@@ -12,6 +12,7 @@ use App\Domain\Integrations\Providers\Channels\ChannexChannelAdapter;
 use App\Domain\Integrations\Providers\Channels\HostexChannelAdapter;
 use App\Domain\Integrations\Registries\ChannelAdapterRegistry;
 use App\Domain\Organization\Models\Organization;
+use App\Domain\Reviews\Jobs\ImportChannelReviews;
 use App\Support\Tenancy\TenantContext;
 use DateTimeImmutable;
 use Illuminate\Bus\Queueable;
@@ -126,6 +127,24 @@ class ProcessChannelWebhookEvent implements ShouldQueue
 
             PullChannelBookings::dispatch($event->channel_account_id)->delay(now()->addSeconds(2));
             PullChannelMessages::dispatch($event->channel_account_id)->delay(now()->addSeconds(10));
+
+            return;
+        }
+
+        if ($event->type === 'review' || $event->type === 'updated_review') {
+            // Read from Channex rather than from this message: one review
+            // when the event names it, else the property, else the connection.
+            $body = $event->payload ?? [];
+            $review = is_array($body['payload'] ?? null) ? ($body['payload']['id'] ?? null) : null;
+            $property = $body['property_id'] ?? null;
+
+            $event->settle(ChannelWebhookEvent::PROCESSED, 'A review arrived or changed; it is being read from Channex.');
+
+            ImportChannelReviews::dispatch(
+                (string) $event->channel_account_id,
+                is_string($review) && $review !== '' ? $review : null,
+                is_string($property) && $property !== '' ? $property : null,
+            )->delay(now()->addSeconds(2));
 
             return;
         }

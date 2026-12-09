@@ -16,12 +16,14 @@ use App\Domain\Organization\Models\Organization;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
+use App\Domain\Reviews\Jobs\ImportChannelReviews;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Support\RoleRegistry;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -269,6 +271,25 @@ class ChannexInquirySyncTest extends TestCase
 
         $this->assertSame(0, Conversation::query()->count());
         $this->assertSame(1, $outcome['messages']['quiet_threads_skipped']);
+    }
+
+    public function test_a_review_webhook_reads_that_review_from_channex_at_once(): void
+    {
+        $this->app->make(TenantContext::class)->clear();
+        Bus::fake([ImportChannelReviews::class]);
+
+        $this->webhook('review', ['id' => 'c0ffee00-0000-4000-8000-00000000r001'])->assertStatus(202);
+        $this->webhook('updated_review', ['id' => 'c0ffee00-0000-4000-8000-00000000r002'])->assertStatus(202);
+
+        Bus::assertDispatchedTimes(ImportChannelReviews::class, 2);
+        Bus::assertDispatched(ImportChannelReviews::class, fn (ImportChannelReviews $job): bool => $job->channelAccountId === $this->account->getKey()
+            && $job->externalReviewId === 'c0ffee00-0000-4000-8000-00000000r001'
+            && $job->externalPropertyId === self::PROPERTY);
+        $tenancy = $this->app->make(TenantContext::class);
+        $this->assertSame(
+            [ChannelWebhookEvent::PROCESSED],
+            $tenancy->withoutScope(fn () => ChannelWebhookEvent::query()->withoutGlobalScope('organization')->pluck('status')->unique()->values()->all()),
+        );
     }
 
     public function test_an_inquiry_webhook_brings_the_inquiry_in_at_once(): void

@@ -28,7 +28,9 @@ class ChannexWebhooks
      * What Channex is asked to say, by its names, separated as it stores them:
      * every booking event (new, modified, cancelled), a guest's message, a
      * conversation being tied to its booking, and Airbnb's three requests: an
-     * inquiry, a request to book and a guest's request to change a booking.
+     * inquiry, a request to book and a guest's request to change a booking,
+     * and a review arriving or changing (Messages & Reviews app), which is
+     * imported at once rather than at the next hourly reviews stage.
      * An inquiry is read from its webhook at once rather than at the next
      * five-minute pull ({@see ProcessChannelWebhookEvent}).
      *
@@ -36,7 +38,7 @@ class ChannexWebhooks
      * Channex asked for its webhook instead, so the import now reads them
      * only hourly where this is registered ({@see sendsMessages()}).
      */
-    public const EVENTS = 'booking;message;message_thread_booking_assigned;inquiry;reservation_request;alteration_request';
+    public const EVENTS = 'booking;message;message_thread_booking_assigned;inquiry;reservation_request;alteration_request;review;updated_review';
 
     private const SETTING = 'channex_webhooks';
 
