@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { currentAuth } from '@/api/client'
+import { apiRequestsInFlight, currentAuth, whenApiIdle } from '@/api/client'
 import { lazyPage } from '@/routes/lazyPage'
 
 /**
@@ -158,21 +158,42 @@ export function preloadInitialRoute(): void {
   else if (!path.startsWith('/invitations/')) void LoginPage.preload().catch(() => undefined)
 }
 
+/** How long the API must stay quiet before the background downloads start. */
+const QUIET_MS = 500
+
+/** The latest they start, for a screen whose polling never leaves it quiet. */
+const LATEST_MS = 15000
+
 /**
- * Once the first screen is up and the browser is idle, fetch the screens
- * people open most, so the first visit to each does not wait on a download.
- * Touch screens have no hover to start it any earlier.
+ * Once the first screen has its data and the browser is idle, fetch the
+ * screens people open most, so the first visit to each does not wait on a
+ * download. Touch screens have no hover to start it any earlier.
+ *
+ * Not before: on a slow connection these downloads would compete with the
+ * data the person is waiting for. The session check and the screen's own
+ * requests follow one another, so the API has to stay quiet for a moment, not
+ * just be quiet once.
  */
-export function preloadCommonRoutes(): void {
+export function preloadCommonRoutes(load: (path: string) => void = preloadRoute): void {
   if (!currentAuth()?.token) return
 
+  let started = false
   const run = () => {
-    for (const path of ['/inbox', '/calendar', '/reservations', '/']) preloadRoute(path)
+    if (started) return
+    started = true
+    for (const path of ['/inbox', '/calendar', '/reservations', '/']) load(path)
   }
 
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(run, { timeout: 5000 })
-  } else {
-    window.setTimeout(run, 2500)
+  const whenIdle = () => {
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 5000 })
+    else window.setTimeout(run, 0)
   }
+
+  const waitForQuiet = () => {
+    if (started) return
+    whenApiIdle(() => window.setTimeout(() => (apiRequestsInFlight() === 0 ? whenIdle() : waitForQuiet()), QUIET_MS))
+  }
+
+  waitForQuiet()
+  window.setTimeout(whenIdle, LATEST_MS)
 }

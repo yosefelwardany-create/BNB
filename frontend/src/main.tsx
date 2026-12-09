@@ -34,5 +34,5 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-// The screens people open most, once the first one is up.
-window.addEventListener('load', preloadCommonRoutes, { once: true })
+// The screens people open most, once the first one is up and has its data.
+window.addEventListener('load', () => preloadCommonRoutes(), { once: true })
