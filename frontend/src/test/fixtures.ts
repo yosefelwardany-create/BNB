@@ -1,4 +1,14 @@
-import type { Conversation, MeResponse, Message, Money, Payment } from '@/api/types'
+import type {
+  AdjustmentOverview,
+  AlterationRequest,
+  Conversation,
+  MeResponse,
+  Message,
+  Money,
+  Payment,
+  ReservationAdjustment,
+  ReservationHistory,
+} from '@/api/types'
 
 /**
  * Response fixtures.
@@ -150,6 +160,135 @@ export function conversation(overrides: Partial<Conversation> = {}): Conversatio
     is_awaiting_reply: false,
     minutes_waiting: null,
     first_response_minutes: 12,
+    ...overrides,
+  }
+}
+
+/**
+ * A booking's adjustment screen: an Airbnb booking through Channex, four
+ * nights at €150.00, €600.00 in all, of which Airbnb pays out €510.00. The
+ * guest and the code are made up.
+ */
+export function adjustmentOverview(overrides: Partial<AdjustmentOverview> = {}): AdjustmentOverview {
+  return {
+    reservation: {
+      id: 'res_1',
+      reference: 'HMFAKE7Q2X',
+      status: 'confirmed',
+      check_in: '2027-03-01',
+      check_out: '2027-03-05',
+      guests: 2,
+      guest_name: 'Rowan Testperson',
+      can_adjust: true,
+    },
+    booked: {
+      currency: 'EUR',
+      exponent: 2,
+      nights: 4,
+      total: money(60000),
+      accommodation: money(60000),
+      cleaning: money(0),
+      other_fees: money(0),
+      taxes: money(0),
+      extras: money(0),
+      nightly_rate: money(15000),
+      basis: 'nights',
+      formula: '600.00 ÷ 4 nights = 150.00',
+      payout: money(51000),
+      payout_basis: 'Airbnb payout from the latest Channex revision: its total less the OTA commission.',
+    },
+    channel: {
+      source: 'channex',
+      booking_channel: 'airbnb',
+      supported: true,
+      notice: 'Airbnb sends the change request to the guest; Habitat cannot place it for you.',
+      airbnb_url: 'https://www.airbnb.com/hosting/reservations/details/HMFAKE7Q2X',
+      airbnb_url_missing: null,
+      can_message_guest: true,
+      message_unsupported_reason: null,
+      can_resolve_alterations: true,
+      conversation_id: 'con_1',
+    },
+    adjustments: [],
+    alteration_requests: [],
+    ...overrides,
+  }
+}
+
+export function reservationAdjustment(overrides: Partial<ReservationAdjustment> = {}): ReservationAdjustment {
+  return {
+    id: 'adj_1',
+    reservation_id: 'res_1',
+    status: 'proposed',
+    status_label: 'Proposed',
+    is_open: true,
+    before: { check_in: '2027-03-01', check_out: '2027-03-05', nights: 4, guests: 2, total: money(60000), nightly_rate: money(15000) },
+    proposed: { check_in: '2027-03-01', check_out: '2027-03-06', nights: 5, guests: 2, total: money(75000), nightly_rate: money(15000) },
+    difference: money(15000),
+    extras: money(0),
+    price_basis: 'kept_rate',
+    formula: '150.00 × 5 nights = 750.00',
+    note: null,
+    created_by: 'Ana Ferreira',
+    notified_at: null,
+    notified_by: null,
+    message_id: null,
+    conversation_id: null,
+    resolved_at: null,
+    resolved_by: null,
+    applied_by_revision: null,
+    last_error: null,
+    courtesy_message: 'Hello Rowan,\n\nWe are sending you a change request through Airbnb for your stay.',
+    copy_text: 'Reservation: HMFAKE7Q2X\nCheck-in: 2027-03-01\nCheck-out: 2027-03-06\nNights: 5\nNew total: 750.00 EUR',
+    created_at: '2027-02-01T10:00:00+00:00',
+    ...overrides,
+  }
+}
+
+/** A guest asking for two more nights and a third guest. */
+export function alterationRequest(overrides: Partial<AlterationRequest> = {}): AlterationRequest {
+  return {
+    id: 'alt_1',
+    reservation_id: 'res_1',
+    conversation_id: 'con_1',
+    status: 'pending',
+    status_label: 'Waiting for an answer',
+    is_pending: true,
+    is_history: false,
+    received_at: '2027-02-02T09:30:00+00:00',
+    current: { check_in: '2027-03-01', check_out: '2027-03-05', nights: 4, guests: 2, total: money(60000), nightly_rate: null },
+    requested: { check_in: '2027-03-01', check_out: '2027-03-07', nights: 6, guests: 3, total: money(90000), nightly_rate: money(15000) },
+    difference: money(30000),
+    can_resolve: true,
+    cannot_resolve_reason: null,
+    resolved_at: null,
+    resolved_by: null,
+    resolution_source: null,
+    last_error: null,
+    ...overrides,
+  }
+}
+
+export function reservationHistory(overrides: Partial<ReservationHistory> = {}): ReservationHistory {
+  return {
+    data: [
+      {
+        id: 'rev_1',
+        type: 'revision',
+        kind: 'booked',
+        label: 'Booked',
+        source: 'channex',
+        changed_at: '2027-01-10T08:00:00+00:00',
+        changed_by: 'Booked on Airbnb, through Channex',
+        old: null,
+        new: { check_in: '2027-03-01', check_out: '2027-03-05', nights: 4, guests: 2, total: money(60000), nightly_rate: money(15000) },
+        nightly_basis: 'The nightly prices Channex sent, added up and divided by the nights.',
+        payout: money(51000),
+        adjustment_id: null,
+        alteration_request_id: null,
+      },
+    ],
+    meta: { backfill: { status: 'read', message: null, added: 1 } },
     ...overrides,
   }
 }

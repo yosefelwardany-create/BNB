@@ -29,6 +29,8 @@ import { SchedulePicker } from '@/components/inbox/SchedulePicker'
 import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessages'
 import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
+import { AdjustReservation } from '@/components/reservations/AdjustReservation'
+import { AlterationRequests } from '@/components/reservations/AlterationRequests'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -175,6 +177,8 @@ export function InboxPage() {
    * exist, so there is nothing to keep once it closes.
    */
   const [teaching, setTeaching] = useState<string | null>(null)
+  // "Adjust reservation" for the thread's booking.
+  const [adjusting, setAdjusting] = useState<string | null>(null)
 
   const [received, setReceived] = useState('')
   const [agentAnswer, setAgentAnswer] = useState<AgentAnswer | null>(null)
@@ -705,6 +709,11 @@ export function InboxPage() {
                   )}
                 </div>
                 <div className="row">
+                  {conversation?.reservation_id != null && can('reservations.view') && (
+                    <button type="button" className="btn btn--sm" onClick={() => setAdjusting(conversation.reservation_id)}>
+                      <CalendarClock size={14} aria-hidden /> Adjust reservation
+                    </button>
+                  )}
                   {conversation?.reservation != null && ENQUIRIES.includes(conversation.reservation.status) && (
                     <Chip label={conversation.reservation.status_label} colour="sky" />
                   )}
@@ -713,6 +722,13 @@ export function InboxPage() {
                   )}
                 </div>
               </header>
+
+              {/* A guest's own change request, to accept or decline after confirming. */}
+              {conversation?.reservation_id != null && can('reservations.view') && (
+                <AlterationRequests reservationId={conversation.reservation_id} variant="thread" />
+              )}
+
+              {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
 
               {activeId !== null && conversation?.needs_room != null && (
                 <RoomChooser

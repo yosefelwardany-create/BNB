@@ -1204,3 +1204,85 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .attention__wait {
   margin-left: auto;
 }
+
+/* ---------------------------------------------------------------------------
+   Adjusting a booking: the booked rate, a new price, adjustments, history, and
+   a guest's change request in a thread.
+   --------------------------------------------------------------------------- */
+
+.dialog--wide {
+  width: min(760px, 100%);
+}
+
+.adjust__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.adjust__section h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.adjust__facts,
+.alteration__compare {
+  display: grid;
+  grid-template-columns: minmax(10ch, max-content) minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+}
+.adjust__facts dt,
+.alteration__compare dt {
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+.adjust__facts dd,
+.alteration__compare dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adjust__form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0 12px;
+}
+.adjust__result {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  min-height: 2.5em;
+}
+.adjust__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.adjust__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.adjust__numbers {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  white-space: pre-wrap;
+  font-family: var(--mono);
+}
+.alteration-list {
+  margin: 8px 16px 0;
+}
+.alteration__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 6px;
+}
