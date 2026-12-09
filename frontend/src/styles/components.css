@@ -4,6 +4,21 @@
 
 /* ---------- Surfaces ---------- */
 
+/* The spotlight's position, set on a card as the pointer moves. Registered as
+   not inherited, so moving it restyles the card and its light, not everything
+   inside the card: a table or the inbox is thousands of elements, restyled
+   on every frame the pointer moved while these were ordinary variables. */
+@property --mx {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 50%;
+}
+@property --my {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 50%;
+}
+
 .card {
   --mx: 50%;
   --my: 50%;
@@ -28,6 +43,8 @@
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
+  --mx: inherit;
+  --my: inherit;
   background: radial-gradient(420px circle at var(--mx) var(--my), var(--accent-soft), transparent 45%);
   transition: opacity var(--dur-3) var(--ease-out);
 }

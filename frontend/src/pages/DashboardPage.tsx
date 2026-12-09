@@ -18,8 +18,9 @@ import { Chip } from '@/components/Chip'
 import { CountUp } from '@/components/CountUp'
 import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
-import { addCalendarDays, dateInTimezone, formatDate, formatMoney } from '@/lib/format'
+import { addCalendarDays, formatDate, formatMoney } from '@/lib/format'
 import { formatClock } from '@/lib/datetime'
+import { useToday } from '@/lib/useNow'
 import { usePrefetchRoute } from '@/routes/prefetch'
 import { usePreloadIntent } from '@/routes/usePreloadIntent'
 
@@ -32,12 +33,7 @@ import { usePreloadIntent } from '@/routes/usePreloadIntent'
  */
 export function DashboardPage() {
   const { session, can } = useAuth()
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const today = dateInTimezone(now, session?.organization?.timezone ?? 'UTC')
+  const today = useToday(session?.organization?.timezone ?? 'UTC')
   const horizon = addCalendarDays(today, 6)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
 
