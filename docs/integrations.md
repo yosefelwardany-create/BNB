@@ -78,6 +78,135 @@ Two commercial facts are modelled per account and matter more than the adapter:
 - **`commission_basis_points`** — integer basis points, not a percentage, so a
   commission cannot drift by a rounding.
 
+### Channex: Airbnb inquiries, requests and webhooks
+
+Channex relays Airbnb's three kinds of request as live-feed events: an
+**inquiry** (a guest asking about dates), a **request to book**, and a
+guest's **change request** on a confirmed booking. Habitat subscribes to
+Channex's `inquiry`, `reservation_request` and `alteration_request` webhooks
+alongside `booking`, `message` and `message_thread_booking_assigned`, and to
+`review` and `updated_review`, which read that review from Channex at once
+(the hourly reviews stage catches anything a webhook missed).
+
+- **Answering an inquiry from Habitat.** On an inquiry's thread, a person
+  with `messages.send` can **Pre-approve** the guest or **Send special
+  offer**, each only after a confirmation dialog. Both call
+  `POST live_feed/{event_id}/resolve` with
+  `{"resolution":{"type":"preapproval","block_instant_booking":true}}` or
+  `{"resolution":{"type":"special_offer","total_price":450}}`, where the
+  price is the whole stay (nights and cleaning, not taxes) as a whole number
+  in the listing's currency. Channex has **no decline** (an unanswered
+  inquiry lapses) and an offer **cannot be withdrawn or changed**; the
+  dialog says so. What was sent, by whom and when is kept on the inquiry
+  only after Channex accepts it; a refusal is shown and nothing is recorded.
+  An inquiry known only from its thread's system line has no live-feed event
+  id and must be answered on Airbnb. Nothing answers an inquiry by itself.
+- An inquiry is imported from its webhook at once (status Inquiry or
+  Pre-approved), then its conversation is read. The five-minute pull also
+  reads the live feed, newest first, and reads past the first page of 50
+  while the page is full of inquiries not seen here yet (at most ten pages).
+- The payout of an inquiry is read from `payout_amount` (live feed) or
+  `expected_payout_amount_accurate` (the thread's system line).
+- A thread whose room cannot be named (several rooms linked from the
+  Channex property, no readable live-feed event, no room in the system
+  line) is no longer dropped. It is kept on its property with a
+  "Which room is this about?" line, handed to a person (Needs help, one
+  notification), and not answered by the bot until a room is chosen. A
+  later pull that can place it puts it on its room. Threads for a Channex
+  property not linked here are still counted as `unmapped_threads`.
+- New threads quiet for 60 days or more are history and are not imported;
+  the pull reports how many (`quiet_threads_skipped`).
+- Before go-live nothing changes: older threads are shown, never answered,
+  flagged or notified.
+- "Why no bot reply?" on a conversation names the first thing that stopped
+  the bot, read the way the reply path reads it. It changes no setting.
+
+### "Open on Airbnb" from a guest or a thread
+
+Guests and Airbnb threads carry an **Open on Airbnb** link, worked out when
+the thread is imported and kept in the conversation's metadata
+(`airbnb_link`), and labelled with what it opens:
+
+- **Airbnb conversation**, `https://www.airbnb.com/hosting/inbox/folder/all/thread/{id}`,
+  only when a thread brings Airbnb's own thread id. Channex documents no
+  such field on a message thread; Habitat reads one from the thread's meta
+  if it is ever there, and otherwise does not guess.
+- **Airbnb reservation**, `https://www.airbnb.com/hosting/reservations/details/{code}`,
+  by the booking's Airbnb confirmation code (`ota_reservation_code`).
+- **Airbnb inbox**, for an inquiry with no booking and so no code.
+
+**Message guest** always opens the guest's thread in Habitat's own inbox,
+opening one if the guest has none yet.
+
+### Channex: adjusting a booking, its history and guests' change requests
+
+"Adjust reservation" (on a booking in Reservations, and from its thread in
+the Inbox) works out a change to an Airbnb booking: new dates, guests or a
+price. It never changes the booking itself and never places anything on
+Airbnb by itself.
+
+- **Booked nightly rate.** (total − cleaning − other fees − taxes) ÷ nights,
+  or the nightly prices (`reservation_nights`) ÷ nights where they are stored
+  and differ, with the working shown as a sentence
+  ("(1,240.00 − 120.00 cleaning − 35.00 fees) ÷ 7 nights = 155.00"). Rounded
+  half up to the currency's minor unit, in the booking's currency
+  (`BookedRate`). The **Airbnb payout** is the payout the channel reported,
+  else the latest Channex revision's `amount − ota_commission`, else the
+  total less the commission recorded here, else "not stored".
+- **Live price.** As staff pick dates or type a price, the new total, the
+  difference and the new nightly rate are worked out in the browser with the
+  same maths; the server (`POST …/adjustments/preview`) is the source of
+  truth when the adjustment is saved. Only new dates or guests keep the
+  booked nightly rate; a new total gives the nightly rate; a new nightly
+  rate gives the total. Cleaning, fees and taxes are carried over.
+- **History.** `reservation_revisions` keeps the booking as it was each
+  time Channex changed it: the date of the change, old and new dates,
+  guests, total and nightly rate, the payout, and who or what changed it
+  ("Airbnb, through Channex", with "the change proposed in Habitat by …" or
+  "the guest's change request, accepted in Habitat by …" when one of those
+  explains it). The importer writes the row before it applies a
+  modification, idempotent on Channex's revision id. Opening the screen
+  reads `booking_revisions?filter[booking_id]=…` for that booking at most
+  once every 10 minutes and stores what is missing. The importer still
+  updates the booking in place exactly as before; Channex's booking id is
+  now also kept in `source_metadata.channex_booking_id`. A booking that did
+  not come through Channex shows only what Habitat recorded, and says so.
+- **Sending a change: not supported by Channex.** Channex documents no
+  host-initiated alteration (only a guest's `alteration_request`, which the
+  host resolves), so Habitat cannot place a change request on Airbnb. The
+  adjustment is saved as a draft or as proposed (`reservation_adjustments`);
+  "Request change on Airbnb" copies the exact numbers and opens
+  `https://www.airbnb.com/hosting/reservations/details/{confirmation code}`,
+  where the host sends the change request, and Airbnb sends it to the guest.
+  When the confirmation code is not stored, the screen says so instead of
+  linking. Staff may then post a courteous message in the guest's Channex
+  thread saying a change request is coming and what it contains: the text is
+  shown in a confirmation dialog, can be edited, and goes only when a person
+  with `messages.send` confirms it, through the inbox's ordinary send path.
+  The UI says "Airbnb sends the change request to the guest; Habitat cannot
+  place it for you." For a booking that is not an Airbnb booking through
+  Channex (Hostex, Booking.com, direct, …) it says "Sending a change request
+  is not supported for this channel" and keeps the draft and the
+  copy-numbers fallback. Staff record the guest's answer on Airbnb
+  themselves (Accepted, Declined, Withdrawn); a later Channex revision with
+  the proposed dates marks it accepted.
+- **A guest's change request.** The `alteration_request` webhook (or, when
+  the webhook does not name its event, the live feed) records the request in
+  `reservation_alteration_requests`, once per live-feed event, on its
+  booking and conversation, with the dates, guests and price asked for,
+  pending. The bookings import also reads
+  `live_feed?filter[event]=alteration_request` so a missed webhook is still
+  recorded. Staff holding `messages.view` get one notification; one from
+  before go-live is kept as history and not notified. The thread and the
+  booking show it with **Accept** and **Decline**: each asks for
+  confirmation, then calls `POST live_feed/{id}/resolve` with
+  `{"resolution": {"accept": "accept"}}` or `"decline"`, and needs
+  `reservations.update` and `messages.send`. A Channex error is shown and the
+  request stays pending; otherwise who answered and when is recorded.
+  Nothing is ever resolved automatically. One answered on Airbnb or in
+  Channex is closed here when the feed says so. A request that did not come
+  through Channex can only be answered on Airbnb.
+
 ### Hostex
 
 The one OTA path that genuinely reaches a guest. Every direct OTA adapter here
@@ -153,6 +282,79 @@ found.
 Pulling does not push. Availability and rates go out through `ChannelSynchroniser`,
 which has its own dirty tracking and backoff; running both from one place would
 mean a slow pull delaying every price change.
+
+### Reviews
+
+Guests' reviews come in through the import's **`reviews` stage**, hourly
+(`ImportCadence::INTERVALS['reviews']`), for every adapter that declares
+`CAPABILITY_REVIEWS` — Channex and Hostex today. `ChannelReviewImporter` does the
+work, for the stage and for anything that wants one property's or one review's
+reviews now. Only the properties chosen under **Which properties** on the
+Reviews screen are imported (none chosen is every property); the choice is kept
+per account in `review_preferences`.
+
+**Channex.** Reviews come from Channex's Reviews API, which only answers for a
+property with Channex's **Messages & Reviews** app installed (Channex, under
+Applications). Without it Channex answers 403: the stage is reported as
+*skipped*, naming the app, and the rest of the pull stands; where only some
+properties lack it, those are named in the stage's `issues` and the others
+still come in. The endpoints used:
+
+| Request | Used for |
+|---|---|
+| `GET /reviews?filter[property_id]=…&order[received_at]=desc&pagination[page]=…&pagination[limit]=100` | The hourly read, one Channex property at a time, newest first, back to a month before the last pull |
+| `GET /reviews/:id` | One review a webhook names, and the check before every reply |
+| `POST /reviews/:id/reply` with `{"reply": {"reply": "…"}}` | Posting the host's reply |
+
+Channex scores out of ten (`overall_score`; decimals are kept in
+`reviews.rating_value`, so Booking.com's 8.8 stays 8.8) with category `scores`.
+A review is placed on its booking through `ota_reservation_id` (the OTA's code
+the booking was imported under), or else on the property its Channex property is
+linked to. `is_replied` with `reply` becomes the response. Dedupe is on the
+channel's review id. Channex's documentation does not spell out the list
+endpoint's filter and paging parameters, so each row is also checked for the
+property it belongs to.
+
+**Airbnb hides a review until the host has reviewed the guest.** Channex marks
+those `is_hidden`. They are stored (`reviews.hidden_on_channel`), shown as
+*Hidden on Airbnb until you review the guest*, and nothing here replies to one,
+by hand or by the bot. The host's review of the guest
+(`POST /reviews/:id/guest_review`) is **not** sent from Habitat; it is done on
+Airbnb.
+
+**Replies go to the channel, once.** `ReviewService::respond()` posts through
+the adapter's `replyToReview()` (`CAPABILITY_REVIEW_REPLIES`) and marks the
+review responded only after the channel accepts. A refusal is kept with the
+channel's reason (`reply_status` *failed*, `reply_error`) and may be tried
+again. A second reply, a reply while one is posting, and a reply to a review
+the channel already shows a reply on are refused before anything is sent; the
+Channex adapter reads the review first and refuses if Channex says it is hidden
+or already replied.
+
+**Channels that cannot post replies:** Hostex (no reply endpoint is used),
+iCal, direct bookings and the simulated OTA adapters. A reply to one of their
+reviews is saved in Habitat only, and the screen says so in the channel's
+name: *Saved here only, not on Airbnb*.
+
+**The bot.** Each property is *Off* (the default; only a person with
+`reviews.auto_reply` turns it on), *Draft for approval* or *Automatic*, and only
+reviews left after it was switched on are answered. In Automatic the bot posts
+on its own only when nothing about the stay looks wrong (`ReviewIssues`): a
+score below 4.5/5 or 9/10; wording read as negative or a complaint (the
+configured AI's `analyseReview()` and the inbox's complaint word lists); a
+conversation handed to a person, or a bot reply held or failed; a `money_claim`
+or `complaint` topic; a refund, a cancellation by the host, or a booking or
+conversation tagged *incident* (staff notes have no incident flag of their
+own). Anything else waits as an agent proposal (`reply_to_review`) with the
+reasons on it, and the people who can reply to reviews are notified. Approving
+posts exactly the text shown. With no live AI the draft is a plain template and
+always waits.
+
+**Webhooks.** `App\Domain\Reviews\Jobs\ImportChannelReviews($channelAccountId,
+$externalReviewId = null, $externalPropertyId = null)` brings one review, one
+Channex property's reviews, or a connection's reviews in now. It is what a
+Channex `review` or `updated_review` webhook should dispatch, with the review id
+from `payload.id` and Channex's `property_id`.
 
 ## Payments
 
@@ -283,8 +485,30 @@ forgery risk, and refusing them would couple endpoint registration to DNS health
 
 `StoredRateProvider` reads rates from `exchange_rates` by pair and date, and
 derives the inverse rather than storing both halves, which would eventually
-drift apart. It is genuinely live against the table and genuinely *not*
-subscribed to a market feed, and the index endpoint says so.
+drift apart. A conversion never waits on a market feed: it reads the stored
+rate for its date, and the index endpoint says so (`is_live` false).
+
+What fills the table is the daily fetch (`currencies:fetch-rates`, twice a day,
+`ExchangeRateFetcher`). Each account picks its source in Settings > Currencies:
+
+- **Bank of Canada** (Valet API, free, no key). Every series is a currency in
+  Canadian dollars (`FXUSDCAD`); a pair without CAD is crossed through it.
+- **European Central Bank**, read through Frankfurter (`api.frankfurter.dev`,
+  free, no key). About thirty currencies.
+- **Manual**: nothing is fetched.
+
+Each rate is stored with its source and the date the source published it for,
+one row per pair per day. A failed fetch keeps every stored rate and records
+the error on the account, shown in Settings with the last updated time. A rate
+already recorded for that day by hand or by another source is never
+overwritten; when two accounts choose different sources for the same pair, the
+day's first rate is kept and labelled with its source.
+
+Staff can also type a rate for a pair. It wins over the fetched one for that
+account's display until cleared, and is labelled manual. It is display only:
+the accounting keeps converting at the dated, stored rate. The calendar's
+"Show prices in" converts for the screen only ("≈", rate and date); listings
+are priced, saved and pushed to channels in their own currency.
 
 The behaviour that matters is the refusal. A rate that is not known returns
 null, and a conversion against it fails with a message naming the pair and the
@@ -325,8 +549,10 @@ is served from a guessable public path.
 | Smart locks | No | `MockLockProvider` | `is_simulated`, `opens_a_real_door` |
 | AI drafting | No | `EchoAIProvider` | `is_ai_generated` |
 | Channel replies | Through Hostex only | `SimulatedOtaAdapter` elsewhere | `delivery.simulated`, `delivery.reason` |
+| Review replies | Through Channex (Messages & Reviews app) | Saved here only elsewhere | `reply_status`, `reply_note`, `posts_to_channel` |
 | Agent actions | Yes, through a connected channel | — | `was_autonomous`, `status`, `outcome` |
-| Exchange rates | Rates you record | No market feed | `is_live`, `simulation_reason` |
+| Booking change requests | A guest's request answered through Channex, after a person confirms; a host-initiated one is not supported by Channex | Saved adjustment, copied numbers and a link to the booking on Airbnb | `channel.supported`, `channel.notice`, `can_resolve` |
+| Exchange rates | Daily from the Bank of Canada or the ECB, or recorded by hand | — | source and date per rate, last error per account |
 | Identity verification | No | `LocalIdentityVerifier` | `is_simulated`, `requires_a_person` |
 | Webhooks | Yes | — | — |
 | Report webhooks | Yes | — | — |

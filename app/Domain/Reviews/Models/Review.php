@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Reviews\Models;
 
+use App\Domain\Agents\Models\AgentAction;
+use App\Domain\Channels\Models\ChannelAccount;
 use App\Domain\Guests\Models\Guest;
 use App\Domain\Listings\Models\Listing;
 use App\Domain\Properties\Models\Property;
@@ -29,6 +31,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * 10, and averaging them raw produces a number that means nothing — so a
  * normalised percentage is stored alongside the raw score, and every
  * comparison uses the percentage.
+ *
+ * ## Replies on the channel
+ *
+ * A reply written here is posted to the channel the review came from, and
+ * only counts as a response once the channel has accepted it
+ * (`reply_status` = posted). A channel that takes no replies keeps it here
+ * only (`local`), and the screen says so in the channel's name. Airbnb keeps
+ * a review hidden until the host has reviewed the guest (`hidden_on_channel`);
+ * nothing replies to one in that state, because there is nothing public to
+ * reply to yet.
  */
 class Review extends BaseModel
 {
@@ -47,12 +59,31 @@ class Review extends BaseModel
     /** Suppressed here. Untouched on the channel. */
     public const HIDDEN = 'hidden';
 
+    /** A reply is on its way to the channel. Nothing else may post meanwhile. */
+    public const REPLY_POSTING = 'posting';
+
+    /** The channel accepted the reply. It cannot be posted again. */
+    public const REPLY_POSTED = 'posted';
+
+    /** The channel refused it; `reply_error` says why. It may be tried again. */
+    public const REPLY_FAILED = 'failed';
+
+    /** Saved here only, because the channel takes no replies from us. */
+    public const REPLY_LOCAL = 'local';
+
+    /**
+     * Set by an import that found Airbnb had stopped hiding this review, so
+     * the caller can offer it to the bot. Not a column.
+     */
+    public bool $becameVisible = false;
+
     protected $fillable = [
         'organization_id', 'property_id', 'listing_id', 'reservation_id', 'guest_id',
         'direction', 'source', 'external_id', 'external_url',
         'rating', 'rating_scale', 'category_ratings',
         'title', 'public_comment', 'private_comment',
         'status', 'submitted_at', 'stay_date', 'metadata',
+        'channel_account_id', 'ota', 'rating_value', 'hidden_on_channel',
     ];
 
     protected function casts(): array
@@ -61,10 +92,14 @@ class Review extends BaseModel
             'rating' => 'integer',
             'rating_scale' => 'integer',
             'rating_percent' => 'integer',
+            'rating_value' => 'float',
+            'hidden_on_channel' => 'boolean',
             'category_ratings' => 'array',
             'metadata' => 'array',
             'submitted_at' => 'immutable_datetime',
             'responded_at' => 'immutable_datetime',
+            'reply_posted_at' => 'immutable_datetime',
+            'auto_reply_considered_at' => 'immutable_datetime',
             'stay_date' => 'immutable_date',
         ];
     }
@@ -80,10 +115,14 @@ class Review extends BaseModel
     {
         // Kept in step on every write rather than computed on read, so a query
         // can sort and average by it without loading every row.
+        // The exact score where the channel gave one with decimals, so 8.8
+        // out of 10 is 88% and not 90%.
         static::saving(function (Review $review): void {
-            $review->rating_percent = $review->rating === null || (int) $review->rating_scale <= 0
+            $score = $review->rating_value ?? $review->rating;
+
+            $review->rating_percent = $score === null || (int) $review->rating_scale <= 0
                 ? null
-                : (int) round((int) $review->rating / (int) $review->rating_scale * 100);
+                : (int) round((float) $score / (int) $review->rating_scale * 100);
         });
     }
 
@@ -110,6 +149,17 @@ class Review extends BaseModel
     public function responder(): BelongsTo
     {
         return $this->belongsTo(User::class, 'responded_by_id');
+    }
+
+    public function channelAccount(): BelongsTo
+    {
+        return $this->belongsTo(ChannelAccount::class);
+    }
+
+    /** The bot's draft or reply for this review, if it made one. */
+    public function replyAction(): BelongsTo
+    {
+        return $this->belongsTo(AgentAction::class, 'reply_action_id');
     }
 
     public function scopeFromGuests(Builder $query): Builder
@@ -154,6 +204,60 @@ class Review extends BaseModel
     public function hasResponse(): bool
     {
         return ! blank($this->response);
+    }
+
+    /**
+     * The score on a five-point scale, exactly, or null without one.
+     */
+    public function scoreOutOfFive(): ?float
+    {
+        $score = $this->rating_value ?? $this->rating;
+
+        if ($score === null || (int) $this->rating_scale <= 0) {
+            return null;
+        }
+
+        return round((float) $score / (int) $this->rating_scale * 5, 2);
+    }
+
+    /**
+     * The score as the channel shows it: "8.8" or "4", never "8.80".
+     */
+    public function scoreLabel(): ?string
+    {
+        $score = $this->rating_value ?? $this->rating;
+
+        if ($score === null) {
+            return null;
+        }
+
+        return rtrim(rtrim(number_format((float) $score, 2, '.', ''), '0'), '.');
+    }
+
+    /**
+     * The site the guest wrote on, in its own name: "Airbnb", not "airbnb".
+     * Null for a review typed in by hand.
+     */
+    public function channelLabel(): ?string
+    {
+        $key = mb_strtolower((string) ($this->ota ?? $this->source));
+
+        return match ($key) {
+            '', 'direct' => null,
+            'airbnb' => 'Airbnb',
+            'booking.com', 'booking_com', 'bookingcom' => 'Booking.com',
+            'expedia' => 'Expedia',
+            'vrbo' => 'Vrbo',
+            'channex' => 'Channex',
+            'hostex' => 'Hostex',
+            default => ucfirst($key),
+        };
+    }
+
+    /** Whether a reply has reached the channel, or is on its way there. */
+    public function replyIsOnChannel(): bool
+    {
+        return in_array($this->reply_status, [self::REPLY_POSTED, self::REPLY_POSTING], true);
     }
 
     public function isNegative(int $below = 70): bool

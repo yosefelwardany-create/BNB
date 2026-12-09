@@ -15,6 +15,7 @@ import type {
   Reservation,
 } from '@/api/types'
 import { AgentActionQueue } from '@/components/AgentActionQueue'
+import { AgentLearning } from '@/components/AgentLearning'
 import { BotAvatarGlyph } from '@/components/BotAvatarGlyph'
 import { hasBotAvatar } from '@/lib/botAvatars'
 import { AgentActivityLog } from '@/components/AgentActivityLog'
@@ -25,6 +26,7 @@ import { Chip } from '@/components/Chip'
 import { PropertyHelpers } from '@/components/PropertyHelpers'
 import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
+import { formatClock } from '@/lib/datetime'
 
 interface AskResult {
   data: {
@@ -197,6 +199,12 @@ function AgentPanels({
             expires, and an expired proposal is a job somebody still has to do.
           */}
           <AgentActionQueue propertyId={property.id} />
+          {/*
+            What it proposes to learn from finished conversations. Beside the
+            queue because it is also waiting on a person, and above the
+            knowledge base because an approval writes there.
+          */}
+          <AgentLearning propertyId={property.id} />
           <PropertyKnowledgeBase propertyId={property.id} mayEdit={mayConfigure} />
           <AgentKnowledge propertyId={property.id} mayEdit={mayConfigure} />
           <PropertyHelpers propertyId={property.id} mayEdit={mayConfigure} />
@@ -1235,12 +1243,12 @@ function AskRow({ ask }: { ask: AgentAsk }) {
 
       <p className="small faint">
         {ask.bot_name ?? ask.endpoint_host ?? 'the webhook'}
-        {ask.asked_at !== null && <> · sent {new Date(ask.asked_at).toLocaleTimeString()}</>}
+        {ask.asked_at !== null && <> · sent {formatClock(ask.asked_at)}</>}
         {ask.is_waiting && ask.expires_at !== null && (
-          <> · gives up at {new Date(ask.expires_at).toLocaleTimeString()}</>
+          <> · gives up at {formatClock(ask.expires_at)}</>
         )}
         {ask.answered_at !== null && (
-          <> · back at {new Date(ask.answered_at).toLocaleTimeString()}</>
+          <> · back at {formatClock(ask.answered_at)}</>
         )}
       </p>
 

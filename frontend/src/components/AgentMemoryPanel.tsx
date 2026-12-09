@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
+import { formatMoment } from '@/lib/datetime'
 
 export function AgentMemoryPanel({ propertyId, onForget }: { propertyId: string; onForget?: () => void }) {
   const [open, setOpen] = useState(false)
@@ -32,7 +33,7 @@ export function AgentMemoryPanel({ propertyId, onForget }: { propertyId: string;
       {(notes.isError || forget.isError) && <p role="alert">Saved memory could not be updated. Please try again.</p>}
       {notes.data?.data.length === 0 && <p>No saved notes yet.</p>}
       {notes.data?.data.map((note) => <div key={note.id} className="bordered p-2 stack">
-        <time className="faint">{new Date(note.created_at).toLocaleString()}</time>
+        <time className="faint">{formatMoment(note.created_at)}</time>
         <p className="agent-memory__content">{note.content}</p>
         <button type="button" className="btn btn--sm btn--ghost" disabled={forget.isPending} onClick={() => forget.mutate(note.id)}>Forget this note</button>
       </div>)}

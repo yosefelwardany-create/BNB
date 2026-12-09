@@ -19,11 +19,13 @@ use App\Domain\Integrations\DataObjects\ChannelListingPayload;
 use App\Domain\Integrations\DataObjects\ChannelMessagePayload;
 use App\Domain\Integrations\DataObjects\ChannelRateUpdate;
 use App\Domain\Integrations\DataObjects\ChannelReservationPayload;
+use App\Domain\Integrations\DataObjects\ChannelReviewPayload;
 use App\Domain\Integrations\DataObjects\ChannelSyncResult;
 use App\Domain\Integrations\DataObjects\WebhookEnvelope;
 use App\Domain\Integrations\Exceptions\ChannexRequestException;
 use App\Domain\Integrations\Support\ChannexClient;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Reservations\Models\Reservation;
 use App\Support\Money\Money;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
@@ -86,13 +88,24 @@ use Illuminate\Support\Facades\Log;
  * into the same thread ({@see sendMessage()}), so the guest reads it where they
  * wrote.
  *
+ * ## Reviews
+ *
+ * The same app — Channex calls it Messages & Reviews — relays reviews from
+ * Airbnb, Booking.com and Expedia. They are read per Channex property
+ * ({@see importReviews()}), so a property without the app is named rather
+ * than taking every other property's reviews down with it, and a reply goes
+ * to `POST /reviews/:id/reply` ({@see replyToReview()}). Airbnb keeps a
+ * guest's review hidden until the host has reviewed the guest; Channex marks
+ * those `is_hidden`, and nothing here replies to one.
+ *
  * ## What it does not claim
  *
- * Publishing a listing, modifying or cancelling a booking, and reviews are
- * absent. Channex has endpoints in some of those areas, but nothing here has
- * been written or tested against them, and an adapter that claims a
- * capability it has not implemented puts a button on a screen that cannot
- * work.
+ * Publishing a listing and modifying or cancelling a booking are absent.
+ * Channex has endpoints in some of those areas, but nothing here has been
+ * written or tested against them, and an adapter that claims a capability it
+ * has not implemented puts a button on a screen that cannot work. The host's
+ * review of the guest (`POST /reviews/:id/guest_review`) is not sent from
+ * here either.
  */
 class ChannexChannelAdapter extends AbstractChannelAdapter implements AcknowledgesReservations, ImportsConversations, KeepsStayRulesOnRates, PushesAriInBatches, PushesOnlyChanges
 {
@@ -115,6 +128,17 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
     /** What Channex's 403 on a message thread means, in an operator's words. */
     private const NO_MESSAGES_APP = 'Channex\'s Messages app is not installed on this property. Install it in Channex, under Applications, to bring guest messages in and send replies.';
 
+    /** What Channex's 403 on the reviews endpoints means. */
+    public const NO_REVIEWS_APP = 'Channex\'s Messages & Reviews app is not installed on this property. Install it in Channex, under Applications, to bring reviews in and post replies.';
+
+    /**
+     * How far behind the last pull reviews are read again. Airbnb holds a
+     * review hidden for up to fourteen days and a reply can be written on the
+     * channel at any time, so a review already here is re-read for a month
+     * to catch both.
+     */
+    private const REVIEW_LOOKBACK_DAYS = 30;
+
     /**
      * What went wrong reading conversations, for the pull's report. Reset at
      * the start of each read.
@@ -134,10 +158,40 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
     public ?string $conversationsUnavailable = null;
 
     /**
+     * Why the last review read found nothing, when every property said the
+     * Messages & Reviews app is missing: a skipped stage, not a failure.
+     */
+    public ?string $reviewsUnavailable = null;
+
+    /**
+     * Properties the last review read could not open, as operator sentences.
+     *
+     * @var list<string>
+     */
+    public array $reviewIssues = [];
+
+    /**
      * What an Airbnb inquiry's reservation id starts with, before the
      * Channex live-feed event it came from.
      */
     public const INQUIRY = 'inquiry:';
+
+    /** How many inquiries Channex is asked for at a time, and how many pages at most. */
+    private const INQUIRY_PAGE_SIZE = 50;
+
+    private const INQUIRY_PAGES = 10;
+
+    /** New threads left out of the last read for being quiet two months or more. */
+    public int $quietThreadCount = 0;
+
+    /**
+     * Airbnb inquiries the last read of conversations found described only
+     * in a thread's system line, because the live feed did not give them.
+     * The puller keeps them as inquiries before recording the messages.
+     *
+     * @var list<ChannelReservationPayload>
+     */
+    public array $threadInquiries = [];
 
     public function key(): string
     {
@@ -183,6 +237,18 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             // Through the Messages app's threads; a property without the app
             // is told so rather than shown an empty inbox.
             self::CAPABILITY_MESSAGING,
+            // Through the same app (Messages & Reviews): reviews are read
+            // hourly and a reply is posted to the review on the OTA.
+            self::CAPABILITY_REVIEWS,
+            self::CAPABILITY_REVIEW_REPLIES,
+            // A guest's Airbnb change request (`alteration_request` in the
+            // live feed), accepted or declined through `live_feed/{id}/resolve`
+            // — only ever after a person confirms it ({@see resolveAlteration()}).
+            self::CAPABILITY_RESOLVE_ALTERATIONS,
+            // An Airbnb inquiry answered through the same `resolve`: a
+            // pre-approval or a special offer, only after a person confirms
+            // ({@see answerInquiry()}). There is no decline.
+            self::CAPABILITY_ANSWER_INQUIRIES,
 
             /*
              * Deliberately absent:
@@ -193,12 +259,18 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
              *
              * MODIFY/CANCEL_RESERVATIONS — a booking belongs to the OTA that
              * took it. Channex relays changes to us, not the other way round.
+             * That includes a change the host wants: Channex documents no
+             * host-initiated alteration (only resolving the guest's own, and
+             * `cancel` for one the host started on Airbnb), so a change staff
+             * work out in Habitat is placed on Airbnb by a person, and Airbnb
+             * sends it to the guest.
              *
-             * REVIEWS, WEBHOOKS — Channex has endpoints for these and neither
-             * is implemented here. Claiming them would put buttons on screens
-             * that cannot work. Inbound bookings and messages are read on the
-             * five-minute pull: bookings from the revisions feed, which is
-             * what Channex recommends over webhooks for a PMS.
+             * WEBHOOKS — Channex is asked to say when a booking or message
+             * arrives ({@see ChannexWebhooks}), but the capability names a
+             * generic inbound route this adapter does not serve. Inbound
+             * bookings and messages are still read on the five-minute pull:
+             * bookings from the revisions feed, which is what Channex
+             * recommends over webhooks for a PMS.
              */
         ];
     }
@@ -592,7 +664,7 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             $feed,
         )));
 
-        return [...$this->existingBookings($account, $client, $since === null, $waiting), ...$feed, ...$this->inquiries($client)];
+        return [...$this->existingBookings($account, $client, $since === null, $waiting), ...$feed, ...$this->inquiries($client, $account)];
     }
 
     /**
@@ -607,35 +679,87 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
      *
      * Never acknowledged: there is nothing in Channex's feed to acknowledge.
      *
+     * A busy account can take more than one page of inquiries between two
+     * pulls. A page is read past the first only while the one before was
+     * full, none of it was known here already and its stays are not all
+     * over: then there may be newer inquiries further down that nothing
+     * else would bring in. At most {@see INQUIRY_PAGES} pages.
+     *
      * @return list<ChannelReservationPayload>
      */
-    private function inquiries(ChannexClient $client): array
+    private function inquiries(ChannexClient $client, ChannelAccount $account): array
     {
-        try {
-            $body = $client->get('live_feed', [
-                'filter' => ['event' => 'inquiry'],
-                'order' => ['inserted_at' => 'desc'],
-                'pagination' => ['page' => 1, 'limit' => 50],
-            ]);
-        } catch (ChannexRequestException $e) {
-            // The bookings are what this pull is for; inquiries wait for the
-            // next one.
-            Log::warning('Could not read Channex inquiries.', ['error' => $e->getMessage()]);
-
-            return [];
-        }
-
         $payloads = [];
 
-        foreach (ChannexClient::records($body) as $event) {
-            $payload = $this->inquiry($event);
+        for ($page = 1; $page <= self::INQUIRY_PAGES; $page++) {
+            try {
+                $body = $client->get('live_feed', [
+                    'filter' => ['event' => 'inquiry'],
+                    'order' => ['inserted_at' => 'desc'],
+                    'pagination' => ['page' => $page, 'limit' => self::INQUIRY_PAGE_SIZE],
+                ]);
+            } catch (ChannexRequestException $e) {
+                // The bookings are what this pull is for; inquiries wait for
+                // the next one.
+                Log::warning('Could not read Channex inquiries.', ['error' => $e->getMessage(), 'page' => $page]);
 
-            if ($payload !== null) {
-                $payloads[] = $payload;
+                break;
+            }
+
+            $events = ChannexClient::records($body);
+            $readable = [];
+
+            foreach ($events as $event) {
+                $payload = $this->inquiry($event);
+
+                if ($payload !== null) {
+                    $readable[] = $payload;
+                }
+            }
+
+            $payloads = [...$payloads, ...$readable];
+
+            if (count($events) < self::INQUIRY_PAGE_SIZE || $readable === []) {
+                break;
+            }
+
+            $known = Reservation::query()
+                ->where('channel_account_id', $account->getKey())
+                ->whereIn('external_reservation_id', array_map(
+                    static fn (ChannelReservationPayload $payload): string => $payload->externalReservationId,
+                    $readable,
+                ))
+                ->exists();
+
+            if ($known) {
+                break;
             }
         }
 
         return $payloads;
+    }
+
+    /**
+     * The inquiry a Channex `inquiry` webhook is about, read from the
+     * webhook itself, so it is in the inbox within seconds rather than at the
+     * next pull. Null when the body does not carry one this can read.
+     *
+     * @param  array<string, mixed>  $body  the webhook's whole body
+     */
+    public function inquiryFromWebhook(array $body): ?ChannelReservationPayload
+    {
+        $details = is_array($body['payload'] ?? null) ? $body['payload'] : [];
+        $id = $this->str($details, 'live_feed_event_id');
+
+        if ($id === null) {
+            return null;
+        }
+
+        return $this->inquiry([
+            'id' => $id,
+            'inserted_at' => $this->str($body, 'timestamp'),
+            'payload' => $details,
+        ]);
     }
 
     /**
@@ -672,7 +796,12 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             checkOut: new DateTimeImmutable($departure),
             currency: $currency,
             totalAmount: 0,
-            payoutAmount: $this->minorUnits($details['payout_amount'] ?? null, $currency),
+            // Channex's live feed names it `payout_amount`; its system line
+            // about the same inquiry says `expected_payout_amount_accurate`.
+            payoutAmount: $this->minorUnits(
+                $details['payout_amount'] ?? $details['expected_payout_amount_accurate'] ?? $details['expected_payout_amount'] ?? null,
+                $currency,
+            ),
             adults: max(1, $this->int($details, 'number_of_adults') ?? $this->int($details, 'number_of_guests') ?? 1),
             children: $this->int($details, 'number_of_children') ?? 0,
             infants: $this->int($details, 'number_of_infants') ?? 0,
@@ -841,6 +970,8 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
     {
         $this->readIssues = [];
         $this->unmappedConversationCount = 0;
+        $this->quietThreadCount = 0;
+        $this->threadInquiries = [];
         $this->conversationsUnavailable = null;
 
         $client = $this->client($account);
@@ -882,6 +1013,10 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             $from = $isNew && $since !== null ? CarbonImmutable::now()->subDays(60) : $since;
 
             if ($threadId === null || ($from !== null && $lastMessageAt !== null && $lastMessageAt < $from)) {
+                if ($isNew && $from !== null) {
+                    $this->quietThreadCount++;
+                }
+
                 continue;
             }
 
@@ -907,10 +1042,20 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
                 continue;
             }
 
-            if (! in_array($threadId, $known, true) && $anchor['reservation'] === null && $anchor['room_type'] === null) {
-                $this->unmappedConversationCount++;
+            /*
+             * New, and no room linked here can be named for it: an Airbnb
+             * inquiry in a property with several rooms, whose live-feed event
+             * could not be read and whose system line names no room. It used
+             * to be counted and dropped, so a guest asking about a room never
+             * appeared anywhere. It is brought in on its property instead,
+             * marked as needing its room chosen, and handed to a person
+             * ({@see ChannelMessageImporter}); a later pull that can place it
+             * puts it on its room.
+             */
+            $placeOnProperty = ! in_array($threadId, $known, true) && $anchor['reservation'] === null && $anchor['room_type'] === null;
 
-                continue;
+            if ($placeOnProperty) {
+                $this->unmappedConversationCount++;
             }
 
             foreach ($rows as $row) {
@@ -933,6 +1078,8 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
                     sentAt: $sentAt,
                     attachments: array_filter([
                         'listing_id' => $anchor['room_type'],
+                        'channel_property_id' => $placeOnProperty ? $this->str($thread, 'property_id') : null,
+                        'needs_mapping' => $placeOnProperty ? 'room' : null,
                         // In the inbox's words for the OTA, not Channex's
                         // ("BookingCom", "AirBNB").
                         'source_channel' => match (mb_strtolower((string) $this->str($thread, 'provider'))) {
@@ -943,6 +1090,10 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
                         },
                         'guest_name' => $this->str($thread, 'title'),
                         'sender_role' => $sender === 'guest' ? 'guest' : 'host',
+                        // Airbnb's own thread id, for "Open on Airbnb". Not
+                        // in Channex's documented thread; read only if a
+                        // thread's meta carries one.
+                        'ota_thread_id' => $this->otaThreadId($thread),
                     ], static fn (mixed $value): bool => $value !== null),
                 );
             }
@@ -951,6 +1102,28 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
         usort($messages, fn ($a, $b) => ($a->sentAt?->getTimestamp() ?? 0) <=> ($b->sentAt?->getTimestamp() ?? 0));
 
         return $messages;
+    }
+
+    /**
+     * The OTA's own id for a thread, when its meta names one. Channex's
+     * documentation lists no such field, so this is read defensively and
+     * only a plain number (Airbnb's thread ids are) is taken.
+     *
+     * @param  array<string, mixed>  $thread
+     */
+    private function otaThreadId(array $thread): ?string
+    {
+        $meta = is_array($thread['meta'] ?? null) ? $thread['meta'] : [];
+
+        foreach (['ota_message_thread_id', 'ota_thread_id', 'thread_id'] as $key) {
+            $value = $meta[$key] ?? null;
+
+            if ((is_string($value) || is_int($value)) && preg_match('/^\d{4,20}$/', (string) $value) === 1) {
+                return (string) $value;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -1086,6 +1259,25 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             $roomType = is_array($details) ? $this->str($details, 'room_type_id') : null;
 
             if ($roomType !== null) {
+                // The live feed did not give the inquiry; the system line
+                // describes it, dates and payout included, so it is kept
+                // from there ({@see $threadInquiries}).
+                if ($inquiry === null) {
+                    $found = $this->inquiry([
+                        'id' => $eventId ?? 'thread:'.$this->str($thread, 'id'),
+                        'inserted_at' => $this->str($row, 'inserted_at'),
+                        'payload' => [
+                            'status' => $this->str($details, 'status') ?? $this->str($row['meta'], 'status'),
+                            'message_thread_id' => $this->str($thread, 'id'),
+                            'booking_details' => $details,
+                        ],
+                    ]);
+
+                    if ($found !== null) {
+                        $this->threadInquiries[] = $found;
+                    }
+                }
+
                 return ['reservation' => $inquiry['reservation'] ?? null, 'room_type' => $roomType];
             }
         }
@@ -1136,6 +1328,262 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
         return $lines === [] ? null : implode("\n", $lines);
     }
 
+    // ------------------------------------------------------------------
+    // Booking history and guests' change requests
+    // ------------------------------------------------------------------
+
+    /**
+     * Every revision of one Channex booking, oldest first, from the revisions
+     * list (Channex's certification refuses the bookings endpoints).
+     *
+     * @return list<array<string, mixed>> flattened booking revisions
+     *
+     * @throws ChannexRequestException
+     */
+    public function bookingRevisions(ChannelAccount $account, string $bookingId): array
+    {
+        $rows = $this->client($account)->all('booking_revisions', [
+            'filter' => ['booking_id' => $bookingId],
+        ]);
+
+        $rows = array_values(array_filter(
+            $rows,
+            fn (array $row): bool => ($this->str($row, 'booking_id') ?? $bookingId) === $bookingId,
+        ));
+
+        usort($rows, fn (array $a, array $b): int => strcmp(
+            (string) ($this->str($a, 'inserted_at') ?? ''),
+            (string) ($this->str($b, 'inserted_at') ?? ''),
+        ));
+
+        return $rows;
+    }
+
+    /**
+     * The Channex booking a message thread belongs to, read from the thread
+     * itself. Null when the thread names none or cannot be read.
+     */
+    public function bookingIdOfThread(ChannelAccount $account, string $threadId): ?string
+    {
+        try {
+            $body = $this->client($account)->get('message_threads/'.$threadId);
+        } catch (ChannexRequestException) {
+            return null;
+        }
+
+        $data = is_array($body['data'] ?? null) ? $body['data'] : [];
+        $id = $data['relationships']['booking']['data']['id'] ?? $data['attributes']['booking_id'] ?? null;
+
+        return is_string($id) && $id !== '' ? $id : null;
+    }
+
+    /**
+     * Guests' change requests in Channex's live feed, newest first: one page
+     * of them, which is more than arrive between two pulls.
+     *
+     * @return list<array<string, mixed>> flattened live-feed events
+     *
+     * @throws ChannexRequestException
+     */
+    public function alterationRequestEvents(ChannelAccount $account): array
+    {
+        $body = $this->client($account)->get('live_feed', [
+            'filter' => ['event' => 'alteration_request'],
+            'order' => ['inserted_at' => 'desc'],
+            'pagination' => ['page' => 1, 'limit' => self::INQUIRY_PAGE_SIZE],
+        ]);
+
+        // Checked, not assumed: a feed that ignored the filter would otherwise
+        // turn every inquiry into a change request.
+        return array_values(array_filter(
+            ChannexClient::records($body),
+            static fn (array $event): bool => ($event['event'] ?? null) === 'alteration_request',
+        ));
+    }
+
+    /**
+     * One live-feed event, flattened, or null when Channex has none by that id.
+     *
+     * @return array<string, mixed>|null
+     *
+     * @throws ChannexRequestException
+     */
+    public function liveFeedEvent(ChannelAccount $account, string $eventId): ?array
+    {
+        try {
+            $read = $this->client($account)->get('live_feed/'.$eventId);
+        } catch (ChannexRequestException $e) {
+            if ($e->errorCode === 404) {
+                return null;
+            }
+
+            throw $e;
+        }
+
+        $data = is_array($read['data'] ?? null) ? $read['data'] : [];
+        $attributes = is_array($data['attributes'] ?? null) ? $data['attributes'] : [];
+
+        return $attributes === [] ? null : $attributes + ['id' => $data['id'] ?? $eventId];
+    }
+
+    /**
+     * Answer an Airbnb inquiry's live-feed event, as a person decided:
+     * `{"type":"preapproval","block_instant_booking":true}`, or
+     * `{"type":"special_offer","total_price":450}` where the price is the
+     * whole stay (nights and cleaning, not taxes) as a whole number in the
+     * listing's currency. Channex offers no decline, and an offer cannot be
+     * withdrawn or changed afterwards.
+     *
+     * @return array<string, mixed>
+     */
+    public function answerInquiry(ChannelAccount $account, string $eventId, ?int $specialOfferTotal = null): array
+    {
+        $resolution = $specialOfferTotal === null
+            ? ['type' => 'preapproval', 'block_instant_booking' => true]
+            : ['type' => 'special_offer', 'total_price' => $specialOfferTotal];
+
+        return $this->client($account)->post('live_feed/'.$eventId.'/resolve', ['resolution' => $resolution]);
+    }
+
+    /**
+     * Accept or decline a guest's change request.
+     *
+     * `{"resolution": {"accept": "accept"}}` or `"decline"`: for an alteration
+     * Channex takes a string, not the boolean a request to book takes. Called
+     * only after a person confirmed it in Habitat; nothing here answers a
+     * guest on its own.
+     *
+     * @return array<string, mixed> Channex's answer
+     *
+     * @throws ChannexRequestException
+     */
+    public function resolveAlteration(ChannelAccount $account, string $eventId, bool $accept): array
+    {
+        return $this->client($account)->post('live_feed/'.$eventId.'/resolve', [
+            'resolution' => ['accept' => $accept ? 'accept' : 'decline'],
+        ]);
+    }
+
+    /**
+     * A booking in Channex's booking-revision format, as the reservation
+     * screens read it: its dates, guests, total, nightly rate and payout.
+     *
+     * Used for a booking revision and for the booking an alteration request
+     * carries (`payload.bms`), which Channex gives in the same format. The
+     * nightly rate is the nightly prices (`rooms[].days`) added up and divided
+     * by the nights where Channex gives them, and the total divided by the
+     * nights where it does not. The payout is the total less `ota_commission`
+     * where Channex gives the commission.
+     *
+     * @param  array<string, mixed>  $revision
+     * @return array{booking_id: ?string, revision_id: ?string, ota_reservation_code: ?string, ota_name: ?string, status: ?string, check_in: ?string, check_out: ?string, nights: ?int, guests: ?int, currency: ?string, total: ?int, nightly_rate: ?int, nightly_basis: ?string, payout: ?int, inserted_at: ?string, message_thread_id: ?string}
+     */
+    public static function stayOf(array $revision): array
+    {
+        $revision = self::unwrapRecord($revision);
+        $str = static fn (array $row, string $key): ?string => is_string($row[$key] ?? null) && $row[$key] !== '' ? $row[$key] : null;
+        $int = static fn (array $row, string $key): ?int => is_numeric($row[$key] ?? null) ? (int) $row[$key] : null;
+
+        $rooms = array_values(array_filter(is_array($revision['rooms'] ?? null) ? $revision['rooms'] : [], 'is_array'));
+        $first = $rooms[0] ?? [];
+        $checkIn = $str($revision, 'arrival_date') ?? $str($first, 'checkin_date');
+        $checkOut = $str($revision, 'departure_date') ?? $str($first, 'checkout_date');
+        $currency = $str($revision, 'currency');
+        $currency = $currency !== null && preg_match('/^[A-Za-z]{3}$/', $currency) === 1 ? strtoupper($currency) : null;
+
+        $occupancy = is_array($revision['occupancy'] ?? null) ? $revision['occupancy'] : [];
+        $adults = $int($occupancy, 'adults');
+        $children = $int($occupancy, 'children');
+        $guests = $adults === null && $children === null ? null : (int) $adults + (int) $children;
+
+        $nights = null;
+        if ($checkIn !== null && $checkOut !== null) {
+            try {
+                $nights = (int) CarbonImmutable::parse($checkIn)->diffInDays(CarbonImmutable::parse($checkOut));
+            } catch (\Throwable) {
+                $nights = null;
+            }
+        }
+
+        $total = $currency === null ? null : self::decimalMinor($revision['amount'] ?? null, $currency);
+
+        $days = null;
+        foreach ($rooms as $room) {
+            foreach (is_array($room['days'] ?? null) ? $room['days'] : [] as $price) {
+                $minor = $currency === null ? null : self::decimalMinor($price, $currency);
+                if ($minor !== null) {
+                    $days = ($days ?? 0) + $minor;
+                }
+            }
+        }
+
+        $rate = null;
+        $basis = null;
+        if ($nights !== null && $nights > 0) {
+            if ($days !== null) {
+                $rate = (int) round($days / $nights, 0, PHP_ROUND_HALF_UP);
+                $basis = 'nightly_prices';
+            } elseif ($total !== null) {
+                $rate = (int) round($total / $nights, 0, PHP_ROUND_HALF_UP);
+                $basis = 'total';
+            }
+        }
+
+        $commission = $currency === null ? null : self::decimalMinor($revision['ota_commission'] ?? null, $currency);
+
+        return [
+            'booking_id' => $str($revision, 'booking_id'),
+            'revision_id' => $str($revision, 'id'),
+            'ota_reservation_code' => $str($revision, 'ota_reservation_code'),
+            'ota_name' => $str($revision, 'ota_name'),
+            'status' => $str($revision, 'status'),
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
+            'nights' => $nights,
+            'guests' => $guests,
+            'currency' => $currency,
+            'total' => $total,
+            'nightly_rate' => $rate,
+            'nightly_basis' => $basis,
+            'payout' => $total !== null && $commission !== null ? $total - $commission : null,
+            'inserted_at' => $str($revision, 'inserted_at'),
+            'message_thread_id' => $str($revision, 'message_thread_id'),
+        ];
+    }
+
+    /**
+     * A record that may still be wrapped the way Channex sends one
+     * (`{data: {id, attributes}}` or `{id, attributes}`), flattened.
+     *
+     * @param  array<string, mixed>  $record
+     * @return array<string, mixed>
+     */
+    private static function unwrapRecord(array $record): array
+    {
+        if (is_array($record['data'] ?? null) && ! array_is_list($record['data'])) {
+            $record = $record['data'];
+        }
+
+        if (is_array($record['attributes'] ?? null)) {
+            return $record['attributes'] + array_intersect_key($record, array_flip(['id', 'type']));
+        }
+
+        return $record;
+    }
+
+    private static function decimalMinor(mixed $amount, string $currency): ?int
+    {
+        if (! is_string($amount) && ! is_int($amount) && ! is_float($amount)) {
+            return null;
+        }
+
+        try {
+            return Money::fromDecimal(is_float($amount) ? (string) $amount : $amount, $currency)->minorUnits;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     /**
      * A Channex timestamp, which is UTC and written without a zone.
      *
@@ -1154,6 +1602,314 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
         } catch (\Exception) {
             return null;
         }
+    }
+
+    /**
+     * Guests' reviews, from each Channex property linked here.
+     *
+     * One read per property rather than one for the account, because the
+     * Messages & Reviews app is installed per property: a property without it
+     * answers 403 and is named in {@see $reviewIssues}, and the others still
+     * come in. When every property answers 403 the read is reported as
+     * unavailable rather than failed.
+     *
+     * Newest first, stopping once a page is wholly older than the last pull
+     * less {@see REVIEW_LOOKBACK_DAYS}: a review already here is read again
+     * for a month, so one Airbnb was hiding, or one answered on Airbnb
+     * itself, is brought up to date.
+     *
+     * @return list<ChannelReviewPayload>
+     */
+    public function importReviews(ChannelAccount $account, ?DateTimeImmutable $since = null): array
+    {
+        $this->reviewsUnavailable = null;
+        $this->reviewIssues = [];
+
+        $client = $this->client($account);
+        $cutoff = $since === null ? null : CarbonImmutable::instance($since)->subDays(self::REVIEW_LOOKBACK_DAYS);
+        $properties = $this->linkedProperties($account);
+        $missingApp = 0;
+        $payloads = [];
+
+        foreach ($properties as $propertyId => $name) {
+            try {
+                $rows = $this->reviewRows($client, $propertyId, $cutoff);
+            } catch (ChannexRequestException $e) {
+                if ($e->errorCode === 403) {
+                    $missingApp++;
+                    $this->reviewIssues[] = sprintf('%s: %s', $name, self::NO_REVIEWS_APP);
+
+                    continue;
+                }
+
+                throw $e;
+            }
+
+            foreach ($rows as $row) {
+                // The filter is Channex's; a row for another property is
+                // read with that property instead, never twice.
+                $rowProperty = $this->str($row, 'property_id');
+
+                if ($rowProperty !== null && $rowProperty !== $propertyId) {
+                    continue;
+                }
+
+                $payload = $this->review($row, $propertyId);
+
+                if ($payload !== null) {
+                    $payloads[$payload->externalReviewId] = $payload;
+                }
+            }
+        }
+
+        if ($properties !== [] && $missingApp === count($properties)) {
+            $this->reviewsUnavailable = self::NO_REVIEWS_APP;
+            $this->reviewIssues = [];
+        }
+
+        return array_values($payloads);
+    }
+
+    /**
+     * Every review of one Channex property, read now: what a `review` webhook
+     * for that property asks for when it names no single review.
+     *
+     * @return list<ChannelReviewPayload>
+     *
+     * @throws ChannexRequestException
+     */
+    public function reviewsForProperty(ChannelAccount $account, string $propertyId): array
+    {
+        $payloads = [];
+
+        foreach ($this->reviewRows($this->client($account), $propertyId, null) as $row) {
+            $payload = $this->review($row, $propertyId);
+
+            if ($payload !== null && ($payload->externalPropertyId === null || $payload->externalPropertyId === $propertyId)) {
+                $payloads[] = $payload;
+            }
+        }
+
+        return $payloads;
+    }
+
+    /**
+     * One review, read now: what a `review` webhook names.
+     *
+     * Null when Channex no longer has it.
+     *
+     * @throws ChannexRequestException
+     */
+    public function reviewById(ChannelAccount $account, string $reviewId): ?ChannelReviewPayload
+    {
+        try {
+            $body = $this->client($account)->get('reviews/'.$reviewId);
+        } catch (ChannexRequestException $e) {
+            if ($e->errorCode === 404) {
+                return null;
+            }
+
+            throw $e;
+        }
+
+        $data = $body['data'] ?? null;
+        $row = is_array($data) ? (ChannexClient::records(['data' => [$data]])[0] ?? null) : null;
+
+        return $row === null ? null : $this->review($row, $this->str($row, 'property_id'));
+    }
+
+    /**
+     * Post the host's reply to a guest's review.
+     *
+     * The review is read first, and a reply is refused when Channex says one
+     * is already there or that Airbnb is still hiding the review: a review is
+     * answered once, and a hidden one has nothing public to answer yet. Only
+     * then is `POST /reviews/:id/reply` sent, with Channex's documented body.
+     */
+    public function replyToReview(ChannelAccount $account, string $externalReviewId, string $reply): ChannelSyncResult
+    {
+        $client = $this->client($account);
+
+        try {
+            $current = $this->reviewById($account, $externalReviewId);
+        } catch (ChannexRequestException $e) {
+            return $this->reviewFailure($e);
+        }
+
+        if ($current === null) {
+            return ChannelSyncResult::permanentFailure('review_missing', 'Channex no longer has this review, so the reply could not be posted.');
+        }
+
+        if ($current->isHidden) {
+            return ChannelSyncResult::permanentFailure(
+                'review_hidden',
+                'Airbnb is keeping this review hidden until you have reviewed the guest. It can be answered once it is public.',
+            );
+        }
+
+        if ($current->isReplied) {
+            return ChannelSyncResult::permanentFailure(
+                'already_replied',
+                'This review already has a reply on the channel. A review is answered once.',
+                array_filter(['reply' => $current->response]),
+            );
+        }
+
+        try {
+            $answer = $client->post('reviews/'.$externalReviewId.'/reply', ['reply' => ['reply' => $reply]]);
+        } catch (ChannexRequestException $e) {
+            return $this->reviewFailure($e);
+        }
+
+        $data = is_array($answer['data'] ?? null) ? $answer['data'] : [];
+        $attributes = is_array($data['attributes'] ?? null) ? $data['attributes'] : [];
+
+        return ChannelSyncResult::success($externalReviewId, array_filter([
+            'reply' => is_string($attributes['reply'] ?? null) ? $attributes['reply'] : null,
+        ]));
+    }
+
+    /**
+     * The Channex properties this connection's mappings are linked to, with a
+     * name for each that an operator will recognise.
+     *
+     * @return array<string, string> Channex property id => name
+     */
+    private function linkedProperties(ChannelAccount $account): array
+    {
+        $properties = [];
+
+        $mappings = $account->listings()
+            ->where(fn ($query) => $query->whereNotNull('property_id')->orWhereNotNull('listing_id'))
+            ->with('property')
+            ->get();
+
+        foreach ($mappings as $mapping) {
+            $id = $mapping->metadata[self::META]['property_id'] ?? null;
+
+            if (is_string($id) && $id !== '' && ! isset($properties[$id])) {
+                $properties[$id] = $mapping->property?->name ?? $mapping->external_name ?? 'A Channex property';
+            }
+        }
+
+        return $properties;
+    }
+
+    /**
+     * One property's reviews, newest first, as far back as `$cutoff`.
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws ChannexRequestException
+     */
+    private function reviewRows(ChannexClient $client, string $propertyId, ?CarbonImmutable $cutoff): array
+    {
+        $rows = [];
+        $limit = 100;
+
+        for ($page = 1; $page <= 100; $page++) {
+            $body = $client->get('reviews', [
+                'filter' => ['property_id' => $propertyId],
+                'order' => ['received_at' => 'desc'],
+                'pagination' => ['page' => $page, 'limit' => $limit],
+            ]);
+
+            $batch = ChannexClient::records($body);
+            array_push($rows, ...$batch);
+
+            $oldest = $batch === [] ? null : $this->timestamp($batch[array_key_last($batch)], 'received_at');
+            $total = $body['meta']['total'] ?? null;
+
+            if (count($batch) < $limit
+                || (is_int($total) && count($rows) >= $total)
+                || ($cutoff !== null && $oldest !== null && $oldest < $cutoff)) {
+                break;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * A Channex review as the platform reads one.
+     *
+     * Channex scores everything out of ten, whatever the OTA's own scale, and
+     * names categories its own way (Airbnb's "cleanliness" is its "clean").
+     * Both are kept as Channex gives them. `reply` counts only when
+     * `is_replied` says it is public.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function review(array $row, ?string $propertyId): ?ChannelReviewPayload
+    {
+        $id = $this->str($row, 'id');
+
+        if ($id === null) {
+            return null;
+        }
+
+        $scores = [];
+
+        foreach (is_array($row['scores'] ?? null) ? $row['scores'] : [] as $key => $entry) {
+            $category = is_array($entry) ? ($entry['category'] ?? $key) : $key;
+            $value = is_array($entry) ? ($entry['score'] ?? $entry['rating'] ?? null) : $entry;
+
+            if (is_string($category) && $category !== '' && is_numeric($value)) {
+                $scores[$category] = (float) $value;
+            }
+        }
+
+        // Airbnb's two halves, where Channex passes them through as such.
+        $raw = is_array($row['raw_content'] ?? null) ? $row['raw_content'] : [];
+        $public = $this->str($row, 'content') ?? $this->str($raw, 'public_review') ?? $this->str($raw, 'public');
+        $private = $this->str($raw, 'private_feedback') ?? $this->str($raw, 'private_review') ?? $this->str($raw, 'private');
+        $replied = ($row['is_replied'] ?? false) === true;
+        $provider = $this->str($row, 'ota');
+
+        return new ChannelReviewPayload(
+            externalReviewId: $id,
+            externalReservationId: $this->str($row, 'ota_reservation_id'),
+            externalListingId: null,
+            rating: $this->float($row, 'overall_score') ?? 0.0,
+            ratingScale: 10.0,
+            publicComment: $public === null ? null : trim($public),
+            privateComment: $private === null ? null : trim($private),
+            reviewerName: $this->str($row, 'guest_name') ?? $this->str($row, 'reviewer_name'),
+            categoryRatings: $scores,
+            submittedAt: $this->timestamp($row, 'received_at') ?? $this->timestamp($row, 'inserted_at'),
+            response: $replied ? $this->str($row, 'reply') : null,
+            ota: match (mb_strtolower((string) $provider)) {
+                '' => null,
+                'airbnb' => 'airbnb',
+                'bookingcom', 'booking.com', 'booking' => 'booking.com',
+                'expedia' => 'expedia',
+                default => mb_strtolower((string) $provider),
+            },
+            externalPropertyId: $this->str($row, 'property_id') ?? $propertyId,
+            isHidden: ($row['is_hidden'] ?? false) === true,
+            isReplied: $replied,
+            metadata: [
+                // A review with no score is not a review scored zero.
+                'has_score' => $this->float($row, 'overall_score') !== null,
+            ] + array_filter([
+                'booking_id' => $this->str($row, 'booking_id'),
+                'channel_id' => $this->str($row, 'channel_id'),
+                'tags' => is_array($row['tags'] ?? null) && $row['tags'] !== [] ? array_values($row['tags']) : null,
+                'reply_deadline' => $this->str($row, 'expired_at'),
+            ], static fn (mixed $value): bool => $value !== null),
+        );
+    }
+
+    private function reviewFailure(ChannexRequestException $e): ChannelSyncResult
+    {
+        return match (true) {
+            $e->errorCode === 403 => ChannelSyncResult::permanentFailure('reviews_app_missing', self::NO_REVIEWS_APP),
+            $e->errorCode === 404 => ChannelSyncResult::permanentFailure(
+                'review_missing',
+                'Channex no longer has this review, so the reply could not be posted.',
+            ),
+            default => $this->failure($e),
+        };
     }
 
     // ------------------------------------------------------------------

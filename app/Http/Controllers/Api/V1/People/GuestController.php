@@ -6,8 +6,10 @@ namespace App\Http\Controllers\Api\V1\People;
 
 use App\Domain\Guests\Models\Guest;
 use App\Domain\Guests\Services\GuestDirectory;
+use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\GuestResource;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -45,7 +47,7 @@ class GuestController extends Controller
             $query->orderBy($sort, $direction);
         }
 
-        return GuestResource::collection($query->paginate($this->perPage()));
+        return GuestResource::collection($this->withConversation($query)->paginate($this->perPage()));
     }
 
     public function store(Request $request): JsonResponse
@@ -75,7 +77,13 @@ class GuestController extends Controller
     {
         $this->authorize('view', $guest);
 
-        return new GuestResource($guest->load(['tags', 'reservations.property']));
+        $guest->load(['tags', 'reservations.property']);
+
+        if ($this->currentUser()->can('messages.view')) {
+            $guest->load(['latestConversation' => $this->conversationScope()]);
+        }
+
+        return new GuestResource($guest);
     }
 
     public function update(Request $request, Guest $guest): GuestResource
@@ -176,5 +184,35 @@ class GuestController extends Controller
             'tags' => ['sometimes', 'array'],
             'tags.*' => ['string', 'max:60'],
         ];
+    }
+
+    /**
+     * Each guest's latest conversation, for "Message guest" and "Open on
+     * Airbnb": only for people who may read messages, and only one on a
+     * property they may see.
+     *
+     * @param  Builder<Guest>  $query
+     * @return Builder<Guest>
+     */
+    private function withConversation(Builder $query): Builder
+    {
+        if (! $this->currentUser()->can('messages.view')) {
+            return $query;
+        }
+
+        return $query->with(['latestConversation' => $this->conversationScope()]);
+    }
+
+    private function conversationScope(): \Closure
+    {
+        $restricted = app(AccessControl::class)->restrictedPropertyIds($this->currentUser());
+
+        return function ($query) use ($restricted): void {
+            if ($restricted !== null) {
+                $query->where(fn ($q) => $q->whereNull('conversations.property_id')->orWhereIn('conversations.property_id', $restricted));
+            }
+
+            $query->with('reservation:id,source,external_reservation_id,external_confirmation_code');
+        };
     }
 }

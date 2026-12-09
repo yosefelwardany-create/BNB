@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InboxPage } from '@/pages/InboxPage'
 import { AppLayout } from '@/components/AppLayout'
@@ -221,9 +221,8 @@ describe('scheduled messages', () => {
     await user.click(screen.getByRole('button', { name: /Schedule/ }))
     await user.type(screen.getByPlaceholderText('Reply to the guest…'), 'See you tomorrow at three.')
 
-    const when = screen.getByLabelText('Send on')
-    await user.clear(when)
-    await user.type(when, '2030-01-10T15:00')
+    await user.click(screen.getByRole('tab', { name: 'Date and time' }))
+    fireEvent.change(screen.getByLabelText('Send on'), { target: { value: '2030-01-10T15:00' } })
 
     await user.click(screen.getByRole('button', { name: 'Schedule message' }))
 
@@ -281,5 +280,357 @@ describe('scheduled messages', () => {
     expect(within(panel).getByText('Not sent')).toBeInTheDocument()
     expect(within(panel).getByText('The channel refused the message.')).toBeInTheDocument()
     expect(within(panel).queryByRole('button', { name: 'Cancel message' })).not.toBeInTheDocument()
+  })
+})
+
+/**
+ * The order of the list and what it is about.
+ *
+ * Newest first is the default, like the Airbnb inbox: the guest who wrote 169
+ * days ago no longer sits on top because nobody answered. The other orders
+ * are a choice somebody makes, and the choice is remembered.
+ */
+describe('inbox order and topics', () => {
+  it('asks for the newest conversations first unless somebody chose otherwise', async () => {
+    window.localStorage.removeItem('habitat.inbox.sort')
+    const api = renderInbox()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+
+    expect(api.callsTo('GET', 'conversations')[0]?.query.get('sort')).toBe('recent')
+    expect(screen.getByRole('combobox', { name: 'Sort conversations' })).toHaveValue('recent')
+  })
+
+  it('changes the order and remembers it for next time', async () => {
+    window.localStorage.removeItem('habitat.inbox.sort')
+    const api = renderInbox()
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort conversations' }), 'waiting')
+
+    await waitFor(() =>
+      expect(api.callsTo('GET', 'conversations').some((call) => call.query.get('sort') === 'waiting')).toBe(true),
+    )
+    expect(window.localStorage.getItem('habitat.inbox.sort')).toBe('waiting')
+    window.localStorage.removeItem('habitat.inbox.sort')
+  })
+
+  it('files by topic, with the count from the summary', async () => {
+    const api = renderInbox({
+      extra: { 'GET conversations/summary': { body: { data: { ...SUMMARY, money_claim: 3, complaint: 0 } } } },
+    })
+    const user = userEvent.setup()
+
+    const about = await screen.findByRole('group', { name: 'About' })
+    const money = await within(about).findByRole('button', { name: /Money claim\s*3/ })
+
+    await user.click(money)
+
+    await waitFor(() =>
+      expect(api.callsTo('GET', 'conversations').some((call) => call.query.get('filter') === 'money_claim')).toBe(true),
+    )
+    expect(money).toHaveAttribute('aria-pressed', 'true')
+    // A topic with nothing in it shows no count rather than a zero.
+    expect(within(about).getByRole('button', { name: 'Complaint' })).toBeInTheDocument()
+
+    // Pressing it again goes back to every conversation.
+    await user.click(money)
+    expect(money).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('narrows to one property and a date range', async () => {
+    const api = renderInbox({
+      extra: {
+        'GET properties': {
+          body: page([{ id: 'prp_2', name: 'Blue Room' }]),
+        },
+      },
+    })
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Property' }), 'prp_2')
+
+    await waitFor(() =>
+      expect(api.callsTo('GET', 'conversations').some((call) => call.query.get('property_id') === 'prp_2')).toBe(true),
+    )
+
+    await user.type(screen.getByLabelText('Last message from'), '2030-01-01')
+
+    await waitFor(() =>
+      expect(
+        api
+          .callsTo('GET', 'conversations')
+          .some((call) => call.query.get('property_id') === 'prp_2' && call.query.get('from') === '2030-01-01'),
+      ).toBe(true),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    await waitFor(() => {
+      const last = api.callsTo('GET', 'conversations').at(-1)
+      expect(last?.query.get('property_id')).toBeNull()
+      expect(last?.query.get('from')).toBeNull()
+    })
+  })
+
+  it('says on the thread why it was filed there', async () => {
+    renderInbox({
+      rows: [conversation({ topics: [{ key: 'money_claim', label: 'Money claim', reason: 'Mentions refund' }] })],
+      thread: { topics: [{ key: 'money_claim', label: 'Money claim', reason: 'Mentions refund' }] },
+    })
+
+    const about = await screen.findByLabelText('What this conversation is about')
+
+    expect(within(about).getByText('Money claim')).toBeInTheDocument()
+    expect(within(about).getByText('Mentions refund')).toBeInTheDocument()
+  })
+})
+
+/**
+ * Choosing when, the way people think about it: quick picks and rules about
+ * the stay, each worked out by the server and shown back as a real date.
+ */
+const OPTIONS = {
+  data: [
+    {
+      key: 'tomorrow_morning',
+      label: 'Tomorrow morning',
+      timing: { anchor: 'now', offset_minutes: 1440, time: '09:00', at: null },
+      description: 'Tomorrow at 09:00',
+      send_at: '2030-01-10T14:00:00+00:00',
+      unavailable: null,
+    },
+    {
+      key: 'day_before_check_in',
+      label: 'Day before check-in',
+      timing: { anchor: 'check_in', offset_minutes: -1440, time: '10:00', at: null },
+      description: '1 day before check-in at 10:00',
+      send_at: null,
+      unavailable: 'That time has already passed.',
+    },
+  ],
+  meta: { timezone: 'America/Toronto', check_in: '2030-01-05', check_out: '2030-01-08' },
+}
+
+describe('choosing when a message goes', () => {
+  it('queues by a quick pick, sending the rule rather than a guessed time', async () => {
+    const api = renderInbox({
+      extra: {
+        'GET conversations/con_1/schedule-options': { body: OPTIONS },
+        'POST conversations/con_1/scheduled': { status: 201, body: { data: scheduledMessage() } },
+      },
+    })
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.click(screen.getByRole('button', { name: /Schedule/ }))
+    await user.type(screen.getByPlaceholderText('Reply to the guest…'), 'Good morning!')
+
+    // Nothing chosen yet: nothing to schedule.
+    expect(screen.getByRole('button', { name: 'Schedule message' })).toBeDisabled()
+
+    const picks = await screen.findByRole('group', { name: 'Quick picks' })
+    // One that cannot be used says why and cannot be chosen.
+    expect(within(picks).getByRole('button', { name: /Day before check-in/ })).toBeDisabled()
+    expect(within(picks).getByText('That time has already passed.')).toBeInTheDocument()
+
+    await user.click(within(picks).getByRole('button', { name: /Tomorrow morning/ }))
+    expect(screen.getByTestId('schedule-resolved')).toHaveTextContent('Toronto time')
+
+    await user.click(screen.getByRole('button', { name: 'Schedule message' }))
+    await waitFor(() => expect(api.callsTo('POST', 'conversations/con_1/scheduled')).toHaveLength(1))
+
+    const body = api.callsTo('POST', 'conversations/con_1/scheduled')[0]?.body as Record<string, unknown>
+    expect(body.timing).toEqual({ anchor: 'now', offset_minutes: 1440, time: '09:00', at: null })
+    expect(body.send_at).toBeUndefined()
+  })
+
+  it('works out a rule about the stay and shows the date before saving', async () => {
+    const api = renderInbox({
+      extra: {
+        'GET conversations/con_1/schedule-options': { body: OPTIONS },
+        'POST conversations/con_1/schedule-preview': {
+          body: { data: { send_at: '2030-01-03T15:00:00+00:00', label: '2 days before check-in at 10:00', timezone: 'America/Toronto' } },
+        },
+        'POST conversations/con_1/scheduled': { status: 201, body: { data: scheduledMessage() } },
+      },
+    })
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.click(screen.getByRole('button', { name: /Schedule/ }))
+    await user.type(screen.getByPlaceholderText('Reply to the guest…'), 'Arrival details soon.')
+    await user.click(screen.getByRole('tab', { name: 'Relative to the stay' }))
+
+    await waitFor(() => expect(screen.getByTestId('schedule-resolved')).toHaveTextContent(/Sends/))
+    expect(api.callsTo('POST', 'conversations/con_1/schedule-preview')[0]?.body).toEqual({
+      timing: { anchor: 'check_in', offset_minutes: -2880, time: '10:00', at: null },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Schedule message' }))
+    await waitFor(() => expect(api.callsTo('POST', 'conversations/con_1/scheduled')).toHaveLength(1))
+    expect((api.callsTo('POST', 'conversations/con_1/scheduled')[0]?.body as Record<string, unknown>).timing).toEqual({
+      anchor: 'check_in',
+      offset_minutes: -2880,
+      time: '10:00',
+      at: null,
+    })
+  })
+})
+
+/**
+ * Near-term scheduled messages in the conversation itself, plainly not sent.
+ */
+describe('scheduled messages in the conversation', () => {
+  const inHours = (hours: number) => new Date(Date.now() + hours * 60 * 60 * 1000).toISOString()
+
+  it('shows one due within three days where it will appear, with a countdown, not as sent', async () => {
+    renderInbox({ scheduled: [scheduledMessage({ send_at: inHours(28), body: 'Check-out is at eleven.' })] })
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent yet' })
+
+    expect(within(ghost).getByText('Scheduled')).toBeInTheDocument()
+    expect(within(ghost).getByText('Check-out is at eleven.')).toBeInTheDocument()
+    expect(within(ghost).getByText(/sends in 1 day 4 h/)).toBeInTheDocument()
+    // It is not also in the list further down.
+    expect(screen.queryByLabelText('Scheduled messages')).not.toBeInTheDocument()
+  })
+
+  it('leaves one further ahead in the list only', async () => {
+    renderInbox({ scheduled: [scheduledMessage({ send_at: inHours(24 * 5) })] })
+
+    await screen.findByLabelText('Scheduled messages')
+    expect(screen.queryByRole('group', { name: 'Scheduled message, not sent yet' })).not.toBeInTheDocument()
+  })
+
+  it('can be cancelled from the conversation', async () => {
+    const api = renderInbox({
+      scheduled: [scheduledMessage({ send_at: inHours(5) })],
+      extra: { 'POST scheduled-messages/sch_1/cancel': { body: { data: scheduledMessage({ status: 'cancelled' }) } } },
+    })
+    const user = userEvent.setup()
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent yet' })
+    await user.click(within(ghost).getByRole('button', { name: 'Cancel message' }))
+
+    await waitFor(() => expect(api.callsTo('POST', 'scheduled-messages/sch_1/cancel')).toHaveLength(1))
+  })
+
+  it('can be edited from the conversation', async () => {
+    const api = renderInbox({
+      scheduled: [scheduledMessage({ send_at: inHours(5) })],
+      extra: {
+        'GET conversations/con_1/schedule-options': { body: OPTIONS },
+        'PATCH scheduled-messages/sch_1': { body: { data: scheduledMessage({ body: 'See you at four.' }) } },
+      },
+    })
+    const user = userEvent.setup()
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent yet' })
+    await user.click(within(ghost).getByRole('button', { name: 'Edit' }))
+
+    const box = within(ghost).getByRole('textbox', { name: 'Scheduled message' })
+    await user.clear(box)
+    await user.type(box, 'See you at four.')
+    await user.click(within(ghost).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.callsTo('PATCH', 'scheduled-messages/sch_1')).toHaveLength(1))
+    // Only the words changed: the time is left as it was.
+    expect(api.callsTo('PATCH', 'scheduled-messages/sch_1')[0]?.body).toEqual({ body: 'See you at four.' })
+  })
+
+  it('says why a recent one was not sent', async () => {
+    renderInbox({
+      scheduled: [
+        scheduledMessage({ send_at: inHours(-2), status: 'failed', failure_reason: 'Not sent: the booking was cancelled.' }),
+      ],
+    })
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent' })
+
+    expect(within(ghost).getByText('Not sent')).toBeInTheDocument()
+    expect(within(ghost).getByText('Not sent: the booking was cancelled.')).toBeInTheDocument()
+    expect(within(ghost).queryByRole('button', { name: 'Cancel message' })).not.toBeInTheDocument()
+  })
+
+  it('says which template queued it, and who switched the template on', async () => {
+    renderInbox({
+      scheduled: [
+        scheduledMessage({
+          send_at: inHours(5),
+          source: 'template',
+          template: { id: 'tpl_1', name: 'Arrival details' },
+          created_by: { id: 'usr_1', name: 'Ana Ferreira' },
+        }),
+      ],
+    })
+
+    const ghost = await screen.findByRole('group', { name: 'Scheduled message, not sent yet' })
+
+    expect(within(ghost).getByText('Template “Arrival details”, switched on by Ana Ferreira')).toBeInTheDocument()
+  })
+})
+
+describe('a conversation the channel could not put on a room', () => {
+  it('asks a person to choose the room, among the property’s rooms, and saves it', async () => {
+    const user = userEvent.setup()
+    const api = renderInbox({
+      thread: { needs_room: { since: '2030-01-09T10:00:00+00:00', reason: 'The channel did not say.' } },
+      extra: {
+        'GET listings': {
+          body: page([
+            { id: 'lst_grey', name: 'Grey Room' },
+            { id: 'lst_blue', name: 'Blue Room' },
+          ]),
+        },
+        'POST conversations/con_1/room': { body: { data: conversation({ needs_room: null }) } },
+      },
+    })
+
+    const notice = await screen.findByRole('status', { name: 'Choose the room' })
+    expect(within(notice).getByText(/The bot does not answer until a room is chosen/)).toBeInTheDocument()
+    await waitFor(() => expect(api.callsTo('GET', 'listings')[0]?.query.get('property_id')).toBe('prp_1'))
+
+    await user.selectOptions(within(notice).getByLabelText('Room'), await within(notice).findByRole('option', { name: 'Blue Room' }))
+    await user.click(within(notice).getByRole('button', { name: 'Save room' }))
+
+    await waitFor(() => expect(api.callsTo('POST', 'conversations/con_1/room')[0]?.body).toEqual({ listing_id: 'lst_blue' }))
+  })
+
+  it('says nothing about rooms on a conversation that has one', async () => {
+    renderInbox()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    expect(screen.queryByRole('status', { name: 'Choose the room' })).not.toBeInTheDocument()
+  })
+})
+
+describe('why the bot did not answer', () => {
+  it('asks only when somebody wants to know, and says the first thing that stopped it', async () => {
+    const user = userEvent.setup()
+    const api = renderInbox({
+      extra: {
+        'GET conversations/con_1/bot-status': {
+          body: {
+            data: {
+              state: 'blocked',
+              code: 'agent_off',
+              reason: 'This property’s agent is switched off.',
+              message_id: 'msg_1',
+              message_at: '2030-01-09T10:00:00+00:00',
+            },
+          },
+        },
+      },
+    })
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    expect(api.callsTo('GET', 'conversations/con_1/bot-status')).toHaveLength(0)
+
+    await user.click(screen.getByRole('button', { name: /Why no bot reply/ }))
+
+    const answer = await screen.findByRole('status', { name: 'Bot status' })
+    await within(answer).findByText('This property’s agent is switched off.')
   })
 })

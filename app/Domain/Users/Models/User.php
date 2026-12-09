@@ -51,6 +51,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'avatar_path',
         'status',
         'notification_preferences',
+        'display_preferences',
         'mfa_enabled',
     ];
 
@@ -73,6 +74,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'mfa_secret' => 'encrypted',
             'mfa_recovery_codes' => 'encrypted:array',
             'notification_preferences' => 'array',
+            'display_preferences' => 'array',
             'last_login_at' => 'datetime',
         ];
     }

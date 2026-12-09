@@ -162,6 +162,26 @@ return [
         'actions' => [
             'window_hours' => (int) env('AGENT_ACTION_WINDOW_HOURS', 48),
         ],
+
+        /*
+         * Learning from finished threads, with a person approving each change.
+         *
+         * Off for every property until somebody with `agents.manage` switches
+         * it on; nothing here turns it on. `days` (ISO weekdays, 1 is Monday)
+         * and `hour` are the default slot in each property's own clock, and a
+         * property can choose its own. A thread counts as finished when it is
+         * closed or archived, or nobody has written for `quiet_days`.
+         * `proposal_days` is how long a proposal waits before it expires.
+         */
+        'learning' => [
+            'days' => [1, 4],
+            'hour' => (int) env('AGENT_LEARNING_HOUR', 6),
+            'quiet_days' => (int) env('AGENT_LEARNING_QUIET_DAYS', 7),
+            'first_lookback_days' => (int) env('AGENT_LEARNING_FIRST_LOOKBACK_DAYS', 14),
+            'max_threads' => (int) env('AGENT_LEARNING_MAX_THREADS', 40),
+            'max_proposals' => (int) env('AGENT_LEARNING_MAX_PROPOSALS', 10),
+            'proposal_days' => (int) env('AGENT_LEARNING_PROPOSAL_DAYS', 14),
+        ],
     ],
 
     /*

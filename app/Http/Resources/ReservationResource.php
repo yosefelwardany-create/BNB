@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Domain\Channels\Services\HostexReservationView;
+use App\Domain\Channels\Services\InquiryAnswers;
+use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Reservations\Models\ReservationCharge;
 use App\Domain\Reservations\Models\ReservationNight;
@@ -46,6 +48,10 @@ class ReservationResource extends JsonResource
             // Where the guest booked: the website, Airbnb, by hand.
             'booking_channel' => $reservation->bookingChannel(),
             'external_reservation_id' => $reservation->external_reservation_id,
+            // An Airbnb inquiry: what was sent to it from Habitat (a
+            // pre-approval or a special offer), and whether it can be answered
+            // from here, or why not.
+            'inquiry_answer' => $this->inquiryAnswer($reservation),
             'external_confirmation_code' => $reservation->external_confirmation_code,
 
             'property_id' => $reservation->property_id,
@@ -186,5 +192,26 @@ class ReservationResource extends JsonResource
         $due = ShopifyRefundDue::for($reservation);
 
         return $due === null ? null : ['amount' => $due['amount']->jsonSerialize()] + $due;
+    }
+
+    /**
+     * @return array{sent: ?array<string, mixed>, can_preapprove: bool, can_offer: bool, reason: ?string}|null
+     */
+    private function inquiryAnswer(Reservation $reservation): ?array
+    {
+        if (! in_array($reservation->status, [ReservationStatus::Inquiry, ReservationStatus::PreApproved], true)) {
+            return null;
+        }
+
+        $answers = app(InquiryAnswers::class);
+        $sent = $reservation->source_metadata[InquiryAnswers::META] ?? null;
+        $reason = $answers->cannotAnswer($reservation);
+
+        return [
+            'sent' => is_array($sent) ? array_intersect_key($sent, array_flip(['type', 'total_price', 'currency', 'answered_at', 'answered_by'])) : null,
+            'can_preapprove' => $answers->cannotAnswer($reservation, InquiryAnswers::PREAPPROVAL) === null,
+            'can_offer' => $reason === null,
+            'reason' => $reason,
+        ];
     }
 }

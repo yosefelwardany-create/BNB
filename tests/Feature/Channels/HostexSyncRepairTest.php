@@ -93,6 +93,7 @@ class HostexSyncRepairTest extends TestCase
                 'availabilities' => ['properties' => [['id' => 101, 'availabilities' => [['date' => now()->toDateString(), 'available' => true, 'remarks' => '']]]]],
                 'reservations' => ['reservations' => [$this->row()], 'total' => 1],
                 'transactions' => ['transactions' => [['id' => 71, 'property_id' => 101, 'reservation_code' => '0-100000-example', 'link_type' => 'reservation', 'direction' => 'income', 'amount' => 500, 'currency' => 'CAD', 'status' => 'received', 'item_name' => 'House fee']], 'total' => 1],
+                'reviews' => ['reviews' => [], 'total' => 0],
                 default => [],
             };
 

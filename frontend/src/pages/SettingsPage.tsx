@@ -3,13 +3,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/api/client'
 import type { ApiKey, Paginated, WebhookDelivery, WebhookEndpoint } from '@/api/types'
 import { Chip } from '@/components/Chip'
+import { CurrenciesPanel } from '@/components/CurrenciesPanel'
 import { QueryState } from '@/components/QueryState'
 import { MfaPanel } from '@/components/MfaPanel'
+import { DisplayPanel } from '@/components/DisplayPanel'
 import { ProfilePanel } from '@/components/ProfilePanel'
 import { TeamPanel } from '@/components/TeamPanel'
 import { useAuth } from '@/lib/auth'
+import { formatMoment } from '@/lib/datetime'
 
-export type Tab = 'account' | 'security' | 'team' | 'keys' | 'webhooks'
+export type Tab = 'account' | 'display' | 'currencies' | 'security' | 'team' | 'keys' | 'webhooks'
 
 /**
  * Developer settings.
@@ -28,6 +31,11 @@ export function SettingsPage({ initialTab }: { initialTab?: Tab } = {}) {
     // developer settings, and gating them behind one would hide them from
     // everybody who most needs them.
     { key: 'account', label: 'Your account', visible: true },
+    // How dates and times are written for you, on every screen.
+    { key: 'display', label: 'Display', visible: true },
+    // The account's currencies and exchange rates. An account setting, so
+    // gated like the others on the account's own settings permission.
+    { key: 'currencies', label: 'Currencies', visible: can('organization.view') },
     { key: 'security', label: 'Your security', visible: true },
     // Who is in the account and what each of them sees.
     { key: 'team', label: 'Team', visible: can('users.view') },
@@ -79,6 +87,8 @@ export function SettingsPage({ initialTab }: { initialTab?: Tab } = {}) {
       </div>
 
       {tab === 'account' && <ProfilePanel />}
+      {tab === 'display' && <DisplayPanel />}
+      {tab === 'currencies' && <CurrenciesPanel />}
       {tab === 'security' && <MfaPanel />}
       {tab === 'team' && <TeamPanel />}
       {tab === 'keys' && <ApiKeysTab />}
@@ -274,7 +284,7 @@ function ApiKeysTab() {
 
                     <td className="small faint">
                       {key.last_used_at !== null
-                        ? new Date(key.last_used_at).toLocaleString()
+                        ? formatMoment(key.last_used_at)
                         : 'Never'}
                     </td>
 
@@ -602,14 +612,14 @@ function WebhooksTab() {
                         {delivery.next_attempt_at !== null && (
                           <div className="small faint mt-1">
                             Next attempt{' '}
-                            {new Date(delivery.next_attempt_at).toLocaleString()}
+                            {formatMoment(delivery.next_attempt_at)}
                           </div>
                         )}
                       </td>
 
                       <td className="small faint nowrap">
                         {delivery.dispatched_at !== null
-                          ? new Date(delivery.dispatched_at).toLocaleString()
+                          ? formatMoment(delivery.dispatched_at)
                           : '—'}
                         {delivery.duration_ms !== null && ` · ${delivery.duration_ms}ms`}
                       </td>

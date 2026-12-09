@@ -13,6 +13,10 @@ use App\Domain\Integrations\Contracts\ImportsConversations;
 use App\Domain\Integrations\Exceptions\HostexRequestException;
 use App\Domain\Integrations\Providers\Channels\HostexChannelAdapter;
 use App\Domain\Integrations\Registries\ChannelAdapterRegistry;
+use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Services\RoomlessConversations;
+use App\Domain\Reservations\Models\Reservation;
+use App\Domain\Reviews\Services\ChannelReviewImporter;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -319,6 +323,8 @@ class ChannelPuller
                 ? $this->attempt('transactions', fn () => app(HostexTransactionImporter::class)->sync($account))
                 : ['skipped' => 'No source transaction snapshots.'],
             'messages' => fn () => $this->pullMessages($account, $adapter, $since),
+            // Hourly (ImportCadence), for any adapter that supports() reviews.
+            'reviews' => fn () => $this->attempt('reviews', fn (): array => app(ChannelReviewImporter::class)->pull($account, $adapter, $since)),
         ];
         // Channex is asked to say when a booking arrives, so it is read in
         // seconds rather than at the next import. Never a reason to stop one.
@@ -458,10 +464,26 @@ class ChannelPuller
             return ['skipped' => 'This connection is not set to import reservations.'];
         }
 
-        return $this->attempt(
+        $outcome = $this->attempt(
             'reservations',
             fn (): array => $this->reservations->importFor($account, $since),
         );
+
+        // A guest's request to change a booking waits in Channex's live feed
+        // until somebody answers it. Read here too, so one whose webhook was
+        // missed is still recorded. Recorded only: nothing is answered.
+        if ($account->channel === 'channex') {
+            try {
+                $outcome['alteration_requests'] = app(AlterationRequests::class)->pull($account)['recorded'];
+            } catch (Throwable $e) {
+                Log::warning('Could not read change requests from Channex.', [
+                    'channel_account_id' => $account->getKey(),
+                    'exception_type' => $e::class,
+                ]);
+            }
+        }
+
+        return $outcome;
     }
 
     private function keepBookingWebhooks(ChannelAccount $account): void
@@ -512,6 +534,23 @@ class ChannelPuller
                 return ['skipped' => $unavailable];
             }
 
+            // Inquiries only a thread's system line described: kept before
+            // their messages, so the chat lands on them. One the live feed
+            // already brought in for that thread is not made twice.
+            foreach ($adapter->threadInquiries ?? [] as $inquiry) {
+                $thread = $inquiry->raw['message_thread_id'] ?? null;
+
+                if (is_string($thread) && Reservation::query()
+                    ->where('channel_account_id', $account->getKey())
+                    ->where(fn ($q) => $q->where('source_metadata->message_thread_id', $thread)
+                        ->orWhere('external_reservation_id', $inquiry->externalReservationId))
+                    ->exists()) {
+                    continue;
+                }
+
+                $this->reservations->importOne($account, $inquiry);
+            }
+
             $recorded = 0;
             $replyCandidates = [];
 
@@ -539,6 +578,7 @@ class ChannelPuller
             $this->messages->refreshImportedThreads($account, $payloads);
             // Evaluate only after both sides of every imported thread are present.
             $actFrom = GoLive::at();
+            $waitingForRoom = [];
             foreach ($replyCandidates as $message) {
                 /*
                  * Written before go-live: history. The inquiry and
@@ -551,7 +591,35 @@ class ChannelPuller
                     continue;
                 }
 
+                /*
+                 * On its property but not yet on a room: the bot would be
+                 * answering about a room it cannot name. A person is asked to
+                 * choose the room and answer, once per conversation per pull.
+                 * This is the path such a thread had none of before, when it
+                 * was dropped; every other thread is answered as before.
+                 */
+                $conversation = $message->conversation()->first();
+                if ($conversation !== null && isset($conversation->metadata[ChannelMessageImporter::NEEDS_ROOM])) {
+                    $waitingForRoom[$conversation->getKey()] = $conversation;
+
+                    continue;
+                }
+
                 app(AutomaticGuestReplies::class)->schedule($message);
+            }
+
+            foreach ($waitingForRoom as $conversation) {
+                app(RoomlessConversations::class)->handOver($conversation);
+            }
+
+            $quiet = $adapter->quietThreadCount ?? 0;
+            if ($quiet > 0) {
+                // History, left out on purpose; said so that "where are the
+                // other threads" has an answer that is not a guess.
+                Log::info('Channel threads quiet for two months or more were not imported.', [
+                    'channel_account_id' => $account->getKey(),
+                    'count' => $quiet,
+                ]);
             }
 
             /*
@@ -567,6 +635,11 @@ class ChannelPuller
             return ['seen' => count($payloads), 'recorded' => $recorded,
                 'declined' => $this->messages->declined,
                 'unmapped_threads' => $adapter->unmappedConversationCount ?? 0,
+                'needs_room_threads' => Conversation::query()
+                    ->where('channel_account_id', $account->getKey())
+                    ->whereJsonContainsKey('metadata->'.ChannelMessageImporter::NEEDS_ROOM)
+                    ->count(),
+                'quiet_threads_skipped' => $quiet,
                 'failed' => count($adapter->readIssues ?? []), 'issues' => $adapter->readIssues ?? []];
         });
     }

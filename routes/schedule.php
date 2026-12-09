@@ -41,10 +41,28 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Scheduled templates somebody switched on for a property: queued for new
+    // bookings, and kept true to changed or cancelled ones. Every five
+    // minutes; with none switched on it reads two empty lists.
+    $schedule->command('messages:apply-scheduled-templates')
+        ->everyFiveMinutes()
+        ->withoutOverlapping()
+        ->onOneServer();
+
     // Guests who paid a deposit on a client's Shopify store are asked for the
     // rest when it falls due: there is no saved card to take it from.
     $schedule->command('websites:remind-shopify-balances')
         ->dailyAt('09:13')
+        ->withoutOverlapping()
+        ->onOneServer();
+
+    // Automatic pricing: each Automatic property is recomputed once a day,
+    // just after its own local midnight. Every fifteen minutes because
+    // midnight is a different instant in every timezone; the command claims
+    // the property's local date, so the extra ticks do nothing. Off and
+    // Suggest only properties are never touched.
+    $schedule->command('pricing:recompute-automatic')
+        ->everyFifteenMinutes()
         ->withoutOverlapping()
         ->onOneServer();
 
@@ -63,6 +81,17 @@ return function (Schedule $schedule): void {
     // badge people learn to ignore.
     $schedule->command('agents:expire-actions')
         ->hourly()
+        ->withoutOverlapping()
+        ->onOneServer();
+
+    // Agents learning from finished threads, twice a week per property in its
+    // own timezone (Monday and Thursday early morning unless a property chose
+    // otherwise). Every fifteen minutes so each property's local slot is met;
+    // a slot runs once. Off for every property until a person switches it on,
+    // and even then it only proposes: nothing reaches the knowledge base
+    // without an approval.
+    $schedule->command('agents:learn')
+        ->everyFifteenMinutes()
         ->withoutOverlapping()
         ->onOneServer();
 
@@ -96,6 +125,15 @@ return function (Schedule $schedule): void {
     // schedules whose instalment date has arrived.
     $schedule->command('payments:process-due-schedules')
         ->hourly()
+        ->withoutOverlapping()
+        ->onOneServer();
+
+    // Exchange rates: each account's daily rates from its chosen source (Bank
+    // of Canada or the ECB), after both publish (about 21:30 and 15:00 UTC).
+    // The morning run is a retry: the fetch is idempotent, and one that failed
+    // overnight kept the last good rates and said so in Settings > Currencies.
+    $schedule->command('currencies:fetch-rates')
+        ->twiceDailyAt(10, 22, 17)
         ->withoutOverlapping()
         ->onOneServer();
 

@@ -76,6 +76,8 @@
   white-space: nowrap;
 }
 .calendar__price--set { font-weight: 700; color: var(--text); }
+/* Converted for display only: italic, so it never reads as the price itself. */
+.calendar__price--approx { font-style: italic; }
 .calendar__day--sold .calendar__price { color: inherit; }
 /* Channels refuse a night priced at nothing: it has to stand out. */
 .calendar__price--none { font-weight: 700; color: var(--rose); }
@@ -224,6 +226,35 @@
   margin-bottom: 14px;
 }
 .inbox__filters { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Sort, property and dates: one row of small, labelled controls. */
+.inbox__view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.inbox__select {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.inbox__select select,
+.inbox__select input {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+.inbox__when { white-space: nowrap; }
+.inbox__topics { gap: 6px; }
+.inbox__topic-reason { font-size: 12px; }
+@media (max-width: 640px) {
+  .inbox__view { width: 100%; }
+  .inbox__select { flex: 1 1 140px; }
+}
 .inbox__count {
   margin-left: 6px;
   min-width: 18px;
@@ -322,6 +353,50 @@
   border-radius: var(--radius);
 }
 .bubble__body { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A message that has not gone yet, where it will appear: see-through,
+   dashed, and labelled, so nobody reads it as sent. */
+.bubble--ghost {
+  opacity: 0.62;
+  border: 1.5px dashed var(--forest-700);
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+.bubble--ghost:hover, .bubble--ghost:focus-within { opacity: 0.95; }
+.bubble--ghost-failed { border-color: var(--rose); opacity: 0.9; }
+:root[data-theme='dark'] .bubble--ghost { background: transparent; border-color: rgb(201 214 75 / 45%); }
+.bubble__ghost-label { gap: 6px; }
+
+/* Choosing when a message goes. */
+.schedule-picker { display: flex; flex-direction: column; gap: 8px; }
+.schedule-picker__modes { display: flex; flex-wrap: wrap; gap: 4px; }
+.schedule-picker__picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.schedule-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.schedule-pick:hover:not(:disabled) { border-color: var(--forest-700); }
+.schedule-pick--selected { border-color: var(--forest-700); background: var(--emerald-subtle); }
+.schedule-pick:disabled { opacity: 0.5; cursor: not-allowed; }
+.schedule-picker__rule select,
+.schedule-picker__rule input { padding: 5px 8px; font: inherit; font-size: 13px; }
+.schedule-picker__amount { width: 64px; }
+.schedule-picker__result { min-height: 18px; }
 @keyframes bubble-in {
   from { opacity: 0; transform: translateY(8px) scale(0.96); }
 }
@@ -1048,3 +1123,171 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .checks--described { display: grid; gap: 10px; }
 .checks--described > label { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; }
 .block { display: block; }
+
+/* ---------- Scheduled templates ---------- */
+.template-activation {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--emerald-subtle);
+}
+.template-properties {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 6px;
+}
+.template-sample {
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+/* Why the bot did not answer: asked on demand, answered in one line. */
+.inbox__bot-status {
+  margin-top: 4px;
+}
+.inbox__bot-status-answer {
+  margin-top: 4px;
+  max-width: 60ch;
+}
+
+/* Dashboard: what needs a person now. */
+.attention--waiting {
+  border-left: 4px solid var(--rose);
+}
+.attention__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6em;
+  padding: 0 6px;
+  margin-left: 8px;
+  border-radius: 999px;
+  font-size: 0.8em;
+  background: var(--bg-subtle);
+}
+.attention--waiting .attention__count {
+  background: var(--rose);
+  color: #fff;
+}
+.attention__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.attention__item + .attention__item {
+  border-top: 1px solid var(--border);
+}
+.attention__link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 16px;
+  color: inherit;
+  text-decoration: none;
+}
+.attention__link:hover {
+  background: var(--bg-subtle);
+}
+.attention__who {
+  min-width: 12ch;
+}
+.attention__reason {
+  flex: 1 1 20ch;
+  min-width: 0;
+}
+.attention__wait {
+  margin-left: auto;
+}
+
+/* ---------------------------------------------------------------------------
+   Adjusting a booking: the booked rate, a new price, adjustments, history, and
+   a guest's change request in a thread.
+   --------------------------------------------------------------------------- */
+
+.dialog--wide {
+  width: min(760px, 100%);
+}
+
+.adjust__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.adjust__section h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.adjust__facts,
+.alteration__compare {
+  display: grid;
+  grid-template-columns: minmax(10ch, max-content) minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+}
+.adjust__facts dt,
+.alteration__compare dt {
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+.adjust__facts dd,
+.alteration__compare dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adjust__form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0 12px;
+}
+.adjust__result {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  min-height: 2.5em;
+}
+.adjust__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.adjust__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.adjust__numbers {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  white-space: pre-wrap;
+  font-family: var(--mono);
+}
+.alteration-list {
+  margin: 8px 16px 0;
+}
+.alteration__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 6px;
+}
+
+/* Inbox: answering an Airbnb inquiry. */
+.inquiry-answer {
+  margin: 8px 16px 0;
+}

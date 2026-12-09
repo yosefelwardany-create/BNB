@@ -18,6 +18,7 @@ use App\Domain\Integrations\DataObjects\ChannelAvailabilityUpdate;
 use App\Domain\Integrations\DataObjects\ChannelRateUpdate;
 use App\Domain\Integrations\DataObjects\ChannelSyncResult;
 use App\Domain\Integrations\Registries\ChannelAdapterRegistry;
+use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Pricing\Services\PricingEngine;
 use App\Domain\Properties\Models\Property;
 use App\Support\Tenancy\TenantContext;
@@ -346,11 +347,22 @@ class ChannelSynchroniser
         }
 
         $rates = [];
+        $pricing = PropertyPricing::forListing($listing);
 
         foreach ($this->pricing->rateCalendar($listing, $start, $end) as $date => $amount) {
             // The channel's price, after this mapping's markup. The same room
             // is often sold dearer where the guest is charged less visibly.
-            $rates[$date] = $mapping->adjustedRate($amount->minorUnits);
+            $rate = $mapping->adjustedRate($amount->minorUnits);
+
+            // A channel sold cheaper still stops at the property's minimum
+            // nightly price. A night already below it (a price a person
+            // typed before the floor existed) is not lowered further.
+            $floor = $pricing?->floorIn($amount->currency);
+            if ($floor !== null && $rate < $amount->minorUnits) {
+                $rate = max($rate, min($amount->minorUnits, $floor->minorUnits));
+            }
+
+            $rates[$date] = $rate;
         }
 
         /*

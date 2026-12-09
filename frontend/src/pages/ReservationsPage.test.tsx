@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReservationsPage } from '@/pages/ReservationsPage'
-import { session } from '@/test/fixtures'
+import { adjustmentOverview, reservationHistory, session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
 import { page, stubApi } from '@/test/server'
 
@@ -352,5 +352,27 @@ describe('a request to book from a booking website', () => {
 
     expect(await screen.findByText('Ana Costa')).toBeInTheDocument()
     expect(screen.queryByText(/Website request/)).not.toBeInTheDocument()
+  })
+})
+
+describe('adjusting a booking', () => {
+  const row = {
+    id: 'res_1', confirmation_code: 'HB000011', source: 'channex', booking_channel: 'airbnb', status: 'confirmed',
+    guest: { display_name: 'Rowan Testperson' }, status_label: 'Confirmed', status_colour: 'green',
+    stay: { check_in_date: '2027-03-01', check_out_date: '2027-03-05', nights: 4 }, guests: { total: 2 },
+    financials: { grand_total: { amount: 60000, currency: 'EUR', formatted: '600.00' }, balance_due: null },
+  }
+
+  it('opens the adjustment screen from the booking, for somebody who may only look', async () => {
+    const server = renderReservations(['reservations.view'], [row])
+    server.on('GET reservations/res_1/adjustments', { body: { data: adjustmentOverview() } })
+    server.on('GET reservations/res_1/revisions', { body: reservationHistory() })
+    server.on('GET reservations/res_1/alteration-requests', { body: { data: [] } })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Adjust reservation for Rowan Testperson' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Adjust reservation' })
+    expect(await within(dialog).findByText('600.00 ÷ 4 nights = 150.00')).toBeInTheDocument()
+    expect(within(dialog).getByText('Airbnb sends the change request to the guest; Habitat cannot place it for you.')).toBeInTheDocument()
   })
 })

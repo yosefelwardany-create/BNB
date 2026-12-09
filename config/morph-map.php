@@ -1,10 +1,13 @@
 <?php
 
 declare(strict_types=1);
+use App\Domain\Accounting\Models\CurrencySettings;
+use App\Domain\Accounting\Models\ExchangeRateOverride;
 use App\Domain\Accounting\Models\Invoice;
 use App\Domain\Accounting\Models\JournalEntry;
 use App\Domain\Accounting\Models\JournalLine;
 use App\Domain\Accounting\Models\LedgerAccount;
+use App\Domain\Accounting\Models\OrganizationCurrency;
 use App\Domain\Api\Models\ApiKey;
 use App\Domain\Audit\Models\AuditLog;
 use App\Domain\Automation\Models\AutomationRule;
@@ -71,9 +74,12 @@ use App\Domain\Properties\Models\Unit;
 use App\Domain\Properties\Models\UnitType;
 use App\Domain\Reports\Models\SavedReport;
 use App\Domain\Reservations\Models\Reservation;
+use App\Domain\Reservations\Models\ReservationAdjustment;
+use App\Domain\Reservations\Models\ReservationAlterationRequest;
 use App\Domain\Reservations\Models\ReservationCharge;
 use App\Domain\Reservations\Models\ReservationGuest;
 use App\Domain\Reservations\Models\ReservationNight;
+use App\Domain\Reservations\Models\ReservationRevision;
 use App\Domain\Reservations\Models\ReservationStatusChange;
 use App\Domain\Reviews\Models\Review;
 use App\Domain\Upsells\Models\UpsellOrder;
@@ -181,6 +187,9 @@ return [
     'property_ownership' => PropertyOwnership::class,
     'reservation_guest' => ReservationGuest::class,
     'reservation_status_change' => ReservationStatusChange::class,
+    'reservation_adjustment' => ReservationAdjustment::class,
+    'reservation_alteration_request' => ReservationAlterationRequest::class,
+    'reservation_revision' => ReservationRevision::class,
 
     // Channels
     'channel_account' => ChannelAccount::class,
@@ -214,4 +223,9 @@ return [
     'import_batch' => ImportBatch::class,
     'saved_report' => SavedReport::class,
     'website_page' => WebsitePage::class,
+
+    // Currencies (Settings > Currencies)
+    'organization_currency' => OrganizationCurrency::class,
+    'currency_settings' => CurrencySettings::class,
+    'exchange_rate_override' => ExchangeRateOverride::class,
 ];

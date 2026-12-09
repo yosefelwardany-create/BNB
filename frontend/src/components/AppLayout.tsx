@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import type { InboxSummary } from '@/api/types'
 import {
+  BadgePercent,
   Bot,
   Building2,
   Eye,
@@ -37,6 +38,7 @@ import { setClientView } from '@/lib/clientView'
 import type { Command } from '@/components/CommandPalette'
 import { Shell } from '@/components/Shell'
 import { initials } from '@/lib/format'
+import { DEFAULT_DISPLAY } from '@/lib/datetime'
 
 interface NavItem {
   to: string
@@ -90,6 +92,9 @@ const NAVIGATION: { section: string; items: NavItem[]; foldedByDefault?: boolean
       { to: '/owners', label: 'Owners', icon: UserRound, permissions: ['owners.view'], keywords: 'landlords statements agreement commission' },
       { to: '/reviews', label: 'Reviews', icon: Star, permissions: ['reviews.view', 'reservations.view'], keywords: 'ratings feedback' },
       { to: '/channels', label: 'Channels', icon: Network, permissions: ['channels.view', 'channels.manage'], keywords: 'distribution airbnb booking ota hostex' },
+      // Read with revenue.view; changing a property's pricing needs
+      // revenue.manage, which the page checks for every control.
+      { to: '/pricing', label: 'Pricing', icon: BadgePercent, permissions: ['revenue.view'], keywords: 'rates automatic dynamic decay last minute floor minimum price strategy' },
     ],
   },
   {
@@ -162,6 +167,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
 
   const isPlatformAdmin = session?.is_platform_admin === true
+  const display = session?.user.display ?? DEFAULT_DISPLAY
 
   // Chats the agent handed to a person, on the Inbox link wherever somebody
   // is. Polled like the bell, so a hand-off is seen without opening the inbox.
@@ -322,7 +328,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </>
       }
     >
-      {children}
+      {/*
+        Keyed by the person's date style and clock, so choosing another one in
+        Settings > Display rewrites every date on the page at once.
+      */}
+      <Fragment key={`${display.date_style}-${display.clock}`}>{children}</Fragment>
     </Shell>
   )
 }

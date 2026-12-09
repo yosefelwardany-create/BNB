@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Messaging;
 
+use App\Domain\Agents\Services\BotReplyDiagnosis;
+use App\Domain\Channels\Services\ChannelMessageImporter;
+use App\Domain\Channels\Support\GoLive;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Models\Message;
 use App\Domain\Messaging\Models\MessageTemplate;
 use App\Domain\Messaging\Models\SavedReply;
 use App\Domain\Messaging\Services\ConversationService;
 use App\Domain\Messaging\Services\Handoffs;
+use App\Domain\Messaging\Services\RoomlessConversations;
+use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
@@ -46,26 +52,44 @@ class ConversationController extends Controller
         $query = $this->visible()->with([
             'guest:id,organization_id,first_name,last_name,display_name,email,phone,language',
             'owner',
-            'property:id,organization_id,name,internal_name',
+            'property:id,organization_id,name,internal_name,timezone',
             'reservation:id,organization_id,confirmation_code,status,check_in_date,check_out_date',
             'assignee',
         ]);
 
         // Every conversation unless a filter narrows it: "needs reply" is a
         // view staff choose, not the only one there is.
-        match ($request->string('filter', 'all')->toString()) {
-            'all' => null,
-            'unread' => $query->unread(),
-            'awaiting_reply' => $query->inbox()->awaitingReply(),
-            'needs_help' => $query->needsHuman(),
-            'mine' => $query->inbox()->assignedTo($this->currentUser()->getKey()),
-            'unassigned' => $query->inbox()->whereNull('assigned_to_id'),
-            'archived' => $query->whereIn('status', [Conversation::STATUS_ARCHIVED, Conversation::STATUS_CLOSED]),
+        $filter = $request->string('filter', 'all')->toString();
+
+        match (true) {
+            $filter === 'all' => null,
+            $filter === 'unread' => $query->unread(),
+            $filter === 'awaiting_reply' => $query->inbox()->awaitingReply(),
+            $filter === 'needs_help' => $query->needsHuman(),
+            $filter === 'mine' => $query->inbox()->assignedTo($this->currentUser()->getKey()),
+            $filter === 'unassigned' => $query->inbox()->whereNull('assigned_to_id'),
+            $filter === 'archived' => $query->whereIn('status', [Conversation::STATUS_ARCHIVED, Conversation::STATUS_CLOSED]),
+            // What a thread is about, among threads still in play: a claim
+            // settled and filed away no longer needs anyone.
+            $filter === 'inquiry' => $query->notFiled()->inquiries(),
+            in_array($filter, ThreadTopics::keys(), true) => $query->notFiled()->withTopic($filter),
             default => $query->inbox(),
         };
 
         if ($request->filled('property_id')) {
             $query->where('property_id', $request->string('property_id')->toString());
+        }
+
+        // A range of days of last activity, read on the account's clock. In
+        // UTC for the query: a bound time is written without its zone.
+        $zone = $this->organizationTimezone();
+
+        if ($request->filled('from')) {
+            $query->where('last_message_at', '>=', CarbonImmutable::parse($request->string('from')->toString(), $zone)->startOfDay()->utc());
+        }
+
+        if ($request->filled('to')) {
+            $query->where('last_message_at', '<', CarbonImmutable::parse($request->string('to')->toString(), $zone)->startOfDay()->addDay()->utc());
         }
 
         if ($request->filled('reservation_id')) {
@@ -101,16 +125,21 @@ class ConversationController extends Controller
             });
         }
 
-        // Guests who have been waiting longest come first. A thread nobody is
-        // waiting on sorts by recency instead, which is what "last_inbound_at
-        // nulls last" achieves in one pass.
-        match ($request->string('sort', 'waiting')->toString()) {
-            'recent' => $query->orderByDesc('last_message_at'),
-            'oldest' => $query->orderBy('last_message_at'),
-            default => $query
+        // Newest activity on top, like the Airbnb inbox, whatever has been
+        // read or answered. Waiting longest and unread first are views staff
+        // choose. The id settles ties so pages never repeat or skip a row.
+        match ($request->string('sort', 'recent')->toString()) {
+            'oldest' => $query->orderBy('last_message_at')->orderBy('id'),
+            'waiting' => $query
                 ->orderByRaw('CASE WHEN last_outbound_at IS NULL OR last_inbound_at > last_outbound_at THEN 0 ELSE 1 END')
                 ->orderByRaw('last_inbound_at ASC NULLS LAST')
-                ->orderByDesc('last_message_at'),
+                ->orderByDesc('last_message_at')
+                ->orderByDesc('id'),
+            'unread' => $query
+                ->orderByRaw('CASE WHEN unread_count > 0 THEN 0 ELSE 1 END')
+                ->orderByDesc('last_message_at')
+                ->orderByDesc('id'),
+            default => $query->orderByRaw('last_message_at DESC NULLS LAST')->orderByDesc('id'),
         };
 
         return ConversationListResource::collection($query->paginate($this->perPage()));
@@ -141,6 +170,14 @@ class ConversationController extends Controller
         return $query;
     }
 
+    /** The account's own clock, for date filters typed as days. */
+    private function organizationTimezone(): string
+    {
+        $zone = $this->organization()->timezone ?? 'UTC';
+
+        return in_array($zone, timezone_identifiers_list(), true) ? $zone : 'UTC';
+    }
+
     /**
      * Counts for the inbox's own navigation, in one call.
      */
@@ -153,6 +190,7 @@ class ConversationController extends Controller
         // Looked up once for all eight numbers, not once per number.
         $restricted = $this->access->restrictedPropertyIds($this->currentUser());
         $visible = fn (): Builder => $this->visible($restricted);
+        $goLive = GoLive::at();
 
         /*
          * One statement, one round trip. The whole app polls this for the
@@ -170,6 +208,15 @@ class ConversationController extends Controller
             // Handed to a person by the agent and not yet answered: the
             // badge on the inbox.
             ->selectSub($count($visible()->needsHuman()), 'needs_help')
+            // What threads still in play are about, from the classifier.
+            ->selectSub($count($visible()->notFiled()->inquiries()), 'inquiry')
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::MONEY_CLAIM)), ThreadTopics::MONEY_CLAIM)
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::COMPLAINT)), ThreadTopics::COMPLAINT)
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::CHECK_IN_ISSUE)), ThreadTopics::CHECK_IN_ISSUE)
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::CHANGE_REQUEST)), ThreadTopics::CHANGE_REQUEST)
+            ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::REVIEW_RISK)), ThreadTopics::REVIEW_RISK)
+            // The dashboard's "needs immediate staff intervention".
+            ->selectSub($count($visible()->needsAttention($goLive)), 'attention')
             // The number an operations manager actually watches: how long
             // the guest who has waited longest has been waiting.
             ->selectSub($visible()->inbox()->awaitingReply()->toBase()->selectRaw('min(last_inbound_at)'), 'oldest_waiting')
@@ -186,8 +233,74 @@ class ConversationController extends Controller
                 'mine' => (int) $row->mine,
                 'unassigned' => (int) $row->unassigned,
                 'needs_help' => (int) $row->needs_help,
+                'inquiry' => (int) $row->inquiry,
+                ThreadTopics::MONEY_CLAIM => (int) $row->{ThreadTopics::MONEY_CLAIM},
+                ThreadTopics::COMPLAINT => (int) $row->{ThreadTopics::COMPLAINT},
+                ThreadTopics::CHECK_IN_ISSUE => (int) $row->{ThreadTopics::CHECK_IN_ISSUE},
+                ThreadTopics::CHANGE_REQUEST => (int) $row->{ThreadTopics::CHANGE_REQUEST},
+                ThreadTopics::REVIEW_RISK => (int) $row->{ThreadTopics::REVIEW_RISK},
+                'attention' => (int) $row->attention,
                 'longest_wait_minutes' => $oldest === null ? null : (int) $oldest->diffInMinutes(now()),
             ],
+        ]);
+    }
+
+    /**
+     * The conversations that need a person now, longest waiting first: the
+     * dashboard's "Stopped by bots / needs immediate staff intervention".
+     * The count is the summary's `attention`, polled with the inbox badge.
+     */
+    public function attention(): JsonResponse
+    {
+        $this->authorize('viewAny', Conversation::class);
+
+        $rows = $this->visible()
+            ->needsAttention(GoLive::at())
+            ->with(['property:id,name', 'guest:id,display_name'])
+            ->orderByRaw('COALESCE(needs_human_at, last_inbound_at) ASC')
+            ->limit(20)
+            ->get();
+
+        // What the bot did with each handed-over thread's latest guest
+        // message, read in one query for the twenty rows.
+        $replies = $rows->isEmpty() ? collect() : Message::query()
+            ->whereIn('conversation_id', $rows->modelKeys())
+            ->where('direction', Message::INBOUND)
+            ->whereNotNull('metadata->automatic_reply')
+            ->orderByRaw('COALESCE(sent_at, created_at) DESC')
+            ->get(['id', 'conversation_id', 'metadata', 'sent_at', 'created_at'])
+            ->unique('conversation_id')
+            ->mapWithKeys(fn (Message $message): array => [$message->conversation_id => $message->metadata['automatic_reply']['status'] ?? null]);
+
+        $now = CarbonImmutable::now();
+
+        return response()->json([
+            'data' => $rows->map(function (Conversation $conversation) use ($replies, $now): array {
+                $topics = $conversation->topics ?? [];
+                [$kind, $label] = match (true) {
+                    isset($conversation->metadata[ChannelMessageImporter::NEEDS_ROOM]) => ['needs_room', 'Room not known'],
+                    $conversation->needs_human_at !== null && $replies->get($conversation->getKey()) === 'held' => ['held', 'Bot held its reply'],
+                    $conversation->needs_human_at !== null && $replies->get($conversation->getKey()) === 'failed' => ['failed', 'Bot could not send'],
+                    $conversation->needs_human_at !== null => ['handed_over', 'Handed to staff'],
+                    in_array(ThreadTopics::MONEY_CLAIM, $topics, true) => ['money_claim', 'Money claim, unanswered'],
+                    default => ['complaint', 'Complaint, unanswered'],
+                };
+                $since = $conversation->needs_human_at ?? $conversation->last_inbound_at;
+                $topicReason = $kind === 'money_claim' || $kind === 'complaint'
+                    ? ($conversation->topic_reasons[$kind] ?? null)
+                    : null;
+
+                return [
+                    'id' => $conversation->getKey(),
+                    'kind' => $kind,
+                    'label' => $label,
+                    'reason' => $conversation->needs_human_reason ?? $topicReason,
+                    'guest' => $conversation->guest?->display_name ?? $conversation->subject,
+                    'property' => $conversation->property?->name,
+                    'waiting_since' => $since?->toIso8601String(),
+                    'minutes_waiting' => $since === null ? null : (int) $since->diffInMinutes($now),
+                ];
+            })->values(),
         ]);
     }
 
@@ -363,5 +476,31 @@ class ConversationController extends Controller
         };
 
         return new ConversationResource($conversation->fresh());
+    }
+
+    /**
+     * Why the bot did or did not answer this conversation's latest guest
+     * message: the first gate that said no, in plain words. Read-only.
+     */
+    public function botStatus(Conversation $conversation, BotReplyDiagnosis $diagnosis): JsonResponse
+    {
+        $this->authorize('view', $conversation);
+
+        return response()->json(['data' => $diagnosis->explain($conversation)]);
+    }
+
+    /**
+     * Put a conversation that is waiting for its room on one of its
+     * property's rooms.
+     */
+    public function chooseRoom(Request $request, Conversation $conversation, RoomlessConversations $roomless): ConversationResource
+    {
+        // Where the conversation sits decides what the bot and the booking
+        // see, so it takes the permission that reaches a guest.
+        $this->authorize('send', $conversation);
+
+        $data = $request->validate(['listing_id' => ['required', 'string']]);
+
+        return new ConversationResource($roomless->choose($conversation, $data['listing_id'])->load(['guest', 'property', 'reservation', 'assignee']));
     }
 }

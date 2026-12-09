@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NotebookPen, Pencil, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/api/client";
 import type { PropertyKnowledgeEntry } from "@/api/types";
+import { formatDay } from "@/lib/datetime";
 
 /**
  * The property's own knowledge base.
@@ -103,7 +104,7 @@ export function PropertyKnowledgeBase({
                                         ? `Saved by the agent${entry.updated_by !== null ? ` for ${entry.updated_by}` : ""}`
                                         : `Written by ${entry.updated_by ?? "a colleague"}`}
                                     {entry.updated_at !== null &&
-                                        ` · ${new Date(entry.updated_at).toLocaleDateString()}`}
+                                        ` · ${formatDay(entry.updated_at)}`}
                                 </span>
                             </span>
 

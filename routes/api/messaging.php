@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\Messaging\MessageTemplateController;
 use App\Http\Controllers\Api\V1\Messaging\NotificationController;
 use App\Http\Controllers\Api\V1\Messaging\SavedReplyController;
 use App\Http\Controllers\Api\V1\Messaging\ScheduledMessageController;
+use App\Http\Controllers\Api\V1\Messaging\ScheduledTemplateController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -30,6 +31,10 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
     // Counts for the inbox's own navigation, in one call.
     Route::get('summary', [ConversationController::class, 'summary'])
         ->middleware('permission:messages.view')->name('summary');
+
+    // What needs a person now, for the dashboard.
+    Route::get('attention', [ConversationController::class, 'attention'])
+        ->middleware('permission:messages.view')->name('attention');
 
     Route::post('/', [ConversationController::class, 'store'])
         ->middleware('permission:messages.send')->name('store');
@@ -72,6 +77,19 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
         ->middleware('permission:messages.view')->name('scheduled.index');
     Route::post('{conversation}/scheduled', [ScheduledMessageController::class, 'store'])
         ->middleware('permission:messages.send')->name('scheduled.store');
+    Route::get('{conversation}/schedule-options', [ScheduledMessageController::class, 'options'])
+        ->middleware('permission:messages.view')->name('scheduled.options');
+    Route::post('{conversation}/schedule-preview', [ScheduledMessageController::class, 'preview'])
+        ->middleware('permission:messages.view')->name('scheduled.preview');
+
+    // Why the bot did or did not answer the latest guest message. Read-only.
+    Route::get('{conversation}/bot-status', [ConversationController::class, 'botStatus'])
+        ->middleware('permission:messages.view')->name('bot-status');
+
+    // A conversation the channel could not put on a room is put on one by a
+    // person.
+    Route::post('{conversation}/room', [ConversationController::class, 'chooseRoom'])
+        ->middleware('permission:messages.send')->name('room');
 
     Route::post('{conversation}/assign', [ConversationController::class, 'assign'])
         ->middleware('permission:messages.assign')->name('assign');
@@ -157,6 +175,26 @@ Route::prefix('automation')->name('automation.')->group(function (): void {
 
     Route::delete('rules/{automationRule}', [AutomationRuleController::class, 'destroy'])
         ->middleware('permission:automations.manage')->name('rules.destroy');
+});
+
+/*
+ * Templates sent at a point of every stay. Reading them is part of reading
+ * the inbox; writing them is managing templates; switching one on also needs
+ * the right to send, checked in the controller.
+ */
+Route::prefix('scheduled-templates')->name('scheduled-templates.')->group(function (): void {
+    Route::get('/', [ScheduledTemplateController::class, 'index'])
+        ->middleware('permission:templates.manage,messages.view')->name('index');
+    Route::post('/', [ScheduledTemplateController::class, 'store'])
+        ->middleware('permission:templates.manage')->name('store');
+    Route::patch('{messageTemplate}', [ScheduledTemplateController::class, 'update'])
+        ->middleware('permission:templates.manage')->name('update');
+    Route::post('{messageTemplate}/preview', [ScheduledTemplateController::class, 'preview'])
+        ->middleware('permission:templates.manage')->name('preview');
+    Route::post('{messageTemplate}/activate', [ScheduledTemplateController::class, 'activate'])
+        ->middleware('permission:templates.manage')->name('activate');
+    Route::post('{messageTemplate}/deactivate', [ScheduledTemplateController::class, 'deactivate'])
+        ->middleware('permission:templates.manage')->name('deactivate');
 });
 
 /*

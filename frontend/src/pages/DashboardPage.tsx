@@ -15,11 +15,13 @@ import {
 } from 'lucide-react'
 import { api } from '@/api/client'
 import type { Paginated, Reservation } from '@/api/types'
+import { AttentionCard } from '@/components/AttentionCard'
 import { Chip } from '@/components/Chip'
 import { CountUp } from '@/components/CountUp'
 import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
 import { addCalendarDays, dateInTimezone, formatDate, formatMoney } from '@/lib/format'
+import { formatClock } from '@/lib/datetime'
 
 /**
  * The operational overview: who is arriving, who is leaving, and what is owed.
@@ -91,6 +93,7 @@ export function DashboardPage() {
     return (
       <>
         <Hero firstName={session?.user.first_name} timezone={session?.organization?.timezone} today={today} />
+        {can('messages.view') && <AttentionCard />}
         <div className="card">
           <div className="empty">
             <div className="empty__title">Welcome, {session?.user.first_name}</div>
@@ -104,6 +107,8 @@ export function DashboardPage() {
   return (
     <>
       <Hero firstName={session?.user.first_name} timezone={session?.organization?.timezone} today={today} />
+
+      {can('messages.view') && <AttentionCard />}
 
       <div className="grid grid--stats" style={{ marginBottom: 18 }}>
         <Kpi
@@ -318,12 +323,12 @@ function useClock(timezone: string | undefined) {
   let time: string
   let hour: number
   try {
-    time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone }).format(now)
+    time = formatClock(now, { timeZone: timezone })
     hour = Number(
       new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: timezone }).format(now),
     )
   } catch {
-    time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(now)
+    time = formatClock(now)
     hour = now.getHours()
   }
 

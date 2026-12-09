@@ -8,6 +8,7 @@ use App\Domain\Agents\Services\AutomaticGuestReplies;
 use App\Domain\Audit\Services\AuditLogger;
 use App\Domain\Messaging\Events\MessageReceived;
 use App\Domain\Messaging\Events\MessageSent;
+use App\Domain\Messaging\Jobs\ClassifyConversation;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Messaging\Models\MessageTemplate;
@@ -163,6 +164,10 @@ class ConversationService
             if ($allowAutomaticReply) {
                 app(AutomaticGuestReplies::class)->schedule($message);
             }
+
+            // Filed under the inbox's topics in the background, imports
+            // included: classifying sends nothing and flags nobody.
+            ClassifyConversation::dispatch($conversation->getKey(), $conversation->organization_id)->afterCommit();
 
             return $message;
         });

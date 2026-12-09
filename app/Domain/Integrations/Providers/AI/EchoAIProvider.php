@@ -7,7 +7,10 @@ namespace App\Domain\Integrations\Providers\AI;
 use App\Domain\Integrations\Contracts\AIProviderInterface;
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AICompletion;
+use App\Domain\Integrations\DataObjects\AILearningContext;
+use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\Support\StaffAnswerPatterns;
 use Illuminate\Support\Str;
 
 /**
@@ -198,6 +201,24 @@ class EchoAIProvider implements AIProviderInterface
             suggestedTasks: $sentiment === 'negative' ? $classification->suggestedTasks : [],
             summary: Str::limit($reviewText, 200),
             provider: $this->key(),
+        );
+    }
+
+    /**
+     * Pattern notes by keyword, and labelled as exactly that.
+     *
+     * No model reads anything here, so the result says `usedModel: false` and
+     * the screen presents these as simple pattern notes rather than something
+     * an AI concluded.
+     */
+    public function proposeLearnings(AILearningContext $context): AILearningResult
+    {
+        return new AILearningResult(
+            suggestions: StaffAnswerPatterns::suggest($context),
+            provider: $this->key(),
+            usedModel: false,
+            model: 'heuristic-v1',
+            note: 'No language model is configured, so only simple pattern notes were drawn from staff replies.',
         );
     }
 

@@ -3,6 +3,7 @@ import { History, ShieldAlert } from 'lucide-react'
 import { api } from '@/api/client'
 import type { AgentActivity } from '@/api/types'
 import { Chip } from '@/components/Chip'
+import { formatMoment } from '@/lib/datetime'
 
 /**
  * What this property's agent has actually done.
@@ -67,7 +68,7 @@ export function AgentActivityLog({ propertyId }: { propertyId: string }) {
                   <span className="small">{row.summary}</span>
                   <span className="small faint">
                     {row.agent_name ?? 'The agent'}
-                    {row.occurred_at !== null && <> · {new Date(row.occurred_at).toLocaleString()}</>}
+                    {row.occurred_at !== null && <> · {formatMoment(row.occurred_at)}</>}
                     {row.actor !== undefined && row.actor !== null && <> · asked by {row.actor}</>}
                   </span>
                 </span>

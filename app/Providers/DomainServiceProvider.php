@@ -17,6 +17,7 @@ use App\Domain\Owners\Listeners\AttachPropertyToClientAccount;
 use App\Domain\Payments\Events\PaymentFailed;
 use App\Domain\Pricing\Events\PricingRuleChanged;
 use App\Domain\Pricing\Events\RatePlanChanged;
+use App\Domain\Pricing\Listeners\RecomputePricingAfterBooking;
 use App\Domain\Properties\Events\PropertyArchived;
 use App\Domain\Properties\Events\PropertyCreated;
 use App\Domain\Reservations\Events\ReservationCancelled;
@@ -131,6 +132,14 @@ class DomainServiceProvider extends ServiceProvider
         Event::listen(CalendarBlockChanged::class, [MarkChannelsDirty::class, 'handleCalendarBlock']);
         Event::listen(RatePlanChanged::class, [MarkChannelsDirty::class, 'handleRatePlan']);
         Event::listen(PricingRuleChanged::class, [MarkChannelsDirty::class, 'handlePricingRule']);
+
+        // A booking or a cancellation recomputes automatic prices for the
+        // property, only where a person switched its pricing to Automatic:
+        // last-minute decay stops at a night the moment it is booked.
+        Event::listen(ReservationCreated::class, [RecomputePricingAfterBooking::class, 'handleCreated']);
+        Event::listen(ReservationConfirmed::class, [RecomputePricingAfterBooking::class, 'handleConfirmed']);
+        Event::listen(ReservationModified::class, [RecomputePricingAfterBooking::class, 'handleModified']);
+        Event::listen(ReservationCancelled::class, [RecomputePricingAfterBooking::class, 'handleCancelled']);
 
         // An archived property stops being sent to its channels at all.
         Event::listen(PropertyArchived::class, [StopSellingArchivedProperty::class, 'handle']);

@@ -9,8 +9,11 @@ use App\Domain\Agents\Support\BotEndpoint;
 use App\Domain\Integrations\Contracts\PerPropertyAIProvider;
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AICompletion;
+use App\Domain\Integrations\DataObjects\AILearningContext;
+use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
+use App\Domain\Integrations\Support\StaffAnswerPatterns;
 use App\Domain\Properties\Models\Property;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
@@ -171,6 +174,28 @@ class HttpBotAIProvider implements PerPropertyAIProvider
     public function analyseReview(string $reviewText, ?int $rating = null): AIClassification
     {
         throw $this->cannot('analyse a review');
+    }
+
+    /**
+     * Pattern notes by keyword; the bot itself is never asked.
+     *
+     * The contract above is a guest question in and a reply out, and an
+     * operator's bot was never promised a transcript of finished threads to
+     * review — sending one to somebody else's server unannounced would be a
+     * new data flow nobody agreed to. So nothing leaves Habitat here: the
+     * result is the same local pattern matching the unconfigured account gets,
+     * and it says so.
+     */
+    public function proposeLearnings(AILearningContext $context): AILearningResult
+    {
+        return new AILearningResult(
+            suggestions: StaffAnswerPatterns::suggest($context),
+            provider: $this->key(),
+            usedModel: false,
+            model: null,
+            note: 'This property answers guests with its own bot, which is not asked to review threads. '
+                .'Only simple pattern notes were drawn from staff replies, without a model.',
+        );
     }
 
     /**

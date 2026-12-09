@@ -19,7 +19,7 @@ class ImportCadenceTest extends TestCase
     public function test_a_first_run_does_every_stage(): void
     {
         $this->assertSame(
-            ['listings', 'properties', 'availability', 'reservations', 'transactions', 'messages'],
+            ['listings', 'properties', 'availability', 'reservations', 'transactions', 'messages', 'reviews'],
             ImportCadence::dueStages([], CarbonImmutable::parse('2026-10-07 12:00:00')),
         );
     }
@@ -39,7 +39,7 @@ class ImportCadenceTest extends TestCase
         $ran = CarbonImmutable::parse('2026-10-07 12:00:00');
 
         $this->assertSame(
-            ['listings', 'availability', 'reservations', 'transactions', 'messages'],
+            ['listings', 'availability', 'reservations', 'transactions', 'messages', 'reviews'],
             ImportCadence::dueStages($this->allRanAt($ran), $ran->addHour()),
         );
     }

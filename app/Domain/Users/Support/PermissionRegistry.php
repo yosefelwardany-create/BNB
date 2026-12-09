@@ -62,6 +62,16 @@ final class PermissionRegistry
                 'listings.delete' => 'Archive listings',
                 'listings.publish' => 'Publish and unpublish listings',
             ],
+            /*
+             * Separate from `properties.update` on purpose. Editing a brief
+             * is everyday work; letting the agents read finished threads and
+             * propose changes to what they know is a decision the account
+             * holder takes per property, so it is its own grant and no
+             * system role below the administrators holds it.
+             */
+            'Agents' => [
+                'agents.manage' => 'Switch agent learning on and approve or reject what agents propose to learn',
+            ],
             'Guests & owners' => [
                 'guests.view' => 'View guest profiles',
                 'guests.create' => 'Create guest profiles',
@@ -90,7 +100,12 @@ final class PermissionRegistry
                 'pricing.update' => 'Update rates and pricing rules',
                 'rate_plans.manage' => 'Manage rate plans',
                 'promotions.manage' => 'Manage promotions and coupons',
-                'revenue.view' => 'View revenue analytics',
+                'revenue.view' => 'View revenue analytics and the Pricing page',
+                // Manage > Pricing: a property's pricing mode (Off, Suggest
+                // only, Automatic), its strategies and its minimum nightly
+                // price. Separate from `pricing.update` on purpose: Automatic
+                // changes prices on the channels without anybody typing them.
+                'revenue.manage' => 'Change automatic pricing: mode, strategies and minimum nightly price',
             ],
             'Operations' => [
                 'tasks.view' => 'View operational tasks',
@@ -147,6 +162,7 @@ final class PermissionRegistry
             'Reviews' => [
                 'reviews.view' => 'View reviews',
                 'reviews.respond' => 'Respond to reviews',
+                'reviews.auto_reply' => 'Choose whether the bot answers reviews (off, draft for approval, automatic)',
             ],
             'Reporting' => [
                 'reports.view' => 'View reports',

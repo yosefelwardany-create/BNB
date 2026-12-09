@@ -1,3 +1,5 @@
+import type { ScheduleTimingRule } from './scheduling'
+import type { DisplayPreferences } from '@/lib/datetime'
 /**
  * The API's response shapes.
  *
@@ -27,6 +29,8 @@ export interface SessionUser {
   phone: string | null
   timezone: string
   locale: string
+  /** How dates and times are written for this person; absent from older sessions. */
+  display?: DisplayPreferences
   status: string
   email_verified: boolean
   mfa_enabled: boolean
@@ -274,9 +278,24 @@ export interface HostexReservation {
   }
 }
 
+/** An Airbnb inquiry: what Habitat sent it, and whether it can be answered from here. */
+export interface InquiryAnswerState {
+  sent: {
+    type: 'preapproval' | 'special_offer'
+    total_price?: number
+    currency?: string
+    answered_at: string
+    answered_by?: string
+  } | null
+  can_preapprove: boolean
+  can_offer: boolean
+  reason: string | null
+}
+
 export interface Reservation {
   id: string
   confirmation_code: string
+  inquiry_answer?: InquiryAnswerState | null
   display_reference?: string
   reference_label?: string
   external_confirmation_code?: string | null
@@ -328,8 +347,17 @@ export interface Reservation {
   } | null
 }
 
+/** Where "Open on Airbnb" goes: Airbnb's conversation, else the reservation, else the host's inbox. */
+export interface AirbnbLink {
+  kind: 'thread' | 'reservation' | 'inbox'
+  url: string
+  label: string
+}
+
 export interface Guest {
   id: string
+  /** The guest's latest thread here; absent without messages.view, null when there is none. */
+  conversation?: { id: string; channel: string | null; airbnb_link: AirbnbLink | null } | null
   first_name: string
   last_name: string | null
   display_name: string
@@ -545,6 +573,8 @@ export interface Conversation {
   guest?: Guest | null
   reservation_id: string | null
   reservation?: Reservation | null
+  /** The room the thread is about, where the channel said or a person chose. */
+  listing_id?: string | null
   // Sent on every conversation, and the only thing that says which property's
   // knowledge base a question belongs to when the thread has no booking.
   property_id: string | null
@@ -561,6 +591,11 @@ export interface Conversation {
    * not yet answered by one. Null otherwise.
    */
   needs_human?: { since: string; reason: string | null } | null
+  /** On its property but on no room yet: a person chooses the room. */
+  needs_room?: { since: string | null; reason: string | null } | null
+  airbnb_link?: AirbnbLink | null
+  /** Null until classified; an empty list when it is about nothing in particular. */
+  topics?: ThreadTopic[] | null
   /** A guest waiting on us. The number the inbox is really sorted by. */
   is_awaiting_reply: boolean
   minutes_waiting: number | null
@@ -582,6 +617,14 @@ export interface ScheduledMessage {
   send_at: string
   status: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled'
   created_by?: { id: string; name: string } | null
+  /** A person queued it, or a template a person switched on did. */
+  source?: 'staff' | 'template'
+  template?: { id: string; name: string } | null
+  reservation_id?: string | null
+  timing?: ScheduleTimingRule | null
+  /** The rule its time follows, in words, while it follows one. */
+  timing_label?: string | null
+  edited_at?: string | null
   message_id: string | null
   failure_reason: string | null
   sent_at: string | null
@@ -598,7 +641,35 @@ export interface InboxSummary {
   mine: number
   unassigned: number
   needs_help: number
+  /** What threads still in play are about (absent from an older server). */
+  inquiry?: number
+  money_claim?: number
+  complaint?: number
+  check_in_issue?: number
+  change_request?: number
+  review_risk?: number
+  /** Conversations needing a person now: the dashboard's attention card. */
+  attention?: number
   longest_wait_minutes: number | null
+}
+
+/** One row of the dashboard's "needs immediate staff intervention" card. */
+export interface AttentionItem {
+  id: string
+  kind: 'needs_room' | 'held' | 'failed' | 'handed_over' | 'money_claim' | 'complaint'
+  label: string
+  reason: string | null
+  guest: string | null
+  property: string | null
+  waiting_since: string | null
+  minutes_waiting: number | null
+}
+
+/** A topic the classifier filed a thread under, with the words that put it there. */
+export interface ThreadTopic {
+  key: 'money_claim' | 'complaint' | 'check_in_issue' | 'change_request' | 'review_risk'
+  label: string
+  reason: string | null
 }
 
 export interface Message {
@@ -2206,4 +2277,159 @@ export interface TeamOptions {
   areas: { name: string; permissions: { key: string; label: string }[] }[]
   roles: (TeamRoleRef & { description: string | null; permissions: string[] })[]
   properties: { id: string; name: string }[]
+}
+
+/* ---------------------------------------------------------------------------
+ * Adjusting a booking: the booked rate, changes worked out here, the booking's
+ * history and guests' own change requests.
+ * ------------------------------------------------------------------------- */
+
+/** A stay as one version of a booking had it. */
+export interface StaySnapshot {
+  check_in: string | null
+  check_out: string | null
+  nights: number | null
+  guests: number | null
+  total: Money | null
+  nightly_rate: Money | null
+}
+
+/** The booked nightly rate, with its working and the payout. */
+export interface BookedRate {
+  currency: string
+  /** The currency's decimal places, for working a price out as staff type. */
+  exponent: number
+  nights: number
+  total: Money | null
+  accommodation: Money | null
+  cleaning: Money | null
+  other_fees: Money | null
+  taxes: Money | null
+  /** Cleaning, fees and taxes: carried over unchanged by a change. */
+  extras: Money | null
+  nightly_rate: Money | null
+  basis: 'nights' | 'total_less_fees' | 'none'
+  formula: string
+  payout: Money | null
+  payout_basis: string | null
+}
+
+/** What can be done about a change to this booking on its channel. */
+export interface AdjustmentChannel {
+  source: string
+  booking_channel: string
+  /** An Airbnb booking through Channex: the guest can be told here. */
+  supported: boolean
+  notice: string
+  airbnb_url: string | null
+  airbnb_url_missing: string | null
+  can_message_guest: boolean
+  message_unsupported_reason: string | null
+  can_resolve_alterations: boolean
+  conversation_id: string | null
+}
+
+export type AdjustmentStatus = 'draft' | 'proposed' | 'guest_notified' | 'accepted' | 'declined' | 'cancelled'
+
+export interface ReservationAdjustment {
+  id: string
+  reservation_id: string
+  status: AdjustmentStatus
+  status_label: string
+  is_open: boolean
+  before: StaySnapshot
+  proposed: StaySnapshot
+  difference: Money
+  extras: Money
+  price_basis: 'kept_rate' | 'total' | 'nightly_rate'
+  formula: string | null
+  note: string | null
+  created_by: string | null
+  notified_at: string | null
+  notified_by: string | null
+  message_id: string | null
+  conversation_id: string | null
+  resolved_at: string | null
+  resolved_by: string | null
+  applied_by_revision: string | null
+  last_error: string | null
+  /** The message to the guest, for staff to read and edit before sending. */
+  courtesy_message: string | null
+  /** The exact numbers to type into Airbnb's change request. */
+  copy_text: string
+  created_at: string | null
+}
+
+export interface AlterationRequest {
+  id: string
+  reservation_id: string | null
+  conversation_id: string | null
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled'
+  status_label: string
+  is_pending: boolean
+  /** Arrived before go-live: kept, never notified. */
+  is_history: boolean
+  received_at: string | null
+  current: StaySnapshot
+  requested: StaySnapshot
+  difference: Money | null
+  can_resolve: boolean
+  cannot_resolve_reason: string | null
+  resolved_at: string | null
+  resolved_by: string | null
+  resolution_source: 'habitat' | 'channel' | null
+  last_error: string | null
+}
+
+export interface AdjustmentOverview {
+  reservation: {
+    id: string
+    reference: string | null
+    status: string
+    check_in: string
+    check_out: string
+    guests: number
+    guest_name: string | null
+    can_adjust: boolean
+  }
+  booked: BookedRate
+  channel: AdjustmentChannel
+  adjustments: ReservationAdjustment[]
+  alteration_requests: AlterationRequest[]
+}
+
+export interface AdjustmentPreview {
+  check_in: string
+  check_out: string
+  nights: number
+  guests: number
+  total: Money
+  accommodation: Money
+  extras: Money
+  nightly_rate: Money
+  difference: Money
+  price_basis: 'kept_rate' | 'total' | 'nightly_rate'
+  formula: string
+}
+
+/** One entry in a booking's history: a channel's revision or a Habitat adjustment. */
+export interface ReservationHistoryEntry {
+  id: string
+  type: 'revision' | 'adjustment'
+  kind: string
+  label: string
+  source: string
+  changed_at: string | null
+  changed_by: string | null
+  old: StaySnapshot | null
+  new: StaySnapshot
+  nightly_basis: string | null
+  payout: Money | null
+  adjustment_id: string | null
+  alteration_request_id: string | null
+}
+
+export interface ReservationHistory {
+  data: ReservationHistoryEntry[]
+  meta: { backfill: { status: 'read' | 'recent' | 'unsupported' | 'no_booking_id' | 'failed'; message: string | null; added: number } }
 }

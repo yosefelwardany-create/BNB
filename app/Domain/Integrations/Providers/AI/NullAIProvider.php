@@ -7,6 +7,8 @@ namespace App\Domain\Integrations\Providers\AI;
 use App\Domain\Integrations\Contracts\AIProviderInterface;
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AICompletion;
+use App\Domain\Integrations\DataObjects\AILearningContext;
+use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 
@@ -60,6 +62,11 @@ class NullAIProvider implements AIProviderInterface
     }
 
     public function analyseReview(string $reviewText, ?int $rating = null): AIClassification
+    {
+        throw $this->unavailable();
+    }
+
+    public function proposeLearnings(AILearningContext $context): AILearningResult
     {
         throw $this->unavailable();
     }

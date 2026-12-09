@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Support\AirbnbLink;
+use App\Domain\Messaging\Support\ThreadTopics;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -59,8 +62,27 @@ class ConversationResource extends JsonResource
                 'reason' => $this->needs_human_reason,
             ],
 
+            // What the thread is about, with why, so staff can trust the
+            // filter: [{key: "money_claim", label: "Money claim", reason:
+            // "Mentions refund"}]. Null until it has been classified.
+            'topics' => $this->topics === null ? null : array_values(array_map(fn (string $topic): array => [
+                'key' => $topic,
+                'label' => ThreadTopics::LABELS[$topic] ?? $topic,
+                'reason' => $this->topic_reasons[$topic] ?? null,
+            ], array_filter($this->topics, fn ($topic): bool => is_string($topic)))),
+
+            // On its property but on no room yet: the inbox asks a person to
+            // choose the room, and the bot leaves it alone until then.
+            'needs_room' => is_array($this->metadata[ChannelMessageImporter::NEEDS_ROOM] ?? null) ? [
+                'since' => $this->metadata[ChannelMessageImporter::NEEDS_ROOM]['since'] ?? null,
+                'reason' => $this->metadata[ChannelMessageImporter::NEEDS_ROOM]['reason'] ?? null,
+            ] : null,
+
             'channel' => $this->channel,
             'source_channel' => $this->metadata['source_channel'] ?? $this->channel,
+            // "Open on Airbnb": the conversation, else the reservation, else
+            // the host's inbox, and which of those it is. Null if not Airbnb.
+            'airbnb_link' => AirbnbLink::forConversation($this->resource),
             'messages' => MessageResource::collection($this->whenLoaded('messages')),
 
             'created_at' => $this->created_at?->toIso8601String(),

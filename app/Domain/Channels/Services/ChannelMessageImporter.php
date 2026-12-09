@@ -10,6 +10,7 @@ use App\Domain\Integrations\DataObjects\ChannelMessagePayload;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Messaging\Services\ConversationService;
+use App\Domain\Messaging\Support\AirbnbLink;
 use App\Domain\Reservations\Models\Reservation;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -171,18 +172,22 @@ class ChannelMessageImporter
     public function refreshImportedThreads(ChannelAccount $account, array $payloads): void
     {
         $sources = [];
+        $otaThreads = [];
         foreach ($payloads as $payload) {
             if ($payload->externalThreadId !== null) {
                 $sources[$payload->externalThreadId] = $payload->attachments['source_channel'] ?? null;
+                if (is_string($payload->attachments['ota_thread_id'] ?? null)) {
+                    $otaThreads[$payload->externalThreadId] = $payload->attachments['ota_thread_id'];
+                }
             }
         }
         if ($sources === []) {
             return;
         }
-        DB::transaction(function () use ($account, $sources): void {
+        DB::transaction(function () use ($account, $sources, $otaThreads): void {
             ChannelAccount::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
             $threads = Conversation::query()->where('channel_account_id', $account->id)
-                ->whereIn('external_thread_id', array_keys($sources))->with('messages')->get();
+                ->whereIn('external_thread_id', array_keys($sources))->with(['messages', 'reservation'])->get();
             foreach ($threads as $thread) {
                 $messages = $thread->messages->reject(fn ($message) => $message->is_internal_note);
                 $latest = $messages->last();
@@ -197,6 +202,15 @@ class ChannelMessageImporter
                 $metadata = $thread->metadata ?? [];
                 if (is_string($sources[$thread->external_thread_id])) {
                     $metadata['source_channel'] = $sources[$thread->external_thread_id];
+                }
+                if (isset($otaThreads[$thread->external_thread_id])) {
+                    $metadata['ota_thread_id'] = $otaThreads[$thread->external_thread_id];
+                }
+                // Where "Open on Airbnb" goes, kept so a list needs no lookup.
+                $thread->metadata = $metadata;
+                $link = AirbnbLink::compute($thread, $thread->reservation);
+                if ($link !== null) {
+                    $metadata[AirbnbLink::META] = ['kind' => $link['kind'], 'url' => $link['url']];
                 }
                 $thread->forceFill([
                     'metadata' => $metadata,
@@ -220,7 +234,7 @@ class ChannelMessageImporter
             ->first();
 
         if ($existing !== null) {
-            return $existing;
+            return $this->placeIfWaiting($existing, $account, $payload);
         }
 
         // The booking is the best anchor there is: it carries the property, the
@@ -236,7 +250,7 @@ class ChannelMessageImporter
                 ->when($mapping?->property_id !== null, fn ($q) => $q->where('property_id', $mapping->property_id))
                 ->with(['property', 'listing', 'guest'])
                 ->limit(2)->get();
-        $reservation = $candidates->count() === 1 ? $candidates->first() : null;
+        $reservation = $candidates->count() === 1 ? $candidates->first() : $this->inquiryOfThread($account, $payload);
 
         if ($reservation !== null) {
             return $this->takeOver($this->conversations->forReservation($reservation, [
@@ -247,6 +261,24 @@ class ChannelMessageImporter
         }
 
         $mapping = $this->mappingFor($account, $payload);
+
+        if ($mapping === null && ($property = $this->propertyOfThread($account, $payload)) !== null) {
+            return $this->conversations->open([
+                'organization_id' => $account->organization_id,
+                'property_id' => $property,
+                'listing_id' => null,
+                'participant_type' => 'guest',
+                'channel' => $account->channel,
+                'channel_account_id' => $account->getKey(),
+                'external_thread_id' => $payload->externalThreadId,
+                'subject' => ($payload->attachments['guest_name'] ?? null) ?: 'Guest',
+                'metadata' => [self::NEEDS_ROOM => [
+                    'reason' => 'Which room this conversation is about could not be worked out from the channel.',
+                    'channel_property_id' => $payload->attachments['channel_property_id'],
+                    'since' => now()->toIso8601String(),
+                ]],
+            ]);
+        }
 
         if ($mapping === null) {
             // A guest is talking to a property this platform cannot name. Worth
@@ -342,6 +374,112 @@ class ChannelMessageImporter
                 ->where('direction', $fromGuest ? Message::INBOUND : Message::OUTBOUND)
                 ->where('body', $payload->body)
                 ->exists();
+    }
+
+    /**
+     * Where a conversation that could not be put on a room says so.
+     *
+     * Read by the inbox (a "Choose the room" line on the thread) and by the
+     * import, which hands the thread to a person instead of the bot: the bot
+     * would be answering about a room it cannot name.
+     */
+    public const NEEDS_ROOM = 'needs_room';
+
+    /**
+     * A conversation waiting for its room, put on it once the channel names
+     * it: a later pull that could read the inquiry, or the booking it became.
+     * Anything else is returned as it is.
+     */
+    private function placeIfWaiting(Conversation $conversation, ChannelAccount $account, ChannelMessagePayload $payload): Conversation
+    {
+        if (! isset($conversation->metadata[self::NEEDS_ROOM])) {
+            return $conversation;
+        }
+
+        $mapping = $this->mappingFor($account, $payload);
+        $reservation = $payload->externalReservationId === null ? null : Reservation::query()
+            ->where('channel_account_id', $account->getKey())
+            ->where('external_reservation_id', $payload->externalReservationId)
+            ->first();
+        $reservation ??= $this->inquiryOfThread($account, $payload);
+        $listing = $reservation?->listing_id ?? $mapping?->listing_id;
+
+        if ($listing === null) {
+            return $conversation;
+        }
+
+        self::placeOnRoom($conversation, $listing, $reservation);
+
+        return $conversation;
+    }
+
+    /**
+     * Put a conversation that was waiting for its room on one: by the
+     * channel naming it later, or by a person choosing it.
+     */
+    public static function placeOnRoom(Conversation $conversation, string $listingId, ?Reservation $reservation = null): void
+    {
+        $metadata = $conversation->metadata ?? [];
+        $waiting = $metadata[self::NEEDS_ROOM] ?? null;
+        unset($metadata[self::NEEDS_ROOM]);
+
+        if (is_array($waiting)) {
+            $metadata['room_placed'] = ['at' => now()->toIso8601String(), 'was' => $waiting['reason'] ?? null];
+        }
+
+        $conversation->forceFill(array_filter([
+            'listing_id' => $listingId,
+            'reservation_id' => $conversation->reservation_id ?? $reservation?->getKey(),
+            'guest_id' => $conversation->guest_id ?? $reservation?->guest_id,
+            'metadata' => $metadata,
+        ], static fn (mixed $value): bool => $value !== null))->save();
+    }
+
+    /**
+     * The Airbnb inquiry that names this thread as its chat, when the thread
+     * itself did not say which inquiry it began with.
+     */
+    private function inquiryOfThread(ChannelAccount $account, ChannelMessagePayload $payload): ?Reservation
+    {
+        if ($payload->externalThreadId === null) {
+            return null;
+        }
+
+        $found = Reservation::query()
+            ->where('channel_account_id', $account->getKey())
+            ->where('source_metadata->message_thread_id', $payload->externalThreadId)
+            ->with(['property', 'listing', 'guest'])
+            ->limit(2)
+            ->get();
+
+        return $found->count() === 1 ? $found->first() : null;
+    }
+
+    /**
+     * The property here that a thread with no room belongs to: the channel
+     * names its own property, and every room linked from that property is on
+     * the same one here. Null when it is not linked, or linked to several.
+     */
+    private function propertyOfThread(ChannelAccount $account, ChannelMessagePayload $payload): ?string
+    {
+        $channelProperty = $payload->attachments['channel_property_id'] ?? null;
+
+        if (($payload->attachments['needs_mapping'] ?? null) === null || ! is_string($channelProperty) || $channelProperty === '') {
+            return null;
+        }
+
+        $properties = ChannelListing::query()
+            ->with('listing')
+            ->where('channel_account_id', $account->getKey())
+            ->whereNotNull('listing_id')
+            ->get()
+            ->filter(fn (ChannelListing $mapping): bool => ($mapping->metadata[$account->channel]['property_id'] ?? null) === $channelProperty)
+            ->map(fn (ChannelListing $mapping): ?string => $mapping->property_id ?? $mapping->listing?->property_id)
+            ->filter()
+            ->unique()
+            ->values();
+
+        return $properties->count() === 1 ? (string) $properties->first() : null;
     }
 
     /**

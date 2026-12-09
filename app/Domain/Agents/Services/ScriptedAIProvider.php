@@ -7,7 +7,11 @@ namespace App\Domain\Agents\Services;
 use App\Domain\Integrations\Contracts\AIProviderInterface;
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AICompletion;
+use App\Domain\Integrations\DataObjects\AILearningContext;
+use App\Domain\Integrations\DataObjects\AILearningResult;
+use App\Domain\Integrations\DataObjects\AILearningSuggestion;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 
 /**
  * A provider whose answers are dictated by the test.
@@ -30,6 +34,18 @@ class ScriptedAIProvider implements AIProviderInterface
     /** @var list<AIMessageContext> */
     public array $seen = [];
 
+    /**
+     * What the learning review was shown, for asserting on what left.
+     *
+     * @var list<AILearningContext>
+     */
+    public array $learningSeen = [];
+
+    /** @var list<AILearningSuggestion> */
+    private array $learnings = [];
+
+    private ?string $learningRefusal = null;
+
     public function __construct(
         private string $reply = 'Scripted reply.',
         private string $intent = 'amenity',
@@ -48,6 +64,28 @@ class ScriptedAIProvider implements AIProviderInterface
     {
         $this->intent = $intent;
         $this->confidence = $confidence;
+
+        return $this;
+    }
+
+    /**
+     * The suggestions the learning review gets back. Clears an earlier
+     * refusal, so a test can have the model come back.
+     *
+     * @param  list<AILearningSuggestion>  $suggestions
+     */
+    public function learns(array $suggestions): self
+    {
+        $this->learnings = $suggestions;
+        $this->learningRefusal = null;
+
+        return $this;
+    }
+
+    /** Fail the learning review the way an unreachable model does. */
+    public function refuseLearning(string $message = 'The model could not be reached.'): self
+    {
+        $this->learningRefusal = $message;
 
         return $this;
     }
@@ -144,6 +182,22 @@ class ScriptedAIProvider implements AIProviderInterface
             sentiment: 'neutral',
             confidence: $this->confidence,
             provider: $this->key(),
+        );
+    }
+
+    public function proposeLearnings(AILearningContext $context): AILearningResult
+    {
+        $this->learningSeen[] = $context;
+
+        if ($this->learningRefusal !== null) {
+            throw new AIProviderUnavailableException($this->learningRefusal);
+        }
+
+        return new AILearningResult(
+            suggestions: $this->learnings,
+            provider: $this->key(),
+            usedModel: $this->live,
+            model: 'scripted-1',
         );
     }
 }

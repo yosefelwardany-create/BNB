@@ -8,6 +8,8 @@ use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\ScheduledMessage;
 use App\Domain\Messaging\Services\ConversationService;
 use App\Domain\Organization\Models\Organization;
+use App\Domain\Reservations\Enums\ReservationStatus;
+use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
 use App\Support\Tenancy\TenantContext;
@@ -67,7 +69,7 @@ class SendScheduledMessages extends Command
                 $outcome = $tenancy->runAs($organization, function () use ($scheduled, $conversations, $access): ?string {
                     $conversation = Conversation::query()->find($scheduled->conversation_id);
                     $author = User::query()->find($scheduled->created_by_id);
-                    $refusal = $this->refusal($author, $conversation, $access);
+                    $refusal = $this->stayRefusal($scheduled) ?? $this->refusal($author, $conversation, $access);
 
                     if ($refusal !== null) {
                         return $refusal;
@@ -131,6 +133,24 @@ class SendScheduledMessages extends Command
         }
 
         return null;
+    }
+
+    /**
+     * A message about a stay that is no longer happening is not sent, even
+     * if the booking changed a moment before its time.
+     */
+    private function stayRefusal(ScheduledMessage $scheduled): ?string
+    {
+        if ($scheduled->reservation_id === null) {
+            return null;
+        }
+
+        $reservation = Reservation::query()->find($scheduled->reservation_id);
+        $status = $reservation?->status instanceof ReservationStatus ? $reservation->status : null;
+
+        return in_array($status, [ReservationStatus::Cancelled, ReservationStatus::NoShow], true)
+            ? 'Not sent: the booking was cancelled.'
+            : null;
     }
 
     private function markFailed(TenantContext $tenancy, ScheduledMessage $scheduled, string $reason): void

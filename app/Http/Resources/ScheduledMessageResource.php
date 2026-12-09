@@ -25,6 +25,17 @@ class ScheduledMessageResource extends JsonResource
                 'id' => $this->creator->getKey(),
                 'name' => $this->creator->name,
             ]),
+            // Who or what queued it: a person, or a template a person
+            // switched on for this property.
+            'source' => $this->message_template_id === null ? 'staff' : 'template',
+            'template' => $this->whenLoaded('template', fn () => $this->template === null ? null : [
+                'id' => $this->template->getKey(),
+                'name' => $this->template->name,
+            ], null),
+            'reservation_id' => $this->reservation_id,
+            'timing' => $this->timing,
+            'timing_label' => $this->timingRule()?->describe(),
+            'edited_at' => $this->edited_at?->toIso8601String(),
             'message_id' => $this->message_id,
             'failure_reason' => $this->failure_reason,
             'sent_at' => $this->sent_at?->toIso8601String(),

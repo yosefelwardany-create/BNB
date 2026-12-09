@@ -2,9 +2,20 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import {
+  approxLabel,
+  approxShort,
+  convertMinor,
+  CURRENCIES_KEY,
+  findRate,
+  rateBasis,
+  useDisplayCurrency,
+  type CurrenciesResponse,
+} from '@/api/currencies'
 import type { CalendarDay, CalendarResponse } from '@/api/types'
 import { QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
+import { Segmented } from '@/components/Segmented'
 import { useRecordDialog } from '@/lib/useRecordDialog'
 import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
 import { bookingChannelName, channelBadge } from '@/lib/channelBadge'
@@ -26,8 +37,29 @@ const RANGE_OPTIONS = [
  * operator sees here is exactly what the booking engine will accept.
  */
 export function CalendarPage() {
-  const { can, session } = useAuth()
+  const { can, canAny, session } = useAuth()
   const calendarClient = useQueryClient()
+
+  /*
+   * Showing prices in another currency.
+   *
+   * For the screen only. Each listing keeps its own currency, which is what a
+   * price is typed in, saved in and sent to channels; a converted figure is
+   * drawn with "≈", the rate and the rate's date, and goes nowhere. The
+   * default is each listing's own currency, so nothing changes until somebody
+   * picks, and the choice is kept per person in this browser.
+   */
+  const currencies = useQuery({
+    queryKey: CURRENCIES_KEY,
+    queryFn: () => api.get<CurrenciesResponse>('currencies'),
+    enabled: canAny(['calendar.view', 'organization.view']),
+    staleTime: 5 * 60_000,
+  })
+  const accountCurrencies = currencies.data?.data ?? []
+  const displayRates = currencies.data?.meta.rates ?? []
+  const [chosenCurrency, chooseCurrency] = useDisplayCurrency(session?.user.id)
+  // A choice no longer in the account's list falls back to each listing's own.
+  const displayCurrency = accountCurrencies.some((currency) => currency.code === chosenCurrency) ? chosenCurrency : null
 
   const { options: blockProperties } = usePropertyOptions()
   const blockDialog = useRecordDialog<never>()
@@ -146,7 +178,10 @@ export function CalendarPage() {
         name: 'rate_override',
         label: 'Price per night',
         type: 'money',
-        hint: 'In the listing’s own currency. Empty keeps the price as it is.',
+        hint:
+          displayCurrency === null
+            ? 'In the listing’s own currency. Empty keeps the price as it is.'
+            : `In the listing’s own currency, not ${displayCurrency}, which the calendar only shows. Empty keeps the price as it is.`,
       },
       { name: 'minimum_nights', label: 'Minimum nights', type: 'number', hint: 'For stays arriving on these nights.' },
       { name: 'maximum_nights', label: 'Maximum nights', type: 'number' },
@@ -154,7 +189,7 @@ export function CalendarPage() {
       rule('closed_to_departure', 'Closed to departure', 'No stay may end on these nights.'),
       rule('is_blocked', 'Closed to sale (stop sell)', 'Nobody may book these nights, whatever is free.'),
     ]
-  }, [query.data])
+  }, [query.data, displayCurrency])
 
   const changeNights = useMutation({
     mutationFn: (values: RecordValues) => {
@@ -332,7 +367,29 @@ export function CalendarPage() {
         >
           Today
         </button>
+
+        {accountCurrencies.length > 0 && (
+          <div className="field filters__end">
+            <span className="field__label">Show prices in</span>
+            <Segmented
+              label="Show prices in"
+              value={displayCurrency ?? 'own'}
+              onChange={(value) => chooseCurrency(value === 'own' ? null : value)}
+              options={[
+                { value: 'own', label: 'Listing’s own' },
+                ...accountCurrencies.map((currency) => ({ value: currency.code, label: currency.code })),
+              ]}
+            />
+          </div>
+        )}
       </div>
+
+      {displayCurrency !== null && (
+        <p className="small muted mb-3" data-testid="calendar-currency-note">
+          Prices shown in {displayCurrency} for reading only (≈), at the stored rate and its date. Each listing’s own
+          currency is what prices are typed, saved and sent to channels in.
+        </p>
+      )}
 
       <div className="card">
         <QueryState
@@ -373,6 +430,8 @@ export function CalendarPage() {
               <tbody>
                 {rows.map((row) => {
                   const byDate = new Map(row.days.map((day) => [day.date, day]))
+                  const converting = displayCurrency !== null && displayCurrency !== row.currency
+                  const rowRate = converting ? findRate(displayRates, row.currency, displayCurrency) : undefined
 
                   return (
                     <tr key={row.listing_id}>
@@ -383,6 +442,13 @@ export function CalendarPage() {
                             no guest can reach them. */}
                         {row.listing_status !== 'published' && (
                           <div className="small faint">not on sale · {row.listing_status}</div>
+                        )}
+                        {converting && (
+                          <div className="small faint" data-testid="calendar-row-currency">
+                            {rowRate?.known === true
+                              ? `${row.currency} shown ≈ ${displayCurrency} ${rateBasis(rowRate)}`
+                              : `No ${row.currency}→${displayCurrency} rate yet: shown in ${row.currency}`}
+                          </div>
                         )}
                         <div className="small faint">
                           {row.summary.occupancy_rate}% occupied
@@ -415,6 +481,11 @@ export function CalendarPage() {
                           if (day.closed_to_arrival) classes.push('calendar__day--closed')
                         }
 
+                        const converted =
+                          displayCurrency !== null && typeof day?.rate === 'number' && day.rate > 0
+                            ? convertMinor(day.rate, row.currency, displayCurrency, displayRates)
+                            : null
+
                         const label = day === undefined
                           ? key
                           : [
@@ -431,6 +502,7 @@ export function CalendarPage() {
                               day.minimum_nights !== null ? `Min ${day.minimum_nights} nights` : null,
                               day.closed_to_arrival ? 'Closed to arrival' : null,
                               priceLabel(day, row.currency),
+                              converted !== null ? approxLabel(converted) : null,
                             ]
                               .filter(Boolean)
                               .join(' · ')
@@ -459,9 +531,10 @@ export function CalendarPage() {
                                   'calendar__price',
                                   day.rate_override !== null ? 'calendar__price--set' : '',
                                   day.rate <= 0 ? 'calendar__price--none' : '',
+                                  converted !== null ? 'calendar__price--approx' : '',
                                 ].filter(Boolean).join(' ')}
                               >
-                                {shortPrice(day.rate)}
+                                {converted !== null ? approxShort(converted) : shortPrice(day.rate)}
                               </span>
                             )}
                           </td>

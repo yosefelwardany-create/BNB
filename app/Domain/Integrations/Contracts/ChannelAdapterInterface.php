@@ -61,9 +61,33 @@ interface ChannelAdapterInterface
 
     public const CAPABILITY_CANCEL_RESERVATIONS = 'cancel_reservations';
 
+    /**
+     * The channel relays a guest's own request to change a booking (Airbnb's
+     * alteration request) and takes the host's accept or decline.
+     *
+     * Not CAPABILITY_MODIFY_RESERVATIONS: answering what the guest asked is
+     * not changing the booking ourselves, and no channel here lets the host
+     * start a change. Airbnb sends a host's change request to the guest from
+     * Airbnb's own screens.
+     */
+    public const CAPABILITY_RESOLVE_ALTERATIONS = 'resolve_alterations';
+
+    /** Answer an Airbnb inquiry: pre-approve the guest or send a special offer. */
+    public const CAPABILITY_ANSWER_INQUIRIES = 'answer_inquiries';
+
     public const CAPABILITY_MESSAGING = 'messaging';
 
     public const CAPABILITY_REVIEWS = 'reviews';
+
+    /**
+     * The channel publishes a host's reply to a guest's review.
+     *
+     * Separate from CAPABILITY_REVIEWS because reading reviews and answering
+     * them are different promises: Hostex hands reviews over and nothing here
+     * posts a reply through it. A channel without this keeps a reply in
+     * Habitat only, and the screen says so in the channel's name.
+     */
+    public const CAPABILITY_REVIEW_REPLIES = 'review_replies';
 
     public const CAPABILITY_WEBHOOKS = 'webhooks';
 
@@ -154,6 +178,15 @@ interface ChannelAdapterInterface
      * @return list<ChannelReviewPayload>
      */
     public function importReviews(ChannelAccount $account, ?\DateTimeImmutable $since = null): array;
+
+    /**
+     * Publish the host's reply to a guest's review on the channel.
+     *
+     * Checked against CAPABILITY_REVIEW_REPLIES first. Success means the
+     * channel accepted the reply; anything else is a failure with the
+     * channel's reason, and the review is not marked answered.
+     */
+    public function replyToReview(ChannelAccount $account, string $externalReviewId, string $reply): ChannelSyncResult;
 
     /**
      * Authenticate and normalise an inbound webhook. Returning null means the

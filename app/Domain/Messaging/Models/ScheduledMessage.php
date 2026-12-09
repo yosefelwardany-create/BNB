@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Domain\Messaging\Models;
 
 use App\Console\Commands\SendScheduledMessages;
+use App\Domain\Messaging\Support\ScheduleTiming;
+use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
 use App\Support\Concerns\BelongsToOrganization;
 use App\Support\Models\BaseModel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use InvalidArgumentException;
 
 /**
  * A message staff wrote now, to be sent at a set time.
@@ -34,6 +37,7 @@ class ScheduledMessage extends BaseModel
 
     protected $fillable = [
         'organization_id', 'conversation_id', 'created_by_id', 'body', 'send_at', 'status',
+        'reservation_id', 'message_template_id', 'timing', 'edited_at',
     ];
 
     protected $attributes = [
@@ -46,6 +50,8 @@ class ScheduledMessage extends BaseModel
             'send_at' => 'immutable_datetime',
             'sent_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
+            'edited_at' => 'immutable_datetime',
+            'timing' => 'array',
         ];
     }
 
@@ -62,6 +68,27 @@ class ScheduledMessage extends BaseModel
     public function message(): BelongsTo
     {
         return $this->belongsTo(Message::class);
+    }
+
+    public function reservation(): BelongsTo
+    {
+        return $this->belongsTo(Reservation::class);
+    }
+
+    /** The template that queued it, when a template did rather than a person. */
+    public function template(): BelongsTo
+    {
+        return $this->belongsTo(MessageTemplate::class, 'message_template_id');
+    }
+
+    /** The rule its time was worked out from, while it still follows one. */
+    public function timingRule(): ?ScheduleTiming
+    {
+        try {
+            return is_array($this->timing) ? ScheduleTiming::fromArray($this->timing) : null;
+        } catch (InvalidArgumentException) {
+            return null;
+        }
     }
 
     public function isPending(): bool

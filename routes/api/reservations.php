@@ -3,7 +3,10 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Experience\GeneratedDocumentController;
+use App\Http\Controllers\Api\V1\Reservations\AlterationRequestController;
 use App\Http\Controllers\Api\V1\Reservations\CalendarController;
+use App\Http\Controllers\Api\V1\Reservations\InquiryAnswerController;
+use App\Http\Controllers\Api\V1\Reservations\ReservationAdjustmentController;
 use App\Http\Controllers\Api\V1\Reservations\ReservationController;
 use App\Http\Controllers\Api\V1\Reservations\WebsiteRequestController;
 use Illuminate\Support\Facades\Route;
@@ -67,6 +70,41 @@ Route::prefix('reservations')->name('reservations.')->group(function (): void {
 
     Route::post('{reservation}/website-request/decline', [WebsiteRequestController::class, 'decline'])
         ->middleware('permission:reservations.update')->name('website-request.decline');
+
+    // "Adjust reservation": the booked rate, a live price for a change, saved
+    // adjustments and the booking's history. Nothing here changes the booking
+    // or places a change request on a channel; Channex has no way to.
+    Route::get('{reservation}/adjustments', [ReservationAdjustmentController::class, 'overview'])
+        ->middleware('permission:reservations.view')->name('adjustments.index');
+
+    Route::post('{reservation}/adjustments/preview', [ReservationAdjustmentController::class, 'preview'])
+        ->middleware('permission:reservations.view')->name('adjustments.preview');
+
+    Route::post('{reservation}/adjustments', [ReservationAdjustmentController::class, 'store'])
+        ->middleware('permission:reservations.update')->name('adjustments.store');
+
+    Route::patch('{reservation}/adjustments/{adjustment}', [ReservationAdjustmentController::class, 'update'])
+        ->middleware('permission:reservations.update')->name('adjustments.update');
+
+    // Posts a message to the guest, so it needs both: two middleware, each
+    // its own check (a comma inside one means either).
+    Route::post('{reservation}/adjustments/{adjustment}/notify', [ReservationAdjustmentController::class, 'notify'])
+        ->middleware(['permission:reservations.update', 'permission:messages.send'])->name('adjustments.notify');
+
+    Route::get('{reservation}/revisions', [ReservationAdjustmentController::class, 'revisions'])
+        ->middleware('permission:reservations.view')->name('revisions');
+
+    // A guest's own change request. Answering it answers the guest on Airbnb.
+    Route::get('{reservation}/alteration-requests', [AlterationRequestController::class, 'index'])
+        ->middleware('permission:reservations.view')->name('alteration-requests.index');
+
+    // Pre-approve an Airbnb inquiry or send it a special offer: a person's
+    // confirmed decision, sent through Channex. There is no decline.
+    Route::post('{reservation}/inquiry-answer', [InquiryAnswerController::class, 'store'])
+        ->middleware('permission:messages.send')->name('inquiry-answer.store');
+
+    Route::post('{reservation}/alteration-requests/{alterationRequest}/resolve', [AlterationRequestController::class, 'resolve'])
+        ->middleware(['permission:reservations.update', 'permission:messages.send'])->name('alteration-requests.resolve');
 });
 
 Route::prefix('calendar')->name('calendar.')->group(function (): void {

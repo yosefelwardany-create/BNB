@@ -6,14 +6,17 @@ namespace App\Domain\Messaging\Models;
 
 use App\Domain\Guests\Models\Guest;
 use App\Domain\Listings\Models\Listing;
+use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Operations\Models\Team;
 use App\Domain\Owners\Models\Owner;
 use App\Domain\Properties\Models\Property;
+use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
 use App\Support\Concerns\BelongsToOrganization;
 use App\Support\Concerns\HasTags;
 use App\Support\Models\BaseModel;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -61,6 +64,9 @@ class Conversation extends BaseModel
             'archived_at' => 'immutable_datetime',
             'needs_human_at' => 'immutable_datetime',
             'metadata' => 'array',
+            'topics' => 'array',
+            'topic_reasons' => 'array',
+            'classified_at' => 'immutable_datetime',
         ];
     }
 
@@ -149,6 +155,52 @@ class Conversation extends BaseModel
     public function scopeNeedsHuman(Builder $query): Builder
     {
         return $query->whereNotNull('needs_human_at');
+    }
+
+    /** Threads still in play: not archived and not closed. */
+    public function scopeNotFiled(Builder $query): Builder
+    {
+        return $query->whereNotIn('status', [self::STATUS_ARCHIVED, self::STATUS_CLOSED]);
+    }
+
+    /** Threads filed under a topic by the classifier (see ThreadTopics). */
+    public function scopeWithTopic(Builder $query, string $topic): Builder
+    {
+        return $query->whereRaw('topics @> ?::jsonb', [json_encode([$topic])]);
+    }
+
+    /**
+     * Pre-booking threads: an inquiry, a pre-approval or a quote. Read from
+     * the reservation's status, so a thread stops being an inquiry the moment
+     * it is booked.
+     */
+    public function scopeInquiries(Builder $query): Builder
+    {
+        return $query->whereHas('reservation', fn (Builder $booking) => $booking->whereIn('status', [
+            ReservationStatus::Inquiry->value,
+            ReservationStatus::PreApproved->value,
+            ReservationStatus::Quote->value,
+        ]));
+    }
+
+    /**
+     * What needs a person now: handed over by the bot (it held or could not
+     * send a reply, or could not tell which room a guest meant), or a money
+     * claim or complaint that nobody has answered. The latter only from
+     * `$since` (go-live) on: older threads are history.
+     */
+    public function scopeNeedsAttention(Builder $query, \DateTimeInterface $since): Builder
+    {
+        return $query->where(function (Builder $q) use ($since): void {
+            $q->whereNotNull('needs_human_at')
+                ->orWhere(fn (Builder $claims) => $claims
+                    ->whereNotIn('status', [self::STATUS_ARCHIVED, self::STATUS_CLOSED])
+                    ->awaitingReply()
+                    ->where('last_inbound_at', '>=', CarbonImmutable::instance($since)->utc())
+                    ->where(fn (Builder $topic) => $topic
+                        ->whereRaw('topics @> ?::jsonb', [json_encode([ThreadTopics::MONEY_CLAIM])])
+                        ->orWhereRaw('topics @> ?::jsonb', [json_encode([ThreadTopics::COMPLAINT])])));
+        });
     }
 
     public function scopeAssignedTo(Builder $query, string $userId): Builder

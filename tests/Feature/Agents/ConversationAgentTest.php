@@ -89,6 +89,9 @@ class ConversationAgentTest extends TestCase
         ]);
 
         $before = Message::query()->count();
+        // Filing the thread under its topics asks the same AI as each guest
+        // message arrives; the agent's own calls are the ones after that.
+        $calls = count($provider->seen);
 
         $response = $this->actingAsUser($this->admin, $this->organization)
             ->postJson("/api/v1/conversations/{$conversation->getKey()}/agent-draft")
@@ -102,7 +105,7 @@ class ConversationAgentTest extends TestCase
         $this->assertSame($before, Message::query()->count());
 
         // The earlier message is context, and the latest one is the question.
-        $seen = $provider->seen[0];
+        $seen = $provider->seen[$calls];
         $this->assertSame('What is the wifi called?', $seen->messages[count($seen->messages) - 1]['body']);
         $this->assertCount(2, $seen->messages);
     }

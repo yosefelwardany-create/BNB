@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Guests\Models;
 
+use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
 use App\Support\Concerns\Auditable;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -92,6 +94,14 @@ class Guest extends BaseModel
     public function reservations(): HasMany
     {
         return $this->hasMany(Reservation::class)->orderByDesc('check_in_date');
+    }
+
+    /**
+     * The guest's most recent conversation, which "Message guest" opens.
+     */
+    public function latestConversation(): HasOne
+    {
+        return $this->hasOne(Conversation::class)->ofMany(['last_message_at' => 'max', 'id' => 'max']);
     }
 
     public function createdBy(): BelongsTo

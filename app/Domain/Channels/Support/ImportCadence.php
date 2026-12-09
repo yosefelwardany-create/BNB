@@ -22,7 +22,7 @@ use Throwable;
  *
  * - reservations and messages every 5 minutes, because a new booking or a
  *   guest's question should appear within minutes;
- * - availability, transactions and listing discovery every hour;
+ * - availability, transactions, listing discovery and reviews every hour;
  * - property details, photographs and prices every 6 hours.
  *
  * A pull somebody asks for (the Pull button, or a queued request) still runs
@@ -39,6 +39,9 @@ final class ImportCadence
         'reservations' => 5,
         'transactions' => 60,
         'messages' => 5,
+        // A review is answered within days, not minutes; Channex's `review`
+        // webhook can bring one in sooner (ImportChannelReviews).
+        'reviews' => 60,
     ];
 
     /**

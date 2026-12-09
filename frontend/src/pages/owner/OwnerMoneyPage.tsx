@@ -6,6 +6,7 @@ import type { ClientFinancials, OwnerPayoutRow, OwnerStatementDetail, OwnerState
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
 import { formatDate } from '@/lib/format'
+import { formatDay } from '@/lib/datetime'
 
 /**
  * The client's money, in three parts.
@@ -326,7 +327,7 @@ export function OwnerMoneyPage() {
                     <td className="mono small">{describeDestination(payout.destination)}</td>
                     <td>
                       {payout.paid_at !== null
-                        ? new Date(payout.paid_at).toLocaleDateString()
+                        ? formatDay(payout.paid_at)
                         : payout.scheduled_for ?? '—'}
                     </td>
                   </tr>
