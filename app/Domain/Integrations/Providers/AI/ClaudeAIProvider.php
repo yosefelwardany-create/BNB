@@ -642,8 +642,12 @@ class ClaudeAIProvider implements AIProviderInterface
 
     private function factsBlock(AIMessageContext $context): string
     {
+        // A manager asking from a guest's row is asking about a person and all
+        // their stays, not one booking, and the label says so.
+        $subject = ($context->reservation['subject'] ?? null) === 'guest' ? 'THIS GUEST' : 'THIS BOOKING';
+
         return "These are the only facts you have. Anything not here, you do not know.\n\n"
             .'PROPERTY: '.json_encode($context->property, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n\n"
-            .'THIS BOOKING: '.json_encode($context->reservation, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            .$subject.': '.json_encode($context->reservation, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
     }
 }

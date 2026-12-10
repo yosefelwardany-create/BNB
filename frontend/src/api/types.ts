@@ -29,8 +29,11 @@ export interface SessionUser {
   phone: string | null
   timezone: string
   locale: string
-  /** How dates and times are written for this person; absent from older sessions. */
-  display?: DisplayPreferences
+  /** How dates and times are written for this person, and their pinned pages; absent from older sessions. */
+  display?: DisplayPreferences & {
+    /** Sidebar paths pinned to the top, in the person's order. */
+    pinned_nav?: string[]
+  }
   status: string
   email_verified: boolean
   mfa_enabled: boolean
@@ -375,6 +378,8 @@ export interface Guest {
     last_stay_date: string | null
     is_returning: boolean
   }
+  /** The properties the guest stayed at or wrote to, for their agents. Sent by the list only. */
+  property_ids?: string[]
 }
 
 export interface CalendarDay {

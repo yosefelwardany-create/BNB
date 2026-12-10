@@ -6,10 +6,13 @@ namespace App\Http\Controllers\Api\V1\People;
 
 use App\Domain\Guests\Models\Guest;
 use App\Domain\Guests\Services\GuestDirectory;
+use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\GuestResource;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -47,7 +50,11 @@ class GuestController extends Controller
             $query->orderBy($sort, $direction);
         }
 
-        return GuestResource::collection($this->withConversation($query)->paginate($this->perPage()));
+        $page = $this->withConversation($query)->paginate($this->perPage());
+
+        $this->withProperties($page->getCollection());
+
+        return GuestResource::collection($page);
     }
 
     public function store(Request $request): JsonResponse
@@ -201,6 +208,55 @@ class GuestController extends Controller
         }
 
         return $query->with(['latestConversation' => $this->conversationScope()]);
+    }
+
+    /**
+     * The properties each guest on the page stayed at or wrote to, for the
+     * agents beside their name: one query for the whole page, so the list
+     * costs the same with one guest as with fifty.
+     *
+     * Bookings count for anybody who may see guests, as the guest's own page
+     * lists them. Threads count only for somebody who may read messages, as
+     * the thread link does. A person kept to some properties is told only
+     * about those.
+     *
+     * @param  Collection<int, Guest>  $guests
+     */
+    private function withProperties(Collection $guests): void
+    {
+        if ($guests->isEmpty()) {
+            return;
+        }
+
+        $ids = $guests->modelKeys();
+        $restricted = app(AccessControl::class)->restrictedPropertyIds($this->currentUser());
+
+        $places = Reservation::query()
+            ->select(['guest_id', 'property_id'])
+            ->whereIn('guest_id', $ids)
+            ->whereNotNull('property_id')
+            ->when($restricted !== null, fn ($query) => $query->whereIn('property_id', $restricted))
+            ->toBase();
+
+        if ($this->currentUser()->can('messages.view')) {
+            $places->union(Conversation::query()
+                ->select(['guest_id', 'property_id'])
+                ->whereIn('guest_id', $ids)
+                ->whereNotNull('property_id')
+                ->when($restricted !== null, fn ($query) => $query->whereIn('property_id', $restricted))
+                ->toBase());
+        }
+
+        $byGuest = $places->get()->groupBy('guest_id');
+
+        foreach ($guests as $guest) {
+            $guest->setAttribute('property_ids', $byGuest->get($guest->getKey(), collect())
+                ->pluck('property_id')
+                ->unique()
+                ->sort()
+                ->values()
+                ->all());
+        }
     }
 
     private function conversationScope(): \Closure
