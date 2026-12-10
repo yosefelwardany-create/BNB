@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotificationBell } from '@/components/NotificationBell'
 import { session } from '@/test/fixtures'
@@ -60,9 +60,11 @@ describe('the notification bell', () => {
     const server = renderBell({ unread: 0 })
 
     await screen.findByRole('button', { name: 'Notifications' })
+    // The button is there before the count is asked for; wait for the answer
+    // rather than race it.
+    await waitFor(() => expect(server.callsTo('GET', 'notifications/unread-count').length).toBeGreaterThan(0))
 
     // A control that is always decorated stops being read.
-    expect(server.callsTo('GET', 'notifications/unread-count').length).toBeGreaterThan(0)
     expect(screen.queryByText('0')).toBeNull()
   })
 
