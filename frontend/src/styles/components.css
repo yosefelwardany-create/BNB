@@ -325,6 +325,152 @@ input[type='checkbox'].switch--sm { width: 30px; height: 18px; }
 input[type='checkbox'].switch--sm::after { width: 12px; height: 12px; }
 input[type='checkbox'].switch--sm:checked::after { transform: translateX(12px); }
 
+/*
+ * Every tick box and radio button in the app, drawn rather than left to the
+ * browser: a rounded box that fills with the accent and a dark tick, a ring
+ * that fills with a dot. Wrapped in :where() so it carries no specificity —
+ * a switch, a card that hides its own box, or any screen's own rule still wins.
+ */
+:where(input[type='checkbox']:not(.switch), input[type='radio']) {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--accent-ink);
+  vertical-align: -4px;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+:where(input[type='checkbox']:not(.switch)) { border-radius: 5px; }
+:where(input[type='radio']) { border-radius: 50%; }
+
+:where(input[type='checkbox']:not(.switch))::before,
+:where(input[type='radio'])::before {
+  content: '';
+  transform: scale(0);
+  transition: transform var(--dur-2) var(--ease-spring);
+  background: currentColor;
+}
+:where(input[type='checkbox']:not(.switch))::before {
+  width: 11px;
+  height: 11px;
+  clip-path: polygon(14% 44%, 0 62%, 42% 100%, 100% 20%, 84% 4%, 40% 66%);
+}
+:where(input[type='radio'])::before { width: 8px; height: 8px; border-radius: 50%; }
+
+:where(input[type='checkbox']:not(.switch), input[type='radio']):checked,
+:where(input[type='checkbox']:not(.switch)):indeterminate {
+  background: var(--accent);
+  border-color: var(--lime-600);
+}
+:where(input[type='checkbox']:not(.switch), input[type='radio']):checked::before { transform: scale(1); }
+:where(input[type='checkbox']:not(.switch)):indeterminate::before {
+  transform: scale(1);
+  height: 2.5px;
+  border-radius: 2px;
+  clip-path: none;
+}
+:where(input[type='checkbox']:not(.switch), input[type='radio']):hover:not(:disabled) {
+  border-color: var(--lime-600);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+:where(input[type='checkbox']:not(.switch), input[type='radio']):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+:where(input[type='checkbox']:not(.switch), input[type='radio']):disabled { opacity: 0.45; cursor: not-allowed; }
+:where(input[type='range']) { accent-color: var(--lime-600); }
+
+/*
+ * One setting that is on or off: what it does on the left, a switch on the
+ * right, the whole row clickable. For "turn this on" rather than "pick some".
+ */
+.toggle-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+}
+.toggle-row:hover:not(:has(input:disabled)) { border-color: var(--border-strong); }
+.toggle-row:has(input:checked) { background: var(--accent-soft); border-color: var(--lime-600); }
+.toggle-row:has(input:disabled) { cursor: not-allowed; }
+.toggle-row:has(input:disabled) > :not(input) { opacity: 0.6; }
+.toggle-row__text { display: grid; gap: 3px; min-width: 0; }
+.toggle-row__title { font-weight: 600; }
+.toggle-row > input { margin-top: 2px; }
+
+/*
+ * Pick any number: chips that fill when chosen. The tick stays visible inside
+ * each one, so "chosen" never rests on a colour alone.
+ */
+.chip-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+}
+.chip-choice:hover:not(:has(input:disabled)) { border-color: var(--border-strong); }
+.chip-choice:has(input:checked) { background: var(--accent-soft); border-color: var(--lime-600); font-weight: 600; }
+.chip-choice:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.chip-choice:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+.chip-choice input { width: 16px; height: 16px; }
+.chip-choice input:hover { box-shadow: none; }
+
+/*
+ * Pick one, with a sentence each: cards with their radio in the corner. For
+ * a handful of options whose difference needs saying.
+ */
+.choice-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.choice-cards > legend { grid-column: 1 / -1; margin-bottom: 2px; }
+.choice-cards > label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+.choice-cards > label > input { margin-top: 1px; }
+.choice-cards > label:hover:not(:has(input:disabled)) { border-color: var(--border-strong); }
+.choice-cards > label:has(input:checked) {
+  background: var(--accent-soft);
+  border-color: var(--lime-600);
+  box-shadow: inset 0 0 0 1px var(--lime-600);
+}
+.choice-cards > label:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.choice-cards > label:has(input:focus-visible) > input { outline: none; }
+.choice-cards > label:has(input:disabled) { opacity: 0.6; cursor: not-allowed; }
+
+@media (prefers-reduced-motion: reduce) {
+  :where(input[type='checkbox']:not(.switch), input[type='radio'])::before { transition: none; }
+}
+
 /* ---------- Fold-away cards ---------- */
 
 .collapsible__header { padding: 0; border-bottom: 0; }
@@ -663,18 +809,33 @@ input[type='checkbox'], input[type='radio'] {
 .secret:hover { border-color: var(--lime-500); box-shadow: 0 0 0 4px var(--accent-soft); }
 
 .checks {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 6px 14px;
-  max-height: 240px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  max-height: 260px;
   overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 11px 13px;
-  background: var(--surface-2);
+  padding: 2px;
 }
-.checks label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.checks input[type='checkbox'] { width: 16px; }
+/* Each option a chip that fills when chosen; the tick stays inside it. */
+.checks > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+}
+.checks > label:hover:not(:has(input:disabled)) { border-color: var(--border-strong); }
+.checks > label:has(input:checked) { background: var(--accent-soft); border-color: var(--lime-600); }
+.checks > label:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.checks > label:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+.checks input[type='checkbox'] { width: 16px; height: 16px; }
+.checks input[type='checkbox']:hover { box-shadow: none; }
 
 /* The team access editor: a module per table, a feature per row, See and Edit
    as two narrow columns of ticks. */

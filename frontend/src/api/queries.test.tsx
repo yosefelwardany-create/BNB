@@ -157,7 +157,8 @@ describe('small actions, shown done at once', () => {
     post.answer({ status: 500, body: { message: 'Server error' } })
 
     expect(await screen.findByText('The agent handed this conversation to you.')).toBeInTheDocument()
-    expect(screen.getByText('Needs help', { selector: '.chip' })).toBeInTheDocument()
+    // On its row, and in the thread's header among its tags.
+    expect(screen.getAllByText('Needs help', { selector: '.chip' })).toHaveLength(2)
   })
 
   it('shows an opened thread read at once, and unread again if it would not open', async () => {

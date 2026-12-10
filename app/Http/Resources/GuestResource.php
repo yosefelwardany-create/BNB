@@ -68,6 +68,14 @@ class GuestResource extends JsonResource
                 'airbnb_link' => AirbnbLink::forConversation($guest->latestConversation),
             ]),
 
+            // The properties the guest stayed at or wrote to, so the list can
+            // put each one's agent beside them. Only on the list, which loads
+            // them for the whole page at once.
+            'property_ids' => $this->when(
+                array_key_exists('property_ids', $guest->getAttributes()),
+                fn (): array => $guest->getAttribute('property_ids'),
+            ),
+
             'created_at' => $guest->created_at?->toIso8601String(),
         ];
     }

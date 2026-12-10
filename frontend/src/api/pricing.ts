@@ -133,6 +133,33 @@ export interface PricingPreview {
   changes: PricingPreviewChange[]
 }
 
+/**
+ * One strategy's worked example: the first coming night it would move on its
+ * own, from the listing's real rates and calendar. `price` is after the floor.
+ */
+export interface StrategyExample {
+  date: string
+  base: Money
+  price: Money
+  basis_points: number
+  label: string
+  detail: string
+  /** The floor lifted the strategy's price. */
+  at_floor: boolean
+}
+
+/**
+ * The live preview (`GET .../draft-preview`): the next 30 nights as settings
+ * nobody has saved yet would price them, with the strategies applied whatever
+ * the mode. Reads only.
+ */
+export interface PricingDraftPreview {
+  nights: PricingNight[]
+  notes: string[]
+  floor: Money | null
+  examples: Partial<Record<StrategyKey, { night: StrategyExample | null; notes: string[] }>>
+}
+
 export interface PricingActivation {
   data: PricingPropertyDetail
   run: { nights: number; total_change: Money; run_id: string | null }

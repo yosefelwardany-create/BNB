@@ -97,11 +97,54 @@ final class ThreadTopics
     public static function firstMatch(string $text, array $patterns): ?string
     {
         foreach ($patterns as $pattern) {
-            if (preg_match('/(?<![\p{L}\p{N}])('.$pattern.')(?![\p{L}\p{N}])/iu', $text, $match) === 1) {
+            if (preg_match(self::regex($pattern), $text, $match) === 1) {
                 return mb_strtolower($match[1]);
             }
         }
 
         return null;
+    }
+
+    /**
+     * Where the first rule in `$patterns` matches, among separate messages:
+     * the same rule {@see firstMatch()} would name, found in the newest
+     * message that has it, so a mark in the thread points at the words the
+     * reason names and, of those, the latest the guest wrote.
+     *
+     * Positions are in characters of that message, not bytes, so they survive
+     * the trip to a browser that counts accented letters as one.
+     *
+     * @param  array<array-key, string>  $messages  oldest first
+     * @param  list<string>  $patterns
+     * @return array{key: array-key, start: int, length: int, text: string}|null
+     */
+    public static function locate(array $messages, array $patterns): ?array
+    {
+        $newestFirst = array_reverse($messages, true);
+
+        foreach ($patterns as $pattern) {
+            foreach ($newestFirst as $key => $body) {
+                if (preg_match(self::regex($pattern), $body, $match, PREG_OFFSET_CAPTURE) !== 1) {
+                    continue;
+                }
+
+                [$text, $byte] = $match[1];
+
+                return [
+                    'key' => $key,
+                    'start' => mb_strlen(substr($body, 0, $byte)),
+                    'length' => mb_strlen($text),
+                    'text' => $text,
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /** One rule as a pattern: case-insensitive, never part of a longer word. */
+    private static function regex(string $pattern): string
+    {
+        return '/(?<![\p{L}\p{N}])('.$pattern.')(?![\p{L}\p{N}])/iu';
     }
 }

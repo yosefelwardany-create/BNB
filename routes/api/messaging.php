@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\V1\Agents\ConversationAgentController;
 use App\Http\Controllers\Api\V1\Messaging\AutomationRuleController;
 use App\Http\Controllers\Api\V1\Messaging\ConversationController;
+use App\Http\Controllers\Api\V1\Messaging\HeldDraftController;
 use App\Http\Controllers\Api\V1\Messaging\ManualMessageController;
 use App\Http\Controllers\Api\V1\Messaging\MessageTemplateController;
 use App\Http\Controllers\Api\V1\Messaging\NotificationController;
+use App\Http\Controllers\Api\V1\Messaging\ReplyLearningController;
 use App\Http\Controllers\Api\V1\Messaging\ReplySuggestionController;
 use App\Http\Controllers\Api\V1\Messaging\SavedReplyController;
 use App\Http\Controllers\Api\V1\Messaging\ScheduledMessageController;
@@ -96,6 +98,24 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
         ->middleware(['permission:messages.send', 'throttle:6,1'])->name('reply-suggestions.regenerate');
     Route::post('{conversation}/reply-suggestions/{suggestion}/dismiss', [ReplySuggestionController::class, 'dismiss'])
         ->middleware('permission:messages.send')->name('reply-suggestions.dismiss');
+
+    /*
+     * The reply the agent held for review. Sending it is the send endpoint
+     * above with `held_draft_id`; putting it away keeps the note, marked, and
+     * takes the same permission as sending, since it decides what the guest
+     * does not get.
+     */
+    Route::post('{conversation}/held-drafts/{message}/discard', [HeldDraftController::class, 'discard'])
+        ->middleware('permission:messages.send')->name('held-drafts.discard');
+
+    /*
+     * What the agent might learn from a reply a person just sent: a
+     * suggested knowledge entry, or nothing. Spends a model call, so it is
+     * throttled; writes nothing — saving is the knowledge base's own
+     * endpoint, after a click — and is for those who may change it.
+     */
+    Route::post('{conversation}/messages/{message}/learning', [ReplyLearningController::class, 'suggest'])
+        ->middleware(['permission:properties.update', 'throttle:20,1'])->name('messages.learning');
 
     // Why the bot did or did not answer the latest guest message. Read-only.
     Route::get('{conversation}/bot-status', [ConversationController::class, 'botStatus'])

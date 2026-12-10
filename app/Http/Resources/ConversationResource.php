@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Support\AirbnbLink;
+use App\Domain\Messaging\Support\HandoffEvidence;
 use App\Domain\Messaging\Support\ThreadTopics;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -18,6 +19,9 @@ class ConversationResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        // The thread itself, as opened: the one payload with its messages.
+        $thread = $this->relationLoaded('messages');
+
         return [
             'id' => $this->id,
             'subject' => $this->subject,
@@ -57,19 +61,26 @@ class ConversationResource extends JsonResource
             'snoozed_until' => $this->snoozed_until?->toIso8601String(),
 
             // Handed to a person by the agent and not yet answered by one.
+            // With the thread (and only there): the guest message it was
+            // handed over about, and what in it to mark.
             'needs_human' => $this->needs_human_at === null ? null : [
                 'since' => $this->needs_human_at->toIso8601String(),
                 'reason' => $this->needs_human_reason,
-            ],
+            ] + ($thread ? ['evidence' => HandoffEvidence::of($this->resource, $this->messages)] : []),
 
             // What the thread is about, with why, so staff can trust the
             // filter: [{key: "money_claim", label: "Money claim", reason:
             // "Mentions refund"}]. Null until it has been classified.
+            //
+            // With the thread, each also says where its words are, so they
+            // can be marked: {message_id, start, length, text, kind}, or null when
+            // nothing the guest wrote points at it. Never on the list, which
+            // has no messages to mark and is read far more often.
             'topics' => $this->topics === null ? null : array_values(array_map(fn (string $topic): array => [
                 'key' => $topic,
                 'label' => ThreadTopics::LABELS[$topic] ?? $topic,
                 'reason' => $this->topic_reasons[$topic] ?? null,
-            ], array_filter($this->topics, fn ($topic): bool => is_string($topic)))),
+            ] + ($thread ? ['evidence' => $this->evidenceOf($topic)] : []), array_filter($this->topics, fn ($topic): bool => is_string($topic)))),
 
             // On its property but on no room yet: the inbox asks a person to
             // choose the room, and the bot leaves it alone until then.
@@ -86,6 +97,30 @@ class ConversationResource extends JsonResource
             'messages' => MessageResource::collection($this->whenLoaded('messages')),
 
             'created_at' => $this->created_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Where a topic's words are, as the classifier recorded them, or null.
+     *
+     * @return array{message_id: string, start: int, length: int, text: string, kind: 'words'}|null
+     */
+    private function evidenceOf(string $topic): ?array
+    {
+        $span = $this->topic_evidence[$topic] ?? null;
+
+        if (! is_array($span) || ! is_string($span['message_id'] ?? null) || ! is_int($span['start'] ?? null)
+            || ! is_int($span['length'] ?? null) || ! is_string($span['text'] ?? null)) {
+            return null;
+        }
+
+        return [
+            'message_id' => $span['message_id'],
+            'start' => $span['start'],
+            'length' => $span['length'],
+            'text' => $span['text'],
+            // As the hand-off's evidence says it, so one reader serves both.
+            'kind' => 'words',
         ];
     }
 }

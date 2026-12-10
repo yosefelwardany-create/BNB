@@ -85,7 +85,13 @@ class ReplyToGuestAutomatically implements ShouldQueue
                 if (! $answer->wouldAutoSend || $answer->isSimulated || trim($answer->reply) === '') {
                     $reason = $answer->heldBecause ?? 'A live, nonempty reply is required for automatic delivery.';
                     $this->receipt($message, 'held', $reason, answer: $answer);
-                    $conversations->addNote($message->conversation, "Automatic reply held for review: {$reason}\n\nDraft:\n{$answer->reply}");
+                    // The same words as always, and the draft as data, so the
+                    // thread can offer to send it, edit it or put it away.
+                    // Recording it changes nothing about what the agent sends.
+                    $conversations->addNote($message->conversation, "Automatic reply held for review: {$reason}\n\nDraft:\n{$answer->reply}", [
+                        'held_draft' => ['reply' => $answer->reply, 'reason' => $reason, 'for_message_id' => $message->id,
+                            'provider' => $answer->provider, 'is_simulated' => $answer->isSimulated],
+                    ]);
 
                     return;
                 }

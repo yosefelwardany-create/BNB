@@ -108,7 +108,7 @@ class OperatorBookingContext
      *
      * @return array<string, string>
      */
-    private function money(Reservation $reservation): array
+    public function money(Reservation $reservation): array
     {
         if ($reservation->source === 'hostex') {
             $rate = HostexReservationView::for($reservation)['financials']['reservation_rate'] ?? null;

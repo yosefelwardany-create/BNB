@@ -122,17 +122,23 @@ export function ShopifyConnect({ website, sitePath, onSaved }: { website: Websit
 
       {(connected || website.store_only === true) && (
         <div className="field">
-          <label className="row small">
+          <label className="toggle-row">
+            <span className="toggle-row__text">
+              <span className="toggle-row__title">Store only</span>
+              <span className="small faint">
+                The site's pages here send visitors to the store. The pieces on the store, the pop-up and guests'
+                booking pages keep working.
+              </span>
+            </span>
             <input
               type="checkbox"
+              role="switch"
+              className="switch"
+              aria-label="Store only"
               checked={website.store_only === true}
               disabled={storeOnly.isPending}
               onChange={(event) => storeOnly.mutate(event.target.checked)}
             />
-            <span>
-              <span className="strong">Store only</span>: the site's pages here send visitors to the store. The pieces on the
-              store, the pop-up and guests' booking pages keep working.
-            </span>
           </label>
           {storeOnly.error !== null && (
             <span className="field__error" role="alert">

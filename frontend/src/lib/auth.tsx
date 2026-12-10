@@ -7,6 +7,7 @@ import type {
   MeResponse,
   MfaChallengeResponse,
   OrganizationSummary,
+  SessionUser,
 } from '@/api/types'
 
 /**
@@ -39,6 +40,11 @@ interface AuthContextValue {
   canAny: (permissions: string[]) => boolean
   /** Re-read the session after changing something about yourself. */
   refresh: () => Promise<void>
+  /**
+   * Take yourself as a save just returned you, without asking the server
+   * again: for a change made in the background, such as a pinned page.
+   */
+  updateUser: (user: SessionUser) => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -236,6 +242,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadSession],
   )
 
+  const updateUser = useCallback((user: SessionUser) => {
+    setDisplayPreferences(user.display)
+    setSession((current) => (current === null ? current : { ...current, user }))
+  }, [])
+
   const value = useMemo<AuthContextValue>(() => {
     const permissions = session?.permissions ?? []
     const unrestricted = session?.is_platform_admin === true || permissions.includes('*')
@@ -251,10 +262,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       switchOrganization,
       completeMfa,
       refresh: loadSession,
+      updateUser,
       can,
       canAny: (list: string[]) => list.some(can),
     }
-  }, [session, loading, organizations, signIn, completeMfa, signOut, switchOrganization, loadSession])
+  }, [session, loading, organizations, signIn, completeMfa, signOut, switchOrganization, loadSession, updateUser])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

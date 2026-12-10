@@ -1,0 +1,159 @@
+/*
+ * The agents on the Guests list, the hint every agent chip shows, and pages
+ * pinned to the top of the sidebar.
+ *
+ * The chip and the private chat themselves are the reservation cards' (see
+ * reservations.css); only what is new is here.
+ */
+
+/* ---------- What an agent chip does, floating over the page ---------- */
+
+/* Fixed to the window rather than placed inside the chip's row, so a table
+   that scrolls sideways or a card that clips its corners cannot cut it off.
+   Above the chip, or below it when the chip is near the top of the window. */
+.agent-hint {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+  transform: translateY(-100%);
+  animation: agent-hint-in var(--dur-2) var(--ease-out) both;
+}
+.agent-hint--below { transform: none; }
+
+@keyframes agent-hint-in {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+/* ---------- Agents on the Guests list ---------- */
+
+.guest-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 340px;
+}
+
+.agent-chip--compact .res-agent__button {
+  gap: 6px;
+  padding: 2px 9px 2px 2px;
+  font-size: 12.5px;
+}
+.agent-chip--compact .res-agent__button .property-card__agent-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 0.7rem;
+}
+.agent-chip--compact .res-agent__name { max-width: 12ch; }
+
+/* ---------- Pinned pages in the sidebar ---------- */
+
+.nav-row { position: relative; }
+
+/* Room at the end of each link for its pin, so a badge never sits under it. */
+.nav-row > .nav-link { padding-right: 38px; }
+
+.nav-row__pin {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  margin-top: -14px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--chrome-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out),
+    background-color var(--dur-2) var(--ease-out);
+}
+
+/* On pointing at the row, on keyboard focus anywhere in it, and always on a
+   page that is pinned, so what is pinned reads at a glance in its section. */
+.nav-row:hover .nav-row__pin,
+.nav-row:focus-within .nav-row__pin,
+.nav-row__pin--on { opacity: 1; }
+
+.nav-row__pin:hover { color: var(--paper); background: var(--chrome-hover); }
+.nav-row__pin:focus-visible { outline: 2px solid var(--lime-400); outline-offset: 1px; }
+.nav-row__pin--on { color: var(--chrome-accent); }
+
+/* On the lime pill of the page somebody is on, the pin takes the pill's ink. */
+.nav-row:has(.nav-link--active) .nav-row__pin { color: var(--chrome-active-ink); }
+.nav-row:has(.nav-link--active) .nav-row__pin:hover { background: rgb(0 0 0 / 8%); }
+
+/* The grip sits in the sidebar's own margin, left of the link, so a press on
+   the link still opens the page. */
+.nav-row__grip {
+  position: absolute;
+  top: 50%;
+  left: -12px;
+  z-index: 1;
+  width: 14px;
+  height: 28px;
+  margin-top: -14px;
+  display: grid;
+  place-items: center;
+  color: var(--chrome-muted);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+.nav-row--pinned:hover .nav-row__grip,
+.nav-row--pinned:focus-within .nav-row__grip { opacity: 1; }
+.nav-row__grip:hover { color: var(--paper); }
+
+.nav-pinned--dragging { cursor: grabbing; user-select: none; }
+.nav-pinned--dragging .nav-row { transition: transform var(--dur-2) var(--ease-out); }
+.nav-pinned--dragging .nav-row__grip { cursor: grabbing; }
+
+.nav-row--lifted { z-index: 2; }
+.nav-pinned--dragging .nav-row--lifted { transition: none; }
+.nav-row--lifted > .nav-link {
+  background-color: var(--chrome-bg-2);
+  box-shadow: 0 12px 26px -12px rgb(0 0 0 / 70%), inset 0 0 0 1px var(--chrome-border);
+}
+.nav-row--lifted .nav-row__grip { opacity: 1; color: var(--chrome-accent); }
+
+/* Collapsed to icons: no room for a pin or a grip. Pinned pages keep their
+   place at the top; pinning waits until the sidebar is opened again. */
+.shell--collapsed .nav-row > .nav-link { padding: 0; }
+.shell--collapsed .nav-row__pin,
+.shell--collapsed .nav-row__grip { display: none; }
+
+/* A touch screen cannot point, so the pins and grips are always there,
+   quietly, rather than never. */
+@media (hover: none) {
+  .nav-row__pin { opacity: 0.55; }
+  .nav-row__pin--on { opacity: 1; }
+  .nav-row--pinned .nav-row__grip { opacity: 0.8; width: 18px; left: -14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-hint { animation: none; }
+  .nav-row__pin,
+  .nav-row__grip,
+  .nav-pinned--dragging .nav-row { transition: none; }
+}

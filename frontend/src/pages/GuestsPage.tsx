@@ -1,14 +1,17 @@
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus } from 'lucide-react'
 import { api } from '@/api/client'
 import { guestsQuery } from '@/api/queries'
-import type { Guest } from '@/api/types'
+import type { AgentHubEntry, Guest } from '@/api/types'
+import { AgentChip } from '@/components/AgentChip'
+import { GuestAgentChat } from '@/components/GuestAgentChat'
 import { MessageGuest, OpenOnAirbnb } from '@/components/GuestLinks'
 import { QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
 import { useRecordDialog } from '@/lib/useRecordDialog'
 import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
+import { agentHubQuery, agentsByProperty } from '@/lib/agentHub'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
@@ -22,6 +25,8 @@ const GUEST_FIELDS: FieldSpec[] = [
   { name: 'language', label: 'Language', type: 'text', placeholder: 'en' },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ]
+
+const NO_AGENTS = new Map<string, AgentHubEntry>()
 
 export function GuestsPage() {
   const { can } = useAuth()
@@ -49,6 +54,21 @@ export function GuestsPage() {
 
   const guests = query.data?.data ?? []
   const meta = query.data?.meta
+
+  /*
+   * The agent of each property a guest stayed at or wrote to, beside them.
+   *
+   * The Agents page's own list, cached app-wide, so it is one request
+   * whichever screen asked first. Asked for only by somebody who may put a
+   * question to an agent; for anybody else the face would be a button that
+   * does nothing, so neither the faces nor the request are there.
+   */
+  const mayAsk = can('properties.view') && can('properties.update')
+  const hub = useQuery({ ...agentHubQuery(), enabled: mayAsk })
+  const agents = useMemo(() => (mayAsk ? agentsByProperty(hub.data?.data) : NO_AGENTS), [mayAsk, hub.data])
+
+  const [asking, setAsking] = useState<{ guest: Guest; agent: AgentHubEntry } | null>(null)
+  const stopAsking = useCallback(() => setAsking(null), [])
 
   return (
     <>
@@ -96,6 +116,8 @@ export function GuestsPage() {
         />
       )}
 
+      {asking !== null && <GuestAgentChat guest={asking.guest} agent={asking.agent} onClose={stopAsking} />}
+
       <div className="filters">
         <div className="field">
           <label className="field__label" htmlFor="guest-search">
@@ -127,6 +149,7 @@ export function GuestsPage() {
               <thead>
                 <tr>
                   <th>Guest</th>
+                  {agents.size > 0 && <th>Agent</th>}
                   <th>Contact</th>
                   <th className="numeric">Stays</th>
                   <th className="numeric">Nights</th>
@@ -146,6 +169,15 @@ export function GuestsPage() {
                         </span>
                       )}
                     </td>
+                    {agents.size > 0 && (
+                      <td>
+                        <GuestAgents
+                          guest={guest}
+                          agents={agents}
+                          onAsk={(agent) => setAsking({ guest, agent })}
+                        />
+                      </td>
+                    )}
                     <td className="small">
                       <div className="truncate" style={{ maxWidth: 200 }}>
                         {guest.email ?? '—'}
@@ -207,5 +239,43 @@ export function GuestsPage() {
         )}
       </div>
     </>
+  )
+}
+
+/**
+ * One face per property the guest stayed at or wrote to, where that property
+ * has an agent; nothing for one that has none.
+ */
+function GuestAgents({
+  guest,
+  agents,
+  onAsk,
+}: {
+  guest: Guest
+  agents: Map<string, AgentHubEntry>
+  onAsk: (agent: AgentHubEntry) => void
+}) {
+  const theirs = (guest.property_ids ?? []).flatMap((id) => agents.get(id) ?? [])
+
+  if (theirs.length === 0) return null
+
+  return (
+    <div className="guest-agents">
+      {theirs.map((agent) => {
+        const named = agent.name ?? 'the agent'
+
+        return (
+          <AgentChip
+            key={agent.property_id}
+            agent={agent}
+            compact
+            label={`Ask ${named} about ${guest.display_name}`}
+            hint={`Ask ${named} about ${guest.display_name}`}
+            detail={`${agent.property.name}. A private chat: nothing is sent to the guest.`}
+            onAsk={() => onAsk(agent)}
+          />
+        )
+      })}
+    </div>
   )
 }

@@ -29,8 +29,11 @@ export interface SessionUser {
   phone: string | null
   timezone: string
   locale: string
-  /** How dates and times are written for this person; absent from older sessions. */
-  display?: DisplayPreferences
+  /** How dates and times are written for this person, and their pinned pages; absent from older sessions. */
+  display?: DisplayPreferences & {
+    /** Sidebar paths pinned to the top, in the person's order. */
+    pinned_nav?: string[]
+  }
   status: string
   email_verified: boolean
   mfa_enabled: boolean
@@ -375,6 +378,8 @@ export interface Guest {
     last_stay_date: string | null
     is_returning: boolean
   }
+  /** The properties the guest stayed at or wrote to, for their agents. Sent by the list only. */
+  property_ids?: string[]
 }
 
 export interface CalendarDay {
@@ -592,7 +597,12 @@ export interface Conversation {
    * Handed to a person by the agent (a reply it held or could not send) and
    * not yet answered by one. Null otherwise.
    */
-  needs_human?: { since: string; reason: string | null } | null
+  needs_human?: {
+    since: string
+    reason: string | null
+    /** The guest message it was handed over about; with the opened thread only. */
+    evidence?: TagEvidence | null
+  } | null
   /** On its property but on no room yet: a person chooses the room. */
   needs_room?: { since: string | null; reason: string | null } | null
   airbnb_link?: AirbnbLink | null
@@ -672,6 +682,32 @@ export interface ThreadTopic {
   key: 'money_claim' | 'complaint' | 'check_in_issue' | 'change_request' | 'review_risk'
   label: string
   reason: string | null
+  /**
+   * Where the guest's words behind it are. Sent with the opened thread only,
+   * never with the list; null when nothing the guest wrote points at it (a
+   * review rated 3/5, or a quote the AI made up).
+   */
+  evidence?: TagEvidence | null
+}
+
+/**
+ * The guest message behind a tag, and what in it to mark.
+ *
+ * `start` and `length` count characters of the message body as the server
+ * reads them (code points, so an emoji is one), and `text` is what is there,
+ * so a mark can be checked before it is drawn. Null for a whole message.
+ */
+export interface TagEvidence {
+  message_id: string
+  start: number | null
+  length: number | null
+  text: string | null
+  /**
+   * `words`: the words themselves. For a hand-over, the whole message
+   * instead: `unsure` (the agent could not tell, or was below the property's
+   * confidence floor), `held` (held for another reason) or `failed`.
+   */
+  kind: 'words' | 'unsure' | 'held' | 'failed'
 }
 
 export interface Message {
@@ -700,6 +736,8 @@ export interface Message {
    * thread has to say which.
    */
   automatic_reply?: { status: string | null; detail: string | null }
+  /** The reply the agent held for review, on the internal note that keeps it. */
+  held_draft?: HeldDraft
   is_ai_generated: boolean
   template_id: string | null
   automation_rule_id: string | null
@@ -721,6 +759,42 @@ export interface Message {
   } | null
 
   created_at: string
+}
+
+/**
+ * A reply the agent held for review, kept on an internal note.
+ *
+ * `pending` until a person sends or discards it; `sending` while a send is in
+ * flight (somebody else's click, usually). A send the channel refused leaves
+ * it `pending`, with `last_failure`, so it can be tried again.
+ */
+export interface HeldDraft {
+  reply: string
+  reason: string
+  for_message_id: string | null
+  /** Written by the local provider, not a model. */
+  is_simulated: boolean
+  state: 'pending' | 'sending' | 'sent' | 'discarded'
+  sent_message_id: string | null
+  edited: boolean | null
+  /** Sent, but only recorded: no live transport carried it. */
+  delivery_simulated: boolean | null
+  /** Who sent or discarded it, and when. */
+  by: string | null
+  at: string | null
+  last_failure: { reason: string | null; at: string | null } | null
+}
+
+/**
+ * One thing the agent might learn from a reply a person sent: a knowledge
+ * entry to save, or to edit first. `current_content` is what the entry under
+ * that topic says now, when saving would replace it.
+ */
+export interface ReplyLearning {
+  topic: string
+  content: string
+  kind: string
+  current_content: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -1666,6 +1740,9 @@ export interface AgentCapabilities {
    * frontend that has not caught up.
    */
   avatars: { key: string; name: string }[]
+  /** Parts to build a face from: `{style}-{colour}`. Absent on an older server. */
+  avatar_styles?: { key: string; name: string }[]
+  avatar_colours?: { key: string; name: string }[]
   /**
    * What the agent may be asked to *do*, with the stakes attached.
    *

@@ -68,6 +68,7 @@ class Conversation extends BaseModel
             'metadata' => 'array',
             'topics' => 'array',
             'topic_reasons' => 'array',
+            'topic_evidence' => 'array',
             'classified_at' => 'immutable_datetime',
         ];
     }

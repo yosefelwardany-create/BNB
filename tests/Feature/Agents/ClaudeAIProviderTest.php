@@ -163,6 +163,39 @@ class ClaudeAIProviderTest extends TestCase
         $this->assertSame(0.93, $classification->confidence);
     }
 
+    public function test_the_words_behind_a_judgement_are_asked_for_only_when_filing_a_thread(): void
+    {
+        $answer = [
+            'intent' => 'complaint', 'urgency' => 'high', 'sentiment' => 'negative', 'confidence' => 0.9,
+            'topics' => ['view'], 'summary' => 'Unhappy with the view.',
+        ];
+        $transporter = $this->transporter();
+        $transporter->willAnswer($transporter->textResponse((string) json_encode($answer + ['quote' => 'nothing like the photos'])));
+
+        $filed = $this->app->make(ClaudeAIProvider::class)->classify(new AIMessageContext(
+            messages: [['role' => 'guest', 'body' => 'The view is nothing like the photos.']],
+            quoteEvidence: true,
+        ));
+        $schema = $transporter->bodyOf()['output_config']['format']['schema'];
+
+        $this->assertArrayHasKey('quote', $schema['properties']);
+        $this->assertContains('quote', $schema['required']);
+        $this->assertSame('nothing like the photos', $filed->quote);
+
+        // The agent's own classification, which gates what it sends, is asked
+        // exactly what it always was.
+        $transporter = $this->transporter();
+        $transporter->willAnswer($transporter->textResponse((string) json_encode($answer)));
+
+        $gating = $this->app->make(ClaudeAIProvider::class)->classify($this->context());
+        $body = $transporter->bodyOf();
+
+        $this->assertArrayNotHasKey('quote', $body['output_config']['format']['schema']['properties']);
+        $this->assertSame(['intent', 'urgency', 'sentiment', 'confidence', 'topics', 'summary'], $body['output_config']['format']['schema']['required']);
+        $this->assertStringNotContainsString('quote', json_encode($body['system']) ?: '');
+        $this->assertNull($gating->quote);
+    }
+
     public function test_an_answer_that_is_not_the_json_it_promised_holds_the_message(): void
     {
         $transporter = $this->transporter();

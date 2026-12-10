@@ -8,6 +8,7 @@ import type { TeamInvitation, TeamMember, TeamOptions } from '@/api/types'
 import { AccessMatrix } from '@/components/AccessMatrix'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
+import { Segmented } from '@/components/Segmented'
 import { useAuth } from '@/lib/auth'
 import { toast } from '@/lib/toast'
 import { formatDay } from '@/lib/datetime'
@@ -497,16 +498,19 @@ function AccessDialog({
             </div>
           </div>
 
-          <fieldset className="field">
+          <fieldset className="field stack stack--tight">
             <legend className="field__label">Properties they see</legend>
-            <label className="row small">
-              <input type="radio" name={`${uid}-scope`} checked={!restricted} onChange={() => setRestricted(false)} />
-              All properties
-            </label>
-            <label className="row small">
-              <input type="radio" name={`${uid}-scope`} checked={restricted} onChange={() => setRestricted(true)} />
-              Only these
-            </label>
+            <div>
+              <Segmented
+                label="Properties they see"
+                value={restricted ? 'some' : 'all'}
+                options={[
+                  { value: 'all', label: 'All properties' },
+                  { value: 'some', label: 'Only these' },
+                ]}
+                onChange={(value) => setRestricted(value === 'some')}
+              />
+            </div>
             {restricted && (
               <div className="checks">
                 {options.properties.map((property) => (

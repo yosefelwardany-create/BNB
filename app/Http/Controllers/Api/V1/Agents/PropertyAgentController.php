@@ -19,8 +19,10 @@ use App\Domain\Agents\Services\AgentSettings;
 use App\Domain\Agents\Services\DeferredAgent;
 use App\Domain\Agents\Services\EvalScenarioSet;
 use App\Domain\Agents\Services\GuestAgent;
+use App\Domain\Agents\Services\OperatorGuestContext;
 use App\Domain\Agents\Services\PropertyAgentMemory;
 use App\Domain\Agents\Support\BotAvatar;
+use App\Domain\Guests\Models\Guest;
 use App\Domain\Integrations\Contracts\PerPropertyAIProvider;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
@@ -119,10 +121,14 @@ class PropertyAgentController extends Controller
             // facts the agent is given. Defaults to the guest, which is what
             // this endpoint has always meant.
             'audience' => ['sometimes', 'string', 'in:guest,operator'],
+            // One guest, asked about from the Guests screen. A manager's
+            // question only, and about a guest or a booking, not both.
+            'guest_id' => ['sometimes', 'nullable', 'string', 'prohibited_unless:audience,operator', 'prohibits:reservation_id'],
         ]);
 
         $audience = AgentAudience::from($validated['audience'] ?? 'guest');
         $reservation = $this->reservation($property, $validated['reservation_id'] ?? null);
+        $guest = $this->guest($property, $validated['guest_id'] ?? null);
 
         if ($audience === AgentAudience::Operator) {
             app(PropertyAgentMemory::class)->remember($property, $request->user(), $validated['question']);
@@ -136,6 +142,7 @@ class PropertyAgentController extends Controller
             guestName: $validated['guest_name'] ?? $reservation?->guest?->fullName(),
             audience: $audience,
             asker: $request->user(),
+            guest: $guest,
         );
 
         return response()->json(['data' => [
@@ -144,6 +151,7 @@ class PropertyAgentController extends Controller
                 'id' => $reservation->getKey(),
                 'confirmation_code' => $reservation->confirmation_code,
             ],
+            'guest' => $guest === null ? null : ['id' => $guest->getKey()],
             // Stated in the payload and not only in the docs, so a client
             // cannot render this as a sent reply by accident.
             'was_sent' => false,
@@ -712,6 +720,8 @@ class PropertyAgentController extends Controller
              * cannot blank a card on a frontend that has not caught up.
              */
             'avatars' => BotAvatar::all(),
+            'avatar_styles' => BotAvatar::styles(),
+            'avatar_colours' => BotAvatar::colours(),
             'audiences' => array_map(
                 static fn (AgentAudience $audience): array => [
                     'key' => $audience->value,
@@ -720,6 +730,27 @@ class PropertyAgentController extends Controller
                 AgentAudience::cases(),
             ),
         ];
+    }
+
+    /**
+     * The guest a manager asked about, if they asked about one.
+     *
+     * Found in the current account only (the guest model is scoped to it, so a
+     * guest from another account is not found), and only when the guest stayed
+     * at or wrote to this property: this property's agent answers about its own
+     * guests, and naming another property's guest must not unlock their stays.
+     */
+    private function guest(Property $property, ?string $id): ?Guest
+    {
+        if ($id === null || $id === '') {
+            return null;
+        }
+
+        $guest = Guest::query()->active()->whereKey($id)->firstOrFail();
+
+        abort_unless(app(OperatorGuestContext::class)->belongsTo($guest, $property), 404);
+
+        return $guest;
     }
 
     private function reservation(Property $property, ?string $id): ?Reservation

@@ -1253,8 +1253,24 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 /* A tick box whose label carries a sentence under it: the options stack
    instead of wrapping into each other, and the description hangs under its
    own control rather than under the one beside it. */
-.checks--described { display: grid; gap: 10px; }
-.checks--described > label { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; }
+.checks--described {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  max-height: none;
+}
+/* A subject with what going wrong looks like: a card, ticked in its corner. */
+.checks--described > label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+}
+.checks--described > label > input { margin-top: 2px; }
+.checks--described > label:has(input:checked) { box-shadow: inset 0 0 0 1px var(--lime-600); }
 .block { display: block; }
 
 /* ---------- Scheduled templates ---------- */

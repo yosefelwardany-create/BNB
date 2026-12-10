@@ -41,7 +41,14 @@ import { AgentLearning } from '@/components/AgentLearning'
 import { AgentRoster } from '@/components/AgentRoster'
 import { AgentSectionNav, AgentStage } from '@/components/AgentStage'
 import { BotAvatarGlyph } from '@/components/BotAvatarGlyph'
-import { hasBotAvatar } from '@/lib/botAvatars'
+import {
+  botFace,
+  builtAvatarKey,
+  builtAvatarParts,
+  canDrawColour,
+  canDrawStyle,
+  hasBotAvatar,
+} from '@/lib/botAvatars'
 import { AgentActivityLog } from '@/components/AgentActivityLog'
 import { AgentReplyExamples } from '@/components/AgentReplyExamples'
 import { AgentKnowledge } from '@/components/AgentKnowledge'
@@ -484,8 +491,14 @@ function BriefForm({
   const actions = capabilities.actions ?? []
   const providerName = (key: string) =>
     (capabilities.providers ?? []).find((option) => option.key === key)?.name ?? key
-  const faceName =
-    botAvatar === null ? null : (capabilities.avatars.find((face) => face.key === botAvatar)?.name ?? null)
+  const faceStyles = (capabilities.avatar_styles ?? []).filter((style) => canDrawStyle(style.key))
+  const faceColours = (capabilities.avatar_colours ?? []).filter((colour) => canDrawColour(colour.key))
+  const builtFace = builtAvatarParts(botAvatar)
+  // What the build-your-own row starts from: the face in use if it is a built
+  // one, else a friendly default, so one click on a colour already shows a face.
+  const buildStyle = builtFace?.style ?? faceStyles.find((style) => style.key === 'smile')?.key ?? faceStyles[0]?.key
+  const buildColour = builtFace?.colour ?? faceColours.find((colour) => colour.key === 'teal')?.key ?? faceColours[0]?.key
+  const faceName = avatarName(botAvatar, capabilities)
   const identitySummary = [
     botName.trim() === '' ? 'No name yet' : botName.trim(),
     faceName !== null ? `${faceName} face` : avatarUrl.trim() !== '' ? 'Own picture' : 'Its initial',
@@ -542,41 +555,53 @@ function BriefForm({
             </header>
 
             <div className="card__body stack">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  disabled={!mayConfigure}
-                  onChange={(event) => setEnabled(event.target.checked)}
-                />
-                <span>
-                  Turn this agent on.{' '}
+              <label className="toggle-row">
+                <span className="toggle-row__text">
+                  <span className="toggle-row__title">Turn this agent on</span>
                   <span className="small faint">
                     Off, it still drafts for a person to read. Automatic replies require the separate
                     option below and a selected subject.
                   </span>
                 </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="switch"
+                  aria-label="Turn this agent on"
+                  checked={enabled}
+                  disabled={!mayConfigure}
+                  onChange={(event) => setEnabled(event.target.checked)}
+                />
               </label>
 
               <fieldset className="field">
                 <legend className="field__label">Automatic guest replies</legend>
-                <label>
-                  <input type="checkbox" checked={automaticReplies} disabled={!mayConfigure || !enabled}
+                <label className="toggle-row">
+                  <span className="toggle-row__text">
+                    <span className="toggle-row__title">Automatically reply to new guest messages</span>
+                    <span className="small faint">
+                      Off by default. When enabled, this property’s agent can send replies without asking
+                      you first, for the subjects selected below. Older messages are not answered
+                      automatically. Replies that need review appear as internal drafts in the inbox.
+                      Replies you request in manager chat still use the approval flow.
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    className="switch"
+                    aria-label="Automatically reply to new guest messages"
+                    checked={automaticReplies}
+                    disabled={!mayConfigure || !enabled}
                     onChange={(event) => {
                       setAutomaticReplies(event.target.checked)
                       if (event.target.checked) setMayDo((current) => current.includes('send_message') ? current : [...current, 'send_message'])
-                    }} />
-                  <span>Automatically reply to new guest messages</span>
+                    }}
+                  />
                 </label>
-                <p className="field__hint small faint">
-                  Off by default. When enabled, this property’s agent can send replies without asking you
-                  first, for the subjects selected below. Older messages are not answered automatically.
-                  Replies that need review appear as internal drafts in the inbox. Replies you request
-                  in manager chat still use the approval flow.
-                </p>
                 {automaticReplies && autoSend.length === 0 && <p className="notice">Choose at least one subject to allow automatic replies.</p>}
-                <p className="field__label">Answer these on its own</p>
-                <div className="checks checks--described">
+                <p className="field__label" id="agent-auto-subjects">Answer these on its own</p>
+                <div className="checks checks--described" role="group" aria-labelledby="agent-auto-subjects">
                   {capabilities.auto_sendable.map((intent) => (
                     <label key={intent}>
                       <input
@@ -703,6 +728,70 @@ function BriefForm({
                         </button>
                       ))}
                   </div>
+
+                  {buildStyle !== undefined && buildColour !== undefined && (
+                    <div className="face-builder">
+                      <div className="face-builder__preview" aria-live="polite">
+                        <BotAvatarGlyph avatar={builtAvatarKey(buildStyle, buildColour)} size={56} />
+                        <span className="small">
+                          {builtFace !== null ? (
+                            <>
+                              <strong>{faceName}</strong> chosen
+                            </>
+                          ) : (
+                            'Or build one: pick a style and a colour'
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="face-builder__label small faint" id="face-style-label">
+                        Style
+                      </div>
+                      <div className="face-builder__styles" role="group" aria-labelledby="face-style-label">
+                        {faceStyles.map((style) => {
+                          const chosen = builtFace?.style === style.key
+
+                          return (
+                            <button
+                              key={style.key}
+                              type="button"
+                              className={`face-builder__style${chosen ? ' is-chosen' : ''}`}
+                              aria-pressed={chosen}
+                              aria-label={style.name}
+                              title={style.name}
+                              disabled={!mayConfigure}
+                              onClick={() => setBotAvatar(builtAvatarKey(style.key, buildColour))}
+                            >
+                              <BotAvatarGlyph avatar={builtAvatarKey(style.key, buildColour)} size={34} />
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      <div className="face-builder__label small faint" id="face-colour-label">
+                        Colour
+                      </div>
+                      <div className="face-builder__colours" role="group" aria-labelledby="face-colour-label">
+                        {faceColours.map((colour) => {
+                          const chosen = builtFace?.colour === colour.key
+
+                          return (
+                            <button
+                              key={colour.key}
+                              type="button"
+                              className={`face-builder__colour${chosen ? ' is-chosen' : ''}`}
+                              aria-pressed={chosen}
+                              aria-label={colour.name}
+                              title={colour.name}
+                              disabled={!mayConfigure}
+                              style={{ background: botFace(builtAvatarKey(buildStyle, colour.key))?.bg }}
+                              onClick={() => setBotAvatar(builtAvatarKey(buildStyle, colour.key))}
+                            />
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   <p className="field__hint small faint">
                     Shown on the property card and at the top of the chat. Operators running a bot per
@@ -1730,4 +1819,25 @@ function lines(value: string): string[] {
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '')
+}
+
+/**
+ * The name of the face in use: a ready-made one's own name, or "Teal visor" for
+ * one built from a style and a colour.
+ */
+function avatarName(key: string | null, capabilities: AgentConfiguration['capabilities']): string | null {
+  if (key === null) return null
+
+  const ready = capabilities.avatars.find((face) => face.key === key)
+
+  if (ready !== undefined) return ready.name
+
+  const built = builtAvatarParts(key)
+
+  if (built === null) return null
+
+  const style = capabilities.avatar_styles?.find((option) => option.key === built.style)?.name
+  const colour = capabilities.avatar_colours?.find((option) => option.key === built.colour)?.name
+
+  return style !== undefined && colour !== undefined ? `${colour} ${style.toLowerCase()}` : null
 }

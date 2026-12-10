@@ -1,7 +1,18 @@
-import { useCallback, useState, type ComponentType, type ReactNode } from 'react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useSlideBetween } from '@/lib/slide'
-import { ChevronRight, Menu, PanelLeftClose, Search } from 'lucide-react'
+import { ChevronRight, GripVertical, Menu, PanelLeftClose, Pin, Search } from 'lucide-react'
+import { arrange, moveBy, pin, unpin } from '@/lib/pinnedNav'
 import { BrandMark } from '@/components/BrandMark'
 import { CommandPalette, type Command } from '@/components/CommandPalette'
 import { useCommandPaletteShortcut } from '@/lib/shortcuts'
@@ -49,6 +60,18 @@ export interface ShellNavGroup {
   foldedByDefault?: boolean
 }
 
+/**
+ * Pages pinned to the top of the sidebar, by the person themselves.
+ *
+ * Given by the layout that keeps them (the owner workspace keeps them on the
+ * account); without it the sidebar has no pin buttons at all.
+ */
+export interface ShellPins {
+  /** Every pinned path, in the person's order. Ones not in `groups` are never drawn. */
+  paths: string[]
+  onChange: (next: string[]) => void
+}
+
 const COLLAPSE_KEY = 'habitat.sidebar'
 const FOLDED_KEY = 'habitat.sidebar.folded'
 
@@ -89,6 +112,7 @@ export function Shell({
   brandSub,
   account,
   groups,
+  pins,
   footer,
   header,
   commands,
@@ -102,6 +126,7 @@ export function Shell({
    */
   account?: ReactNode
   groups: ShellNavGroup[]
+  pins?: ShellPins
   footer: ReactNode
   header: ReactNode
   commands: Command[]
@@ -167,6 +192,131 @@ export function Shell({
     )
     .sort((a, b) => b.to.length - a.to.length)[0]
 
+  /*
+   * The pinned pages, as drawn: only ones in the navigation this person was
+   * given, so a page pinned before a permission was taken away is never a
+   * link here, whatever the saved list says.
+   */
+  const byPath = new Map(groups.flatMap((group) => group.items).map((item) => [item.to, item] as const))
+  const pinned = (pins?.paths ?? []).flatMap((to) => {
+    const item = byPath.get(to)
+    return item === undefined ? [] : [item]
+  })
+  const drawn = pinned.map((item) => item.to)
+
+  const pinnedList = useRef<HTMLDivElement>(null)
+  const [said, setSaid] = useState('')
+  const refocus = useRef<{ to: string; part: string } | null>(null)
+  const [drag, setDrag] = useState<Drag | null>(null)
+
+  // After a move from the keyboard, the focus stays on what was moved, so
+  // Alt+Down pressed three times moves one page three places.
+  useLayoutEffect(() => {
+    const wanted = refocus.current
+    if (wanted === null) return
+
+    refocus.current = null
+    const rows = Array.from(pinnedList.current?.querySelectorAll<HTMLElement>('[data-pin-row]') ?? [])
+    const row = rows.find((each) => each.dataset.pinRow === wanted.to)
+    row?.querySelector<HTMLElement>(`[data-pin-part="${wanted.part}"]`)?.focus()
+  }, [pins?.paths])
+
+  function togglePin(item: ShellNavItem) {
+    if (pins === undefined) return
+
+    if (drawn.includes(item.to)) {
+      pins.onChange(unpin(pins.paths, item.to))
+      setSaid(`${item.label} unpinned.`)
+    } else {
+      pins.onChange(pin(pins.paths, item.to))
+      setSaid(`${item.label} pinned to the top.`)
+    }
+  }
+
+  function move(item: ShellNavItem, delta: number, part: string) {
+    if (pins === undefined) return
+
+    const next = moveBy(pins.paths, drawn, item.to, delta)
+    if (next === null) return
+
+    const place = drawn.indexOf(item.to) + delta
+    refocus.current = { to: item.to, part }
+    pins.onChange(next)
+    setSaid(`${item.label} moved to ${place + 1} of ${drawn.length} in Pinned.`)
+  }
+
+  /** Alt+Up and Alt+Down move a pinned page, from its link or its pin. */
+  function onPinnedKey(event: KeyboardEvent<HTMLElement>, item: ShellNavItem) {
+    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+
+    event.preventDefault()
+    const part = (event.target as HTMLElement).closest<HTMLElement>('[data-pin-part]')?.dataset.pinPart ?? 'link'
+    move(item, event.key === 'ArrowUp' ? -1 : 1, part)
+  }
+
+  /*
+   * Dragging by the grip. Every row's place is measured once, when the drag
+   * starts, and the order is worked out from where the dragged row's middle
+   * is: no library, and nothing measured again while the pointer moves.
+   */
+  function startDrag(event: PointerEvent<HTMLElement>, index: number) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+
+    const rows = Array.from(pinnedList.current?.querySelectorAll<HTMLElement>('[data-pin-row]') ?? [])
+    const boxes = rows.map((row) => row.getBoundingClientRect())
+    const box = boxes[index]
+    if (box === undefined) return
+
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+
+    const [first, second] = boxes
+    const gap = first !== undefined && second !== undefined ? Math.max(0, second.top - first.bottom) : 0
+    setDrag({
+      from: index,
+      over: index,
+      startY: event.clientY,
+      dy: 0,
+      step: box.height + gap,
+      middles: boxes.map((each) => each.top + each.height / 2),
+    })
+  }
+
+  function followDrag(event: PointerEvent<HTMLElement>) {
+    if (drag === null) return
+
+    const dy = event.clientY - drag.startY
+    const middle = (drag.middles[drag.from] ?? 0) + dy
+    const over = drag.middles.filter((at, index) => index !== drag.from && at < middle).length
+
+    setDrag({ ...drag, dy, over })
+  }
+
+  function endDrag() {
+    if (drag === null || pins === undefined) return
+
+    const item = pinned[drag.from]
+    setDrag(null)
+
+    if (item !== undefined && drag.over !== drag.from) {
+      const order = [...drawn]
+      order.splice(drag.from, 1)
+      order.splice(drag.over, 0, item.to)
+      pins.onChange(arrange(pins.paths, order))
+      setSaid(`${item.label} moved to ${drag.over + 1} of ${drawn.length} in Pinned.`)
+    }
+  }
+
+  /** Where a pinned row is drawn while another is dragged past it. */
+  function shift(index: number): CSSProperties | undefined {
+    if (drag === null) return undefined
+    if (index === drag.from) return { transform: `translateY(${drag.dy}px)` }
+    if (drag.from < drag.over && index > drag.from && index <= drag.over) return { transform: `translateY(${-drag.step}px)` }
+    if (drag.from > drag.over && index >= drag.over && index < drag.from) return { transform: `translateY(${drag.step}px)` }
+
+    return { transform: 'none' }
+  }
+
   const classes = ['shell']
   if (collapsed) classes.push('shell--collapsed')
   if (navOpen) classes.push('shell--nav-open')
@@ -197,6 +347,47 @@ export function Shell({
         </div>
 
         {account}
+
+        {pinned.length > 0 && (
+          <div className="sidebar__pinned">
+            <div className="sidebar__section" id="nav-pinned-heading">
+              Pinned
+            </div>
+            <div
+              ref={pinnedList}
+              role="group"
+              aria-labelledby="nav-pinned-heading"
+              className={drag === null ? 'nav-pinned' : 'nav-pinned nav-pinned--dragging'}
+            >
+              {pinned.map((item, index) => (
+                <div
+                  key={item.to}
+                  data-pin-row={item.to}
+                  className={drag?.from === index ? 'nav-row nav-row--pinned nav-row--lifted' : 'nav-row nav-row--pinned'}
+                  style={shift(index)}
+                  onKeyDown={(event) => onPinnedKey(event, item)}
+                >
+                  <span
+                    className="nav-row__grip"
+                    aria-hidden="true"
+                    title={`Drag to move ${item.label}`}
+                    onPointerDown={(event) => startDrag(event, index)}
+                    onPointerMove={followDrag}
+                    onPointerUp={endDrag}
+                    onPointerCancel={() => setDrag(null)}
+                  >
+                    <GripVertical size={14} />
+                  </span>
+                  <SidebarLink item={item} collapsed={collapsed} pill="nav-pill-pinned" movable />
+                  <PinButton item={item} pinned quiet onToggle={() => togglePin(item)} />
+                </div>
+              ))}
+            </div>
+            <span id="nav-pinned-help" className="sr-only">
+              Alt and the up or down arrow moves a pinned page.
+            </span>
+          </div>
+        )}
 
         {groups.map((group) => {
           // Never folded over the page somebody is on: a section that hides the
@@ -231,14 +422,30 @@ export function Shell({
                   stays one keystroke away however this is folded. */}
               {open && (
                 <div id={`nav-${group.section}`}>
-                  {group.items.map((item) => (
-                    <SidebarLink key={item.to} item={item} collapsed={collapsed} />
-                  ))}
+                  {group.items.map((item) =>
+                    pins === undefined ? (
+                      <SidebarLink key={item.to} item={item} collapsed={collapsed} />
+                    ) : (
+                      <div key={item.to} className="nav-row">
+                        <SidebarLink item={item} collapsed={collapsed} />
+                        <PinButton item={item} pinned={drawn.includes(item.to)} onToggle={() => togglePin(item)} />
+                      </div>
+                    ),
+                  )}
                 </div>
               )}
             </div>
           )
         })}
+
+        {/* What a pin, an unpin or a move did, for somebody not looking at it.
+            A live region without the status role, so the page's own status
+            messages stay the ones a search for "the status" finds. */}
+        {pins !== undefined && (
+          <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="nav-pins-said">
+            {said}
+          </span>
+        )}
 
         <div className="sidebar__footer">
           {footer}
@@ -308,7 +515,31 @@ export function Shell({
   )
 }
 
-function SidebarLink({ item, collapsed }: { item: ShellNavItem; collapsed: boolean }) {
+interface Drag {
+  /** Where the dragged row started, and where it would land now. */
+  from: number
+  over: number
+  startY: number
+  dy: number
+  /** One row's height and the gap below it. */
+  step: number
+  /** Each row's middle when the drag began. */
+  middles: number[]
+}
+
+function SidebarLink({
+  item,
+  collapsed,
+  pill = 'nav-pill',
+  movable = false,
+}: {
+  item: ShellNavItem
+  collapsed: boolean
+  /** The active pill's name, so the pinned copy's pill does not fly from the section's. */
+  pill?: string
+  /** In the Pinned group, where Alt+Up and Alt+Down move it. */
+  movable?: boolean
+}) {
   const Icon = item.icon
   const intent = usePreloadIntent(item.preload)
 
@@ -317,12 +548,15 @@ function SidebarLink({ item, collapsed }: { item: ShellNavItem; collapsed: boole
       to={item.to}
       end={item.end}
       title={collapsed ? item.label : undefined}
+      data-pin-part="link"
+      aria-keyshortcuts={movable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+      aria-describedby={movable ? 'nav-pinned-help' : undefined}
       {...intent}
       className={({ isActive }) => (isActive ? 'nav-link nav-link--active' : 'nav-link')}
     >
       {({ isActive }) => (
         <>
-          {isActive && <NavPill />}
+          {isActive && <NavPill id={pill} />}
           <Icon size={18} className="nav-link__icon" aria-hidden />
           <span className="nav-link__label">{item.label}</span>
           {item.badge !== undefined && item.badge.count > 0 && (
@@ -337,8 +571,41 @@ function SidebarLink({ item, collapsed }: { item: ShellNavItem; collapsed: boole
 }
 
 /** The active link's pill, which glides from the link that was active. */
-function NavPill() {
-  const ref = useSlideBetween<HTMLSpanElement>('nav-pill')
+function NavPill({ id }: { id: string }) {
+  const ref = useSlideBetween<HTMLSpanElement>(id)
 
   return <span ref={ref} className="nav-link__pill" />
+}
+
+/**
+ * Pin or unpin a page. Shown when the row is pointed at or has keyboard focus,
+ * and always, filled, on a pinned page in its own section, so what is pinned
+ * can be read at a glance.
+ */
+function PinButton({
+  item,
+  pinned,
+  quiet = false,
+  onToggle,
+}: {
+  item: ShellNavItem
+  pinned: boolean
+  /** In the Pinned group, where every page is pinned: only on hover or focus. */
+  quiet?: boolean
+  onToggle: () => void
+}) {
+  const label = `${pinned ? 'Unpin' : 'Pin'} ${item.label}`
+
+  return (
+    <button
+      type="button"
+      className={pinned && !quiet ? 'nav-row__pin nav-row__pin--on' : 'nav-row__pin'}
+      aria-label={label}
+      title={label}
+      data-pin-part="pin"
+      onClick={onToggle}
+    >
+      <Pin size={14} aria-hidden fill={pinned ? 'currentColor' : 'none'} />
+    </button>
+  )
 }

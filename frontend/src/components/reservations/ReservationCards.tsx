@@ -1,7 +1,7 @@
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
-import { CalendarDays, Home, MessageCircle, Moon, Users } from 'lucide-react'
+import { CalendarDays, Home, Moon, Users } from 'lucide-react'
 import type { AgentHubEntry, Reservation } from '@/api/types'
-import { AgentAvatar } from '@/components/AgentAvatar'
+import { AgentChip } from '@/components/AgentChip'
 import { Chip } from '@/components/Chip'
 import { BookingReference, BookingRequests, Owed, StayActions } from '@/components/reservations/ReservationParts'
 import { channelBadge } from '@/lib/channelBadge'
@@ -178,7 +178,14 @@ const ReservationCard = memo(function ReservationCard({
         </div>
 
         <div className="res-card__foot">
-          {agent !== undefined && <AgentChip agent={agent} guest={guest} onAsk={ask} />}
+          {agent !== undefined && (
+            <AgentChip
+              agent={agent}
+              label={`Ask ${agent.name ?? 'the agent'} about ${guest}’s booking`}
+              hint={`Ask ${agent.name ?? 'the agent'} about this booking`}
+              onAsk={ask}
+            />
+          )}
           <div className="res-card__actions">
             <StayActions
               reservation={reservation}
@@ -225,51 +232,6 @@ function CoverPhoto({ url, place, seed }: { url: string | null; place: string | 
         {place === null ? <Home size={22} /> : place.slice(0, 1).toUpperCase()}
       </span>
     </div>
-  )
-}
-
-/**
- * The property's agent, as a face and a name.
- *
- * Pointing at it or tabbing to it says what it does; pressing it opens the
- * chat about this booking. On a touch screen there is no pointing, so the
- * press opens the chat straight away.
- */
-function AgentChip({ agent, guest, onAsk }: { agent: AgentHubEntry; guest: string; onAsk: () => void }) {
-  const [hinting, setHinting] = useState(false)
-  const hint = useId()
-  const named = agent.name ?? 'the agent'
-
-  return (
-    <span className="res-agent" onMouseEnter={() => setHinting(true)} onMouseLeave={() => setHinting(false)}>
-      <button
-        type="button"
-        className="res-agent__button"
-        aria-haspopup="dialog"
-        aria-label={`Ask ${named} about ${guest}’s booking`}
-        aria-describedby={hinting ? hint : undefined}
-        onFocus={() => setHinting(true)}
-        onBlur={() => setHinting(false)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setHinting(false)
-        }}
-        onClick={() => {
-          setHinting(false)
-          onAsk()
-        }}
-      >
-        <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={28} />
-        <span className="res-agent__name">{agent.name ?? 'Agent'}</span>
-        <MessageCircle size={14} aria-hidden className="res-agent__icon" />
-      </button>
-
-      {hinting && (
-        <span role="tooltip" id={hint} className="res-agent__hint">
-          <strong>Ask {named} about this booking</strong>
-          <span className="small faint">A private chat. Nothing is sent to the guest.</span>
-        </span>
-      )}
-    </span>
   )
 }
 

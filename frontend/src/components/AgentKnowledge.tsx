@@ -143,22 +143,25 @@ export function AgentKnowledge({
                     </p>
                   )}
 
-                  <label>
+                  <label className="toggle-row">
+                    <span className="toggle-row__text">
+                      <span className="toggle-row__title">Let guests be answered from this</span>
+                      <span className="small faint">
+                        Off, only you and your colleagues see it. The agent always reads it for
+                        your own questions either way.
+                      </span>
+                    </span>
                     <input
                       type="checkbox"
+                      role="switch"
+                      className="switch"
+                      aria-label="Let guests be answered from this"
                       checked={document.is_guest_safe}
                       disabled={!mayEdit || share.isPending}
                       onChange={(event) =>
                         share.mutate({ id: document.id, guestSafe: event.target.checked })
                       }
                     />
-                    <span>
-                      Let guests be answered from this.{' '}
-                      <span className="small faint">
-                        Off, only you and your colleagues see it. The agent always reads it for
-                        your own questions either way.
-                      </span>
-                    </span>
                   </label>
                 </>
               )}

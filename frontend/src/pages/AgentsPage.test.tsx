@@ -100,6 +100,18 @@ function configuration(overrides: Record<string, unknown> = {}) {
         // rather than offer an empty tile.
         { key: 'not_drawn_here', name: 'Mystery' },
       ],
+      avatar_styles: [
+        { key: 'dots', name: 'Dots' },
+        { key: 'visor', name: 'Visor' },
+        { key: 'smile', name: 'Smile' },
+        // Offered by a newer server, not drawn by this build.
+        { key: 'laser', name: 'Laser' },
+      ],
+      avatar_colours: [
+        { key: 'teal', name: 'Teal' },
+        { key: 'coral', name: 'Coral' },
+        { key: 'chartreuse', name: 'Chartreuse' },
+      ],
       actions: [
         {
           key: 'add_note',
@@ -207,7 +219,7 @@ function renderAgents({
 describe('the agent bench', () => {
   it('defaults automatic delivery off and saves an explicit opt-in with messaging permission', async () => {
     const server = renderAgents()
-    const toggle = await screen.findByRole('checkbox', { name: 'Automatically reply to new guest messages' })
+    const toggle = await screen.findByRole('switch', { name: 'Automatically reply to new guest messages' })
     expect(toggle).not.toBeChecked()
     await userEvent.click(toggle)
     await userEvent.click(screen.getByRole('button', { name: 'Save brief' }))
@@ -810,6 +822,56 @@ describe('choosing the agent a face', () => {
     expect((call?.body as Record<string, unknown>).bot_avatar).toBe('cobalt')
   })
 
+  it('builds a face from a style and a colour and saves it by key', async () => {
+    const server = renderAgents()
+    await openBlock('Its name, face and voice')
+
+    const colours = await screen.findByRole('group', { name: 'Colour' })
+    const styles = screen.getByRole('group', { name: 'Style' })
+
+    await userEvent.click(within(colours).getByRole('button', { name: 'Coral' }))
+    await userEvent.click(within(styles).getByRole('button', { name: 'Visor' }))
+
+    expect(within(styles).getByRole('button', { name: 'Visor' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(colours).getByRole('button', { name: 'Coral' })).toHaveAttribute('aria-pressed', 'true')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save brief' }))
+
+    const [call] = server.callsTo('PATCH', 'properties/prp_1/agent')
+
+    expect((call?.body as Record<string, unknown>).bot_avatar).toBe('visor-coral')
+  })
+
+  it('names a built face and shows its parts as chosen', async () => {
+    renderAgents({
+      config: configuration({
+        brief: { ...configuration().brief, bot_name: 'Alex', bot_avatar: 'smile-teal' },
+      }),
+    })
+
+    expect(await screen.findByRole('button', { name: 'Its name, face and voice', expanded: false })).toHaveAccessibleDescription(
+      'Alex · Teal smile face',
+    )
+
+    await openBlock('Its name, face and voice')
+
+    expect(within(screen.getByRole('group', { name: 'Style' })).getByRole('button', { name: 'Smile' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    // A built face is not one of the ready-made ones.
+    expect(screen.getByRole('button', { name: /Nova/ })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('leaves out styles and colours this build cannot draw', async () => {
+    renderAgents()
+    await openBlock('Its name, face and voice')
+
+    expect(await screen.findByRole('group', { name: 'Style' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Laser' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Chartreuse' })).not.toBeInTheDocument()
+  })
+
   it('offers the initial as a way back to no picture at all', async () => {
     const server = renderAgents({
       config: configuration({
@@ -1122,7 +1184,7 @@ describe('the quick actions', () => {
 
     const onOff = await screen.findByRole('switch', { name: 'Agent' })
     expect(onOff).toHaveAttribute('aria-checked', 'true')
-    expect(await screen.findByRole('checkbox', { name: /Turn this agent on/ })).toBeChecked()
+    expect(await screen.findByRole('switch', { name: /Turn this agent on/ })).toBeChecked()
 
     // What the server says once the switch has gone through.
     server.on('GET agents', {
@@ -1140,7 +1202,7 @@ describe('the quick actions', () => {
       value: false,
     })
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Agent' })).toHaveAttribute('aria-checked', 'false'))
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: /Turn this agent on/ })).not.toBeChecked())
+    await waitFor(() => expect(screen.getByRole('switch', { name: /Turn this agent on/ })).not.toBeChecked())
     expect(server.callsTo('PATCH', 'properties/prp_1/agent')).toHaveLength(0)
   })
 

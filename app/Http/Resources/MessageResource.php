@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Domain\Agents\Support\HeldDraft;
 use App\Domain\Messaging\Models\Message;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -48,6 +49,7 @@ class MessageResource extends JsonResource
     public function toArray(Request $request): array
     {
         $delivery = $this->metadata['delivery'] ?? null;
+        $draft = HeldDraft::of($this->resource);
 
         return [
             'id' => $this->id,
@@ -89,6 +91,14 @@ class MessageResource extends JsonResource
                     'detail' => $this->metadata['automatic_reply']['detail'] ?? null,
                 ],
             ),
+
+            /*
+             * The reply the agent held for review, on the note that keeps it:
+             * the words, why it held them, and whether somebody has since sent
+             * or discarded it. Only on such a note. Read from the note's words
+             * when it was written before drafts were recorded as data.
+             */
+            'held_draft' => $this->when($draft !== null, fn (): ?array => $draft?->toArray()),
 
             // Provenance. A manager must always be able to tell what a person
             // wrote, what a template produced and what a model drafted.

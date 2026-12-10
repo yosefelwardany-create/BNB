@@ -11,6 +11,7 @@ use App\Domain\Listings\Models\Listing;
 use App\Domain\Pricing\Models\AutomaticPricingChange;
 use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Pricing\Services\AutomaticPricing;
+use App\Domain\Pricing\Services\DraftPricingPreview;
 use App\Domain\Pricing\Strategies\StrategyCatalogue;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Users\Services\AccessControl;
@@ -19,6 +20,7 @@ use App\Support\Money\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -43,6 +45,8 @@ use Throwable;
  *  - Changing strategies while Automatic is on takes effect at the next
  *    recompute (the property's midnight, or the next booking), or straight
  *    away through the preview and "apply now".
+ *  - The live preview ({@see draftPreview()}) writes nothing at all: the
+ *    typed settings go on a copy that is never saved.
  */
 class AutomaticPricingController extends Controller
 {
@@ -50,6 +54,7 @@ class AutomaticPricingController extends Controller
         private readonly AutomaticPricing $pricing,
         private readonly AccessControl $access,
         private readonly ChannelAdapterRegistry $adapters,
+        private readonly DraftPricingPreview $drafts,
     ) {}
 
     /**
@@ -101,10 +106,8 @@ class AutomaticPricingController extends Controller
 
         $data = $request->validate([
             'mode' => ['sometimes', Rule::in(PropertyPricing::MODES)],
-            'minimum_nightly_rate' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
-            'fixed_costs_per_night' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
             'listing_id' => ['sometimes', 'nullable', 'string'],
-        ] + StrategyCatalogue::rules());
+        ] + self::settingsRules());
 
         $settings = PropertyPricing::for($property);
         $user = $this->currentUser();
@@ -125,28 +128,7 @@ class AutomaticPricingController extends Controller
         $before = $settings->replicate();
 
         DB::transaction(function () use ($settings, $data, $property, $mode, $user): void {
-            if (array_key_exists('minimum_nightly_rate', $data)) {
-                $settings->minimum_nightly_rate = $data['minimum_nightly_rate'] ?: null;
-            }
-
-            if (array_key_exists('fixed_costs_per_night', $data)) {
-                $settings->fixed_costs_per_night = $data['fixed_costs_per_night'] ?: null;
-            }
-
-            if (array_key_exists('strategies', $data)) {
-                $current = $settings->strategyConfig();
-
-                foreach ((array) $data['strategies'] as $key => $given) {
-                    if (isset($current[$key]) && is_array($given)) {
-                        $current[$key] = array_merge($current[$key], $given);
-                    }
-                }
-
-                $settings->strategies = StrategyCatalogue::normalise($current);
-            }
-
-            // The amounts are typed in the property's currency.
-            $settings->currency = $property->currency;
+            $this->fill($settings, $data, $property);
             $settings->mode = $mode;
             $settings->updated_by_id = $user->getKey();
             $settings->save();
@@ -167,6 +149,39 @@ class AutomaticPricingController extends Controller
         $this->authorizeProperty($property);
 
         return response()->json(['data' => $this->pricing->preview($property, PropertyPricing::for($property))]);
+    }
+
+    /**
+     * The live preview: the next 30 nights as settings nobody has saved yet
+     * would price them, and a worked example for each strategy. Reads only:
+     * the typed settings go on a copy of the saved ones that is never saved,
+     * and nothing is stored, logged or marked for a channel.
+     *
+     * A GET, with the settings as one JSON parameter, because it changes
+     * nothing. They are checked with the save's own rules, so a preview only
+     * ever shows settings that would save.
+     */
+    public function draftPreview(Request $request, Property $property): JsonResponse
+    {
+        $this->authorizeProperty($property);
+
+        $query = $request->validate([
+            'settings' => ['sometimes', 'nullable', 'json', 'max:50000'],
+            'listing_id' => ['sometimes', 'nullable', 'string'],
+        ]);
+
+        $given = json_decode((string) ($query['settings'] ?? '{}'), true);
+        $data = Validator::make(is_array($given) ? $given : [], self::settingsRules())->validate();
+
+        $draft = PropertyPricing::for($property)->replicate();
+        $this->fill($draft, $data, $property);
+
+        $listings = $this->pricing->listings($property);
+        $listing = $listings->firstWhere('id', $query['listing_id'] ?? null) ?? $listings->first();
+
+        return response()->json(['data' => $listing instanceof Listing
+            ? $this->drafts->preview($property, $draft, $listing)
+            : ['nights' => [], 'notes' => [], 'floor' => null, 'examples' => []]]);
     }
 
     /**
@@ -374,6 +389,54 @@ class AutomaticPricingController extends Controller
             ->unique(fn (array $row): string => $row['name'].'|'.$row['channel'])
             ->values()
             ->all();
+    }
+
+    /**
+     * What a person may type on the page: the floor's two amounts and the
+     * strategies. The save and the live preview check the same rules.
+     *
+     * @return array<string, mixed>
+     */
+    private static function settingsRules(): array
+    {
+        return [
+            'minimum_nightly_rate' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
+            'fixed_costs_per_night' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
+        ] + StrategyCatalogue::rules();
+    }
+
+    /**
+     * Put typed settings on a settings row: the floor's two amounts, and the
+     * strategies merged over what is there. Saves nothing; the save and the
+     * live preview both use it, so the preview prices exactly what saving
+     * would store.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function fill(PropertyPricing $settings, array $data, Property $property): void
+    {
+        if (array_key_exists('minimum_nightly_rate', $data)) {
+            $settings->minimum_nightly_rate = $data['minimum_nightly_rate'] ?: null;
+        }
+
+        if (array_key_exists('fixed_costs_per_night', $data)) {
+            $settings->fixed_costs_per_night = $data['fixed_costs_per_night'] ?: null;
+        }
+
+        if (array_key_exists('strategies', $data)) {
+            $current = $settings->strategyConfig();
+
+            foreach ((array) $data['strategies'] as $key => $given) {
+                if (isset($current[$key]) && is_array($given)) {
+                    $current[$key] = array_merge($current[$key], $given);
+                }
+            }
+
+            $settings->strategies = StrategyCatalogue::normalise($current);
+        }
+
+        // The amounts are typed in the property's currency.
+        $settings->currency = $property->currency;
     }
 
     private function authorizeProperty(Property $property): void

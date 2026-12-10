@@ -24,4 +24,8 @@
 @import './agents.css';
 @import './reviews.css';
 @import './reservations.css';
+@import './flags.css';
+@import './drafts.css';
+@import './guests-and-pins.css';
+@import './pricing.css';
 @import './motion.css';

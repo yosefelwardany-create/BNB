@@ -127,7 +127,7 @@ describe('the switch', () => {
   it('is off by default and says that nothing is read while off', async () => {
     renderLearning({ proposals: [], runs: [] })
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Learn from finished conversations' })
+    const toggle = await screen.findByRole('switch', { name: 'Learn from finished conversations' })
     expect(toggle).not.toBeChecked()
     expect(screen.getByText(/Nothing is read and nothing is proposed/)).toBeInTheDocument()
     expect(screen.getByText('No reviews yet.')).toBeInTheDocument()
@@ -136,7 +136,7 @@ describe('the switch', () => {
   it('switches on through the API when somebody may manage agents', async () => {
     const server = renderLearning({ proposals: [], runs: [] })
 
-    await userEvent.click(await screen.findByRole('checkbox', { name: 'Learn from finished conversations' }))
+    await userEvent.click(await screen.findByRole('switch', { name: 'Learn from finished conversations' }))
 
     const calls = server.callsTo('PATCH', 'properties/prp_1/agent/learning')
     expect(calls).toHaveLength(1)
@@ -146,7 +146,7 @@ describe('the switch', () => {
   it('cannot be switched by somebody who may not manage agents', async () => {
     renderLearning({ current: settings({ may_manage: false }), permissions: ['properties.view'] })
 
-    expect(await screen.findByRole('checkbox', { name: 'Learn from finished conversations' })).toBeDisabled()
+    expect(await screen.findByRole('switch', { name: 'Learn from finished conversations' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Turn it down/ })).not.toBeInTheDocument()
     expect(screen.getByText(/Only somebody allowed to manage agents/)).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe('the switch', () => {
       current: settings({ enabled: true, enabled_by: 'Yasser Example', enabled_at: '2026-12-09T10:00:00+00:00' }),
     })
 
-    expect(await screen.findByRole('checkbox', { name: 'Learn from finished conversations' })).toBeChecked()
+    expect(await screen.findByRole('switch', { name: 'Learn from finished conversations' })).toBeChecked()
     expect(screen.getByText(/Switched on by Yasser Example/)).toBeInTheDocument()
   })
 })

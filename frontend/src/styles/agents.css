@@ -1073,3 +1073,115 @@ a.link-chip__link:hover { border-color: var(--lime-600); background: var(--accen
 .perm-card__alone:has(:disabled) { cursor: default; }
 .perm-summary { display: inline-flex; gap: 4px; color: var(--lime-700); }
 :root[data-theme='dark'] .perm-summary { color: var(--lime-400); }
+
+/*
+ * Build a face: a style and a colour.
+ *
+ * Twenty ready-made faces run out quickly for somebody with thirty flats, so
+ * under them sits every style in whatever colour is chosen, and a row of
+ * swatches. Each tile is drawn in the current colour so the choice is seen,
+ * not imagined.
+ */
+.face-builder {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0.5rem;
+  padding: 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.face-builder__preview {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.face-builder__preview svg {
+  flex: none;
+  border-radius: 50%;
+}
+
+.face-builder__label {
+  margin-top: 0.25rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.68rem;
+}
+
+.face-builder__styles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 0.4rem;
+}
+
+.face-builder__style {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 120ms ease, transform 120ms ease;
+}
+
+.face-builder__style svg {
+  display: block;
+  border-radius: 50%;
+}
+
+.face-builder__colours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.face-builder__colour {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.face-builder__style:hover:not(:disabled),
+.face-builder__colour:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.face-builder__style:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.face-builder__style.is-chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.face-builder__colour.is-chosen {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.face-builder__style:focus-visible,
+.face-builder__colour:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.face-builder__style:disabled,
+.face-builder__colour:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face-builder__style,
+  .face-builder__colour {
+    transition: none;
+  }
+}

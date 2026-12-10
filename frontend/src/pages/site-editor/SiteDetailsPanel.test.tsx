@@ -197,7 +197,7 @@ describe("a client's Shopify store", () => {
     server.on('PATCH platform/websites/web_1', { body: { data: site({ shopify: connected, store_only: true }) } })
 
     const section = screen.getByRole('region', { name: 'Shopify checkout' })
-    await user.click(within(section).getByRole('checkbox', { name: /Store only/ }))
+    await user.click(within(section).getByRole('switch', { name: /Store only/ }))
 
     await waitFor(() => expect(server.callsTo('PATCH', 'platform/websites/web_1')).toHaveLength(1))
     expect(server.callsTo('PATCH', 'platform/websites/web_1')[0]!.body).toEqual({ store_only: true })
@@ -206,13 +206,13 @@ describe("a client's Shopify store", () => {
   it('offers no Store only switch before a store is connected', () => {
     renderDetails(site({ shopify: shopify(), store_only: false }))
 
-    expect(screen.queryByRole('checkbox', { name: /Store only/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: /Store only/ })).not.toBeInTheDocument()
   })
 
   it('keeps the Store only switch for a store that stopped working, so it can be turned off', () => {
     renderDetails(site({ shopify: shopify({ has_keys: true, status: 'broken', shop_domain: 'harbour-homes.myshopify.com' }), store_only: true }))
 
-    expect(screen.getByRole('checkbox', { name: /Store only/ })).toBeChecked()
+    expect(screen.getByRole('switch', { name: /Store only/ })).toBeChecked()
   })
 
   it('says when a store stopped working', () => {
