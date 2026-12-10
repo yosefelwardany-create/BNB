@@ -55,6 +55,10 @@ class ProfileController extends Controller
             'display' => ['sometimes', 'array'],
             'display.date_style' => ['sometimes', Rule::in(DisplayPreferences::DATE_STYLES)],
             'display.clock' => ['sometimes', Rule::in(DisplayPreferences::CLOCKS)],
+            // The whole list, in order, each time: the sidebar sends what it
+            // shows. Sidebar pages only; a repeat is kept once.
+            'display.pinned_nav' => ['sometimes', 'array', 'max:'.DisplayPreferences::MAX_PINNED],
+            'display.pinned_nav.*' => ['string', Rule::in(DisplayPreferences::NAV_PATHS)],
             'email' => ['sometimes', 'email', 'max:255'],
             // Checked below rather than with `required_with`, so the failure
             // names the password rather than the email.
@@ -89,7 +93,7 @@ class ProfileController extends Controller
 
         if (isset($data['display'])) {
             // Merged over what is stored, so choosing a clock keeps the date
-            // style chosen before.
+            // style chosen before, and pinning a page keeps both.
             $user->display_preferences = DisplayPreferences::resolve(
                 array_merge(DisplayPreferences::resolve($user->display_preferences), $data['display']),
             );

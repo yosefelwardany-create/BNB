@@ -53,7 +53,11 @@ PROMPT
         return $result;
     }
 
-    public function respond(Property $property, ?User $user, string $text, bool $live = true): string
+    /**
+     * @param  list<AgentCapability>  $refused  Actions this chat may never take, whatever is enabled:
+     *                                          a chat about one guest never writes to the guest.
+     */
+    public function respond(Property $property, ?User $user, string $text, bool $live = true, array $refused = []): string
     {
         $json = preg_replace('/^```(?:json)?\s*|\s*```$/', '', trim($text));
         $payload = json_decode($json, true);
@@ -72,6 +76,9 @@ PROMPT
                 'action.capability' => 'required|string',
                 'action.arguments' => 'required|array',
             ])->validate()['action'];
+            if (in_array($data['capability'], array_map(static fn (AgentCapability $capability): string => $capability->value, $refused), true)) {
+                return 'No message prepared. This chat is private to you and never writes to the guest; reply to them from the inbox.';
+            }
             if (! array_key_exists($data['capability'], $this->catalog($property->fresh(), $user))) {
                 return 'No changes made. This action is not enabled for your account and this property. Review the agent permissions.';
             }

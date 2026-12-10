@@ -38,6 +38,7 @@ import type { Command } from '@/components/CommandPalette'
 import { Shell } from '@/components/Shell'
 import { initials } from '@/lib/format'
 import { DEFAULT_DISPLAY } from '@/lib/datetime'
+import { usePinnedNav } from '@/lib/pinnedNav'
 import { usePrefetchRoute } from '@/routes/prefetch'
 
 interface NavItem {
@@ -171,6 +172,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const isPlatformAdmin = session?.is_platform_admin === true
   const display = session?.user.display ?? DEFAULT_DISPLAY
 
+  // Pages this person pinned to the top of the sidebar, kept on their
+  // account. The sidebar draws only the ones in the navigation below, so a
+  // pinned page this person may no longer open is never shown.
+  const pins = usePinnedNav()
+
   // Chats the agent handed to a person, on the Inbox link wherever somebody
   // is. Polled like the bell, so a hand-off is seen without opening the inbox.
   // This is the only poller of the counts: the inbox page and the dashboard's
@@ -271,6 +277,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       brandSub={isPlatformAdmin ? 'Owner workspace' : undefined}
       account={isPlatformAdmin ? <AccountSelector /> : undefined}
       groups={groups}
+      pins={pins}
       commands={commands}
       header={
         <div className="topbar__org">
