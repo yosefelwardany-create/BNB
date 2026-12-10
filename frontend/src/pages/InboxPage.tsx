@@ -752,58 +752,64 @@ export function InboxPage() {
                 </div>
               </header>
 
-              {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
-              {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
-                <InquiryAnswer
-                  reservationId={conversation.reservation.id}
-                  conversationId={activeId}
-                  state={conversation.reservation.inquiry_answer}
-                  currency={conversation.reservation.currency ?? ''}
-                  canSend={can('messages.send')}
-                />
-              )}
-
-              {/* A guest's own change request, to accept or decline after confirming. */}
-              {conversation?.reservation_id != null && can('reservations.view') && (
-                <AlterationRequests reservationId={conversation.reservation_id} variant="thread" />
-              )}
-
-              {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
-
-              {activeId !== null && conversation?.needs_room != null && (
-                <RoomChooser
-                  conversationId={activeId}
-                  propertyId={conversation.property_id ?? null}
-                  reason={conversation.needs_room.reason}
-                  canChoose={can('messages.send')}
-                />
-              )}
-
-              {/* The agent handed this to a person: said at the top of the
-                  thread, with why, until somebody answers or marks it done. */}
-              {conversation?.needs_human != null && (
-                <div className="notice notice--warning inbox__handoff" role="status">
-                  <LifeBuoy size={16} aria-hidden />
-                  <div>
-                    <strong>The agent handed this conversation to you.</strong>
-                    {conversation.needs_human.reason !== null && (
-                      <div className="small">{conversation.needs_human.reason}</div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    onClick={() => markHandled.mutate()}
-                    disabled={markHandled.isPending}
-                  >
-                    Mark handled
-                  </button>
-                </div>
-              )}
-
-              {suggestionsUnder === null && suggestionCards('banner')}
-
+              {/*
+                The thread panel has a fixed height and only this list scrolls,
+                so what belongs to the conversation sits inside it and scrolls
+                with it: outside, a handed-off inquiry's notices squeezed the
+                messages to a couple of lines.
+              */}
               <div className="inbox__messages">
+                {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
+                {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
+                  <InquiryAnswer
+                    reservationId={conversation.reservation.id}
+                    conversationId={activeId}
+                    state={conversation.reservation.inquiry_answer}
+                    currency={conversation.reservation.currency ?? ''}
+                    canSend={can('messages.send')}
+                  />
+                )}
+
+                {/* A guest's own change request, to accept or decline after confirming. */}
+                {conversation?.reservation_id != null && can('reservations.view') && (
+                  <AlterationRequests reservationId={conversation.reservation_id} variant="thread" />
+                )}
+
+                {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
+
+                {activeId !== null && conversation?.needs_room != null && (
+                  <RoomChooser
+                    conversationId={activeId}
+                    propertyId={conversation.property_id ?? null}
+                    reason={conversation.needs_room.reason}
+                    canChoose={can('messages.send')}
+                  />
+                )}
+
+                {/* The agent handed this to a person: said at the top of the
+                    thread, with why, until somebody answers or marks it done. */}
+                {conversation?.needs_human != null && (
+                  <div className="notice notice--warning inbox__handoff" role="status">
+                    <LifeBuoy size={16} aria-hidden />
+                    <div>
+                      <strong>The agent handed this conversation to you.</strong>
+                      {conversation.needs_human.reason !== null && (
+                        <div className="small">{conversation.needs_human.reason}</div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => markHandled.mutate()}
+                      disabled={markHandled.isPending}
+                    >
+                      Mark handled
+                    </button>
+                  </div>
+                )}
+
+                {suggestionsUnder === null && suggestionCards('banner')}
+
                 {messages.map((message) => (
                   <Fragment key={message.id}>
                     <MessageBubble
