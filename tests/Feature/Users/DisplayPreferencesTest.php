@@ -6,6 +6,7 @@ namespace Tests\Feature\Users;
 
 use App\Domain\Organization\Models\Organization;
 use App\Domain\Users\Models\User;
+use App\Domain\Users\Support\DisplayPreferences;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -36,14 +37,14 @@ class DisplayPreferencesTest extends TestCase
     {
         $this->getJson('/api/v1/auth/me')
             ->assertOk()
-            ->assertJsonPath('user.display', ['date_style' => 'medium', 'clock' => '24h']);
+            ->assertJsonPath('user.display', ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => []]);
     }
 
     public function test_a_choice_is_kept_and_returned(): void
     {
         $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'long', 'clock' => '12h']])
             ->assertOk()
-            ->assertJsonPath('data.display', ['date_style' => 'long', 'clock' => '12h']);
+            ->assertJsonPath('data.display', ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => []]);
 
         $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.date_style', 'long');
     }
@@ -53,7 +54,7 @@ class DisplayPreferencesTest extends TestCase
         $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'dmy']])->assertOk();
         $this->patchJson('/api/v1/auth/profile', ['display' => ['clock' => '12h']])->assertOk();
 
-        $this->assertEquals(['date_style' => 'dmy', 'clock' => '12h'], $this->user->fresh()->display_preferences);
+        $this->assertEquals(['date_style' => 'dmy', 'clock' => '12h', 'pinned_nav' => []], $this->user->fresh()->display_preferences);
     }
 
     public function test_an_unknown_style_is_refused(): void
@@ -63,5 +64,91 @@ class DisplayPreferencesTest extends TestCase
             ->assertJsonValidationErrors(['display.date_style', 'display.clock']);
 
         $this->assertNull($this->user->fresh()->display_preferences);
+    }
+
+    /*
+     * Pinned sidebar pages: the person's own, in their order, on the account
+     * so they follow them from one device to the next.
+     */
+
+    public function test_pinned_pages_are_kept_in_the_order_given_and_returned(): void
+    {
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => ['/inbox', '/', '/reports']]])
+            ->assertOk()
+            ->assertJsonPath('data.display.pinned_nav', ['/inbox', '/', '/reports']);
+
+        $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.pinned_nav', ['/inbox', '/', '/reports']);
+
+        // Reordered: the whole list is sent again and replaces the last one.
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => ['/reports', '/inbox']]])
+            ->assertOk()
+            ->assertJsonPath('data.display.pinned_nav', ['/reports', '/inbox']);
+
+        // And unpinning everything is a list too, not a missing key.
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => []]])
+            ->assertOk()
+            ->assertJsonPath('data.display.pinned_nav', []);
+    }
+
+    public function test_pinning_keeps_the_date_choices_and_choosing_a_date_style_keeps_the_pins(): void
+    {
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'long']])->assertOk();
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => ['/calendar']]])->assertOk();
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['clock' => '12h']])->assertOk();
+
+        $this->assertEquals(
+            ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => ['/calendar']],
+            $this->user->fresh()->display_preferences,
+        );
+    }
+
+    public function test_a_page_pinned_twice_is_kept_once(): void
+    {
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => ['/inbox', '/guests', '/inbox']]])
+            ->assertOk()
+            ->assertJsonPath('data.display.pinned_nav', ['/inbox', '/guests']);
+    }
+
+    public function test_only_sidebar_pages_may_be_pinned_and_only_so_many(): void
+    {
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => ['/inbox', 'https://example.com/elsewhere', '/admin/secret']]])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['display.pinned_nav.1', 'display.pinned_nav.2']);
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => '/inbox']])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['display.pinned_nav']);
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => array_fill(0, DisplayPreferences::MAX_PINNED + 1, '/inbox')]])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['display.pinned_nav']);
+
+        $this->assertNull($this->user->fresh()->display_preferences);
+    }
+
+    public function test_a_stored_page_the_sidebar_no_longer_has_is_dropped_when_read(): void
+    {
+        $this->user->forceFill(['display_preferences' => [
+            'date_style' => 'medium',
+            'clock' => '24h',
+            'pinned_nav' => ['/inbox', '/retired-page', 42, '/inbox', '/calendar'],
+        ]])->save();
+
+        $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.pinned_nav', ['/inbox', '/calendar']);
+    }
+
+    public function test_the_allowed_pages_are_exactly_the_sidebar_s(): void
+    {
+        // The sidebar is drawn in the browser; this is the list it is drawn
+        // from. A page added there and not here could never be pinned, and
+        // one removed there would linger here.
+        $layout = (string) file_get_contents(base_path('frontend/src/components/AppLayout.tsx'));
+        $navigation = substr($layout, (int) strpos($layout, 'const NAVIGATION'), (int) strpos($layout, 'const STATUS_COLOURS') - (int) strpos($layout, 'const NAVIGATION'));
+
+        preg_match_all("/\\bto: '([^']+)'/", $navigation, $matches);
+
+        $this->assertNotEmpty($matches[1]);
+        $this->assertEqualsCanonicalizing($matches[1], DisplayPreferences::NAV_PATHS);
+        $this->assertLessThanOrEqual(DisplayPreferences::MAX_PINNED, count(DisplayPreferences::NAV_PATHS));
     }
 }
