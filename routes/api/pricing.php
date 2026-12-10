@@ -34,6 +34,11 @@ Route::prefix('pricing')->name('pricing.')->group(function (): void {
     Route::get('properties/{property}/preview', [AutomaticPricingController::class, 'preview'])
         ->middleware('permission:revenue.view')->name('properties.preview');
 
+    // The live preview of settings not saved yet. Reads only, so a viewer
+    // may use it too.
+    Route::get('properties/{property}/draft-preview', [AutomaticPricingController::class, 'draftPreview'])
+        ->middleware('permission:revenue.view')->name('properties.draft-preview');
+
     Route::post('properties/{property}/activate', [AutomaticPricingController::class, 'activate'])
         ->middleware('permission:revenue.manage')->name('properties.activate');
 
