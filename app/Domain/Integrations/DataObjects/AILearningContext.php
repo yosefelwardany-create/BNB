@@ -17,11 +17,15 @@ namespace App\Domain\Integrations\DataObjects;
  * a member of staff answered, with `handed_off` set where the answer came after
  * the agent held or failed — the strongest signal there is that the agent did
  * not know something it should have.
+ *
+ * An exchange may also carry `agent_draft`: the reply the agent had drafted,
+ * when the staff reply is that draft as a person sent it. What they added or
+ * corrected is what the agent did not know.
  */
 final class AILearningContext
 {
     /**
-     * @param  list<array{ref: string, handed_off: bool, guest: string, staff: string}>  $exchanges
+     * @param  list<array{ref: string, handed_off: bool, guest: string, staff: string, agent_draft?: string}>  $exchanges
      * @param  list<array{topic: string, content: string}>  $knowledge
      */
     public function __construct(

@@ -1,0 +1,123 @@
+/*
+ * The agent's held drafts, and the "anything new to learn?" prompt.
+ *
+ * A held draft lives inside the internal note that has always kept it (the
+ * dashed amber bubble), so it still reads as something colleagues see and the
+ * guest does not. The draft's words sit in their own panel, like a suggested
+ * reply, with Send, Edit and Discard under them. A discarded one is dimmed and
+ * folded; a sent one says so in a line where the buttons were.
+ *
+ * The learning prompt hangs under the reply it came from, indented like the
+ * suggested replies under a held message, so it reads as about that reply.
+ */
+
+.held-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  min-width: 0;
+}
+
+.held-draft__text {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--indigo);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.held-draft__label {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+textarea.held-draft__text {
+  width: 100%;
+  resize: vertical;
+  border-left-width: 1px;
+  border-color: var(--indigo);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 3px var(--indigo-subtle);
+}
+textarea.held-draft__text:focus { outline: none; }
+
+.held-draft__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.held-draft__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.held-draft--sent .held-draft__status { color: var(--emerald); font-weight: 600; }
+.held-draft--sent .held-draft__text { border-left-color: var(--emerald); }
+
+/* Put away, never deleted: there, quieter, folded. */
+.bubble--draft-discarded { opacity: 0.62; }
+.bubble--draft-discarded:hover,
+.bubble--draft-discarded:focus-within { opacity: 0.9; }
+.held-draft--discarded .held-draft__text {
+  border-left-color: var(--border-strong);
+  color: var(--text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+
+:root[data-theme='dark'] .held-draft__text { background: rgb(255 255 255 / 4%); }
+:root[data-theme='dark'] textarea.held-draft__text { background: var(--bg-subtle); }
+
+/* ---------- Anything new the agent should learn? ---------- */
+
+.learning-prompt {
+  flex: none;
+  align-self: flex-end;
+  width: min(100%, 480px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -4px 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-right: 3px solid var(--lime-500);
+  border-radius: var(--radius) 0 0 var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  animation: bubble-in var(--dur-4) var(--ease-spring) both;
+}
+.learning-prompt__header { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.learning-prompt p { margin: 0; }
+.learning-prompt__form { display: flex; flex-direction: column; gap: 6px; }
+.learning-prompt__form .field { margin-bottom: 0; gap: 3px; }
+.learning-prompt__form .field__label { font-size: 12px; color: var(--text-muted); }
+.learning-prompt__form textarea { resize: vertical; min-height: 0; }
+.learning-prompt__current {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.learning-prompt__safe { gap: 8px; }
+.learning-prompt__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+
+@media (max-width: 720px) {
+  .learning-prompt { margin-right: 0; width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .learning-prompt { animation: none; }
+}

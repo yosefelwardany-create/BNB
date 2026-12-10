@@ -258,10 +258,15 @@ class ConversationService
      * Kept in the same thread rather than a separate side-channel: the context
      * of "guest asked for a late checkout" and "the cleaner can't do it before
      * 1pm" is the same context, and separating them loses it.
+     *
+     * `metadata` is for a note that carries something a screen acts on, such
+     * as the draft under a held automatic reply.
+     *
+     * @param  array<string, mixed>  $metadata
      */
-    public function addNote(Conversation $conversation, string $body): Message
+    public function addNote(Conversation $conversation, string $body, array $metadata = []): Message
     {
-        return DB::transaction(function () use ($conversation, $body): Message {
+        return DB::transaction(function () use ($conversation, $body, $metadata): Message {
             $message = $this->write($conversation, [
                 'direction' => Message::INTERNAL,
                 'transport' => 'internal',
@@ -270,6 +275,7 @@ class ConversationService
                 'user_id' => auth()->id(),
                 'is_internal_note' => true,
                 'status' => 'sent',
+                'metadata' => $metadata === [] ? null : $metadata,
             ]);
 
             // A note is not a reply: it does not touch the response clock, and

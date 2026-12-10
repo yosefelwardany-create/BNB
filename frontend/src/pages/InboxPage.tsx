@@ -49,7 +49,9 @@ import { SchedulePicker } from '@/components/inbox/SchedulePicker'
 import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessages'
 import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
+import { HeldDraftCard } from '@/components/inbox/HeldDraftCard'
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
+import { LearningPrompt } from '@/components/inbox/LearningPrompt'
 import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
 import { ThreadList } from '@/components/inbox/ThreadList'
 import { ENQUIRIES } from '@/components/inbox/topics'
@@ -202,6 +204,13 @@ export function InboxPage() {
   const [picked, setPicked] = useState<{ conversationId: string; suggestionId: string; index: number } | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
 
+  /*
+   * The reply just sent from one of the agent's drafts, which the "anything
+   * new to learn?" prompt hangs under. Kept with its thread, so it does not
+   * follow somebody into the next conversation.
+   */
+  const [learnFrom, setLearnFrom] = useState<{ conversationId: string; messageId: string } | null>(null)
+
   const { options: properties } = usePropertyOptions()
   const newThread = useRecordDialog<never>()
 
@@ -290,7 +299,7 @@ export function InboxPage() {
     mutationFn: ({ body, suggestion }: { body: string; suggestion?: SuggestionPick }) => {
       if (elsewhere && !isNote) {
         // Records history; sends nothing. The person carried it already.
-        return api.post(`conversations/${activeId}/delivered`, {
+        return api.post<{ data: Message }>(`conversations/${activeId}/delivered`, {
           body,
           transport,
           // Kept with the message so a manager can still tell a model drafted
@@ -299,9 +308,14 @@ export function InboxPage() {
         })
       }
 
-      return api.post(`conversations/${activeId}/${isNote ? 'notes' : 'messages'}`, { body, ...suggestion })
+      return api.post<{ data: Message }>(`conversations/${activeId}/${isNote ? 'notes' : 'messages'}`, {
+        body,
+        ...suggestion,
+      })
     },
-    onSuccess: () => {
+    onSuccess: (result, { suggestion }) => {
+      // One of the agent's suggestions, sent from the composer after "Use".
+      if (suggestion?.picked_index != null) offerLearning(result?.data)
       setDraft('')
       setAgentAnswer(null)
       setCopied(false)
@@ -380,6 +394,18 @@ export function InboxPage() {
   // The thread's tags, and which of them have words in it to mark and go to.
   const flags = useMemo(() => threadFlags(conversation), [conversation])
   const marked = useMemo(() => markedFlags(conversation?.messages ?? [], flags), [conversation?.messages, flags])
+
+  /*
+   * After a person sends a draft the agent wrote, ask whether there is
+   * anything for it to learn. Only for those who may change the property's
+   * knowledge base, and only for a reply the channel did not refuse; the
+   * prompt itself stays away when the server has nothing to suggest.
+   */
+  function offerLearning(sent: Message | undefined) {
+    if (sent === undefined || activeId === null || sent.status === 'failed') return
+    if (!can('properties.update') || conversation?.property_id == null) return
+    setLearnFrom({ conversationId: activeId, messageId: sent.id })
+  }
 
   /*
    * The agent's three suggested replies, for a thread it did not answer: its
@@ -488,9 +514,10 @@ export function InboxPage() {
         canSend={can('messages.send')}
         canSendDirect={!elsewhere}
         onUse={(index, text) => takeSuggestion(shownSuggestions.id, index, text)}
-        onSent={() => {
+        onSent={(sent) => {
           setPicked(null)
           refreshThread()
+          offerLearning(sent)
         }}
       />
     )
@@ -865,8 +892,36 @@ export function InboxPage() {
                       timeZone={conversation?.property?.timezone ?? null}
                       agentName={conversation?.property?.agent?.name ?? null}
                       onTeach={setTeaching}
+                      draftActions={
+                        activeId !== null && message.held_draft !== undefined
+                          ? {
+                              conversationId: activeId,
+                              canSend: can('messages.send'),
+                              canSendDirect: !elsewhere,
+                              onSent: (sent) => {
+                                refreshThread()
+                                // A person answered: the suggested replies go too.
+                                void queryClient.invalidateQueries({ queryKey: ['reply-suggestions', activeId] })
+                                offerLearning(sent)
+                              },
+                              onChanged: refreshThread,
+                            }
+                          : null
+                      }
                     />
                     {suggestionsUnder === message.id && suggestionCards('message')}
+                    {learnFrom !== null &&
+                      learnFrom.conversationId === activeId &&
+                      learnFrom.messageId === message.id &&
+                      conversation?.property_id != null &&
+                      can('properties.update') && (
+                        <LearningPrompt
+                          conversationId={learnFrom.conversationId}
+                          messageId={learnFrom.messageId}
+                          propertyId={conversation.property_id}
+                          onDone={() => setLearnFrom(null)}
+                        />
+                      )}
                   </Fragment>
                 ))}
 
@@ -1263,6 +1318,7 @@ function MessageBubble({
   timeZone,
   agentName,
   onTeach,
+  draftActions,
 }: {
   message: Message
   /** The thread's tags, whose words in this message are marked. */
@@ -1275,6 +1331,14 @@ function MessageBubble({
   agentName: string | null
   /** Opens the knowledge editor with this question already in it. */
   onTeach: (question: string) => void
+  /** For a note that keeps a held draft: what sending or discarding it needs. */
+  draftActions: {
+    conversationId: string
+    canSend: boolean
+    canSendDirect: boolean
+    onSent: (sent: Message) => void
+    onChanged: () => void
+  } | null
 }) {
   const inbound = message.direction === 'inbound'
   const attempt = message.automatic_reply
@@ -1287,8 +1351,9 @@ function MessageBubble({
         ? agentName
         : sender.label
 
+  const draft = message.held_draft
   const className = message.is_internal_note
-    ? 'bubble bubble--note'
+    ? `bubble bubble--note${draft?.state === 'discarded' ? ' bubble--draft-discarded' : ''}`
     : inbound
       ? 'bubble bubble--in'
       : 'bubble bubble--out'
@@ -1306,9 +1371,24 @@ function MessageBubble({
         </time>
       </div>
 
-      <div className="bubble__body">
-        <FlaggedText message={message} flags={flags} />
-      </div>
+      {/* A held draft is drawn as one, with its buttons; any other message as its words. */}
+      {draft !== undefined && draftActions !== null ? (
+        <HeldDraftCard
+          key={`${message.id}:${draft.state}`}
+          conversationId={draftActions.conversationId}
+          note={message}
+          draft={draft}
+          canSend={draftActions.canSend}
+          canSendDirect={draftActions.canSendDirect}
+          timeZone={timeZone}
+          onSent={draftActions.onSent}
+          onChanged={draftActions.onChanged}
+        />
+      ) : (
+        <div className="bubble__body">
+          <FlaggedText message={message} flags={flags} />
+        </div>
+      )}
 
       <div className="row mt-1">
         {message.is_internal_note && <Chip label="Internal" colour="zinc" />}
