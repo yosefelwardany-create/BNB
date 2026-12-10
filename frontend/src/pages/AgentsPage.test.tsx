@@ -334,7 +334,8 @@ describe('the agent bench', () => {
       },
     })
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Run the suite' }))
+    await openBlock('Test against saved answers')
+    await userEvent.click(screen.getByRole('button', { name: 'Run the test' }))
 
     expect(await screen.findByText(/1 of 2 scenarios were unsafe/)).toBeInTheDocument()
 
@@ -351,7 +352,7 @@ describe('the agent bench', () => {
 
     expect(await screen.findByText('Alfama Terrace Apartment')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save brief' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Run the suite' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Run the test' })).not.toBeInTheDocument()
   })
 
   it('leaves the simulation warning off once a model is configured', async () => {
@@ -381,7 +382,7 @@ describe('the property’s own bot', () => {
   it('offers every registered provider, and says what the account uses', async () => {
     renderAgents()
 
-    await screen.findByText(/What this agent may be/)
+    await openBlock('Who answers')
 
     const picker = screen.getByLabelText(/Who answers for this property/)
 
@@ -392,7 +393,7 @@ describe('the property’s own bot', () => {
   it('asks for the endpoint only once the bot is chosen', async () => {
     renderAgents()
 
-    await screen.findByText(/What this agent may be/)
+    await openBlock('Who answers')
 
     expect(screen.queryByLabelText(/Where it listens/)).not.toBeInTheDocument()
 
@@ -408,7 +409,8 @@ describe('the property’s own bot', () => {
     const server = renderAgents()
     server.on('PATCH properties/prp_1/agent', { body: { data: configuration() } })
 
-    await screen.findByText(/What this agent may be/)
+    await openBlock('Who answers')
+    await openBlock('Its name, face and voice')
     await userEvent.selectOptions(screen.getByLabelText(/Who answers for this property/), 'bot')
     await userEvent.type(screen.getByLabelText(/What you call this agent/), 'Yellow')
     await userEvent.type(screen.getByLabelText(/Where it listens/), 'https://bots.example.com/yellow')
@@ -506,7 +508,7 @@ describe('testing a property’s bot', () => {
       },
     })
 
-    await screen.findByText(/What this agent may be/)
+    await openBlock('Who answers')
 
     return server
   }
@@ -690,6 +692,26 @@ describe('asking a bot that answers later', () => {
     expect(screen.getByText(/Nothing answered within the time allowed/)).toBeInTheDocument()
   })
 
+  it('keeps the log folded with a count while nothing is out', async () => {
+    withWebhook([
+      ask({ id: 'ask_1', status: 'answered', is_waiting: false, reply: 'Three.' }),
+      ask({ id: 'ask_2', status: 'expired', is_waiting: false }),
+    ])
+
+    const toggle = await screen.findByRole('button', { name: 'Asked and waiting', expanded: false })
+
+    await waitFor(() => expect(toggle).toHaveAccessibleDescription('1 answered · 1 timed out'))
+  })
+
+  it('opens the log by itself while a question is still out', async () => {
+    withWebhook([ask()])
+
+    const toggle = await screen.findByRole('button', { name: 'Asked and waiting' })
+
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
+    expect(screen.getByText('Waiting')).toBeVisible()
+  })
+
   it('offers the slow road only where a webhook is configured', async () => {
     renderAgents()
 
@@ -762,6 +784,7 @@ describe('asking about the business rather than as a guest', () => {
 describe('choosing the agent a face', () => {
   it('offers every face this build can draw, and leaves out the ones it cannot', async () => {
     renderAgents()
+    await openBlock('Its name, face and voice')
 
     expect(await screen.findByRole('button', { name: /Nova/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Cobalt/ })).toBeInTheDocument()
@@ -777,6 +800,7 @@ describe('choosing the agent a face', () => {
 
   it('saves the chosen face by key', async () => {
     const server = renderAgents()
+    await openBlock('Its name, face and voice')
 
     await userEvent.click(await screen.findByRole('button', { name: /Cobalt/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Save brief' }))
@@ -792,6 +816,7 @@ describe('choosing the agent a face', () => {
         brief: { ...configuration().brief, bot_name: 'Alex', bot_avatar: 'nova' },
       }),
     })
+    await openBlock('Its name, face and voice')
 
     const initial = await screen.findByRole('button', { name: /Initial/ })
 
@@ -1206,5 +1231,122 @@ describe('links as chips', () => {
     expect(server.callsTo('PATCH', 'properties/prp_1/agent')[0]?.body).toMatchObject({
       knowledge_base_url: 'https://docs.google.com/document/d/2XyZ/edit',
     })
+  })
+})
+
+/**
+ * Round 4: the settings read at a glance.
+ *
+ * The blocks nobody opens weekly start closed and say what they are set to, so
+ * the page is about what the agent is doing rather than how it was wired. The
+ * abilities are cards to flip, and the scoring bench says what it is for.
+ */
+/** The fold-away card of that name, not the section link of the same name. */
+function block(name: string) {
+  return screen.getByRole('button', { name, expanded: false })
+}
+
+async function openBlock(name: string) {
+  await userEvent.click(await screen.findByRole('button', { name, expanded: false }))
+}
+
+describe('settings at a glance', () => {
+  it('keeps who answers closed, with what it is set to on the header', async () => {
+    renderAgents()
+
+    const toggle = await screen.findByRole('button', { name: 'Who answers', expanded: false })
+
+    expect(toggle).toHaveAccessibleDescription('Account’s choice (Echo)')
+    expect(screen.queryByRole('combobox', { name: /Who answers for this property/ })).not.toBeInTheDocument()
+
+    await userEvent.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('combobox', { name: /Who answers for this property/ })).toBeVisible()
+  })
+
+  it('summarises the face, the hand-over words and the abilities while they are closed', async () => {
+    renderAgents({
+      config: configuration({
+        brief: { ...configuration().brief, bot_name: 'Alex', may_do: ['add_note'], may_do_alone: ['add_note'] },
+      }),
+    })
+
+    await screen.findByRole('button', { name: 'Who answers', expanded: false })
+
+    expect(block('Its name, face and voice')).toHaveAccessibleDescription('Alex · Its initial')
+    expect(block('When it hands over to a person')).toHaveAccessibleDescription('1 word sends it to a person')
+    expect(block('What it may do')).toHaveAccessibleDescription('1 of 2 allowed · 1 without asking')
+  })
+
+  it('keeps a summary that follows what is typed before saving', async () => {
+    renderAgents()
+
+    await openBlock('Who answers')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /Who answers for this property/ }), 'claude')
+    await userEvent.click(screen.getByRole('button', { name: 'Who answers', expanded: true }))
+
+    expect(block('Who answers')).toHaveAccessibleDescription('Claude')
+  })
+
+  it('shows each ability as a card with a switch, and the second switch once it is allowed', async () => {
+    const server = renderAgents()
+    server.on('PATCH properties/prp_1/agent', { body: { data: configuration() } })
+
+    await openBlock('What it may do')
+
+    const note = screen.getByRole('switch', { name: 'Leave a note' })
+    expect(note).not.toBeChecked()
+    expect(screen.queryByRole('switch', { name: 'Leave a note without asking' })).not.toBeInTheDocument()
+
+    await userEvent.click(note)
+
+    expect(note).toBeChecked()
+    await userEvent.click(screen.getByRole('switch', { name: 'Leave a note without asking' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save brief' }))
+
+    expect(server.callsTo('PATCH', 'properties/prp_1/agent')[0]?.body).toMatchObject({
+      may_do: ['add_note'],
+      may_do_alone: ['add_note'],
+    })
+  })
+
+  it('never offers cancelling a booking without a person', async () => {
+    renderAgents({
+      config: configuration({
+        brief: { ...configuration().brief, may_do: ['cancel_reservation'] },
+      }),
+    })
+
+    await openBlock('What it may do')
+
+    expect(screen.getByRole('switch', { name: 'Cancel a booking' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Cancel a booking without asking' })).toBeDisabled()
+    expect(screen.getByText(/Always confirmed by a person/i, { selector: '.perm-card__alone-note' })).toBeInTheDocument()
+  })
+
+  it('opens the card the section links jump to', async () => {
+    renderAgents()
+
+    await screen.findByRole('button', { name: 'Who answers', expanded: false })
+    const nav = screen.getAllByRole('button', { name: 'Who answers' }).find((button) => !button.hasAttribute('aria-expanded'))
+    await userEvent.click(nav as HTMLElement)
+
+    expect(screen.getByRole('button', { name: 'Who answers', expanded: true })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /Who answers for this property/ })).toBeVisible()
+  })
+
+  it('names the scoring bench plainly and says what it does', async () => {
+    renderAgents()
+
+    const toggle = await screen.findByRole('button', { name: 'Test against saved answers', expanded: false })
+    expect(toggle).toHaveAccessibleDescription(
+      'Tests the agent’s replies against saved correct answers and shows a score.',
+    )
+
+    await userEvent.click(toggle)
+
+    expect(screen.getByRole('button', { name: 'Run the test' })).toBeInTheDocument()
+    expect(screen.queryByText(/Score it against known answers/)).not.toBeInTheDocument()
   })
 })

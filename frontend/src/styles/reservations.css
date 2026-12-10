@@ -1,0 +1,363 @@
+/*
+ * Reservations as cards, and the small private chat with a property's agent.
+ *
+ * A card reads top to bottom the way an owner asks about a stay: which place
+ * (its photo), who, when, how many, through which channel, what it is worth
+ * and what is still owed. The table stays for scanning many bookings' numbers
+ * side by side; these are for knowing a booking at a glance.
+ *
+ * The cards are drawn a row at a time as they scroll into view (see
+ * ReservationCards), so a row's height is what is measured: the space between
+ * rows is the row's own padding, not a margin, or it would be left out.
+ */
+
+/* ---------- The grid ---------- */
+
+.res-grid { min-width: 0; }
+.res-grid > .virtual-spacer { pointer-events: none; }
+
+.res-grid__row {
+  display: grid;
+  grid-template-columns: repeat(var(--res-columns, 1), minmax(0, 1fr));
+  gap: 16px;
+  padding-bottom: 16px;
+}
+
+/* ---------- One booking ---------- */
+
+.res-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.res-card__top { position: relative; }
+
+.res-card__media {
+  height: 140px;
+  overflow: hidden;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  background: var(--surface-3);
+}
+.res-card__media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+:root[data-theme='dark'] .res-card__media img { filter: brightness(0.9); }
+
+/* No photo yet: the property's colours and initial, as on its own card. */
+.res-card__media--placeholder {
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgb(201 214 75 / 45%), transparent 55%),
+    linear-gradient(calc(120deg + var(--seed, 0deg)), var(--leaf-800), var(--forest-900) 70%);
+}
+.res-card__initial {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #fff;
+  background: rgb(255 255 255 / 14%);
+  border: 1px solid rgb(255 255 255 / 22%);
+}
+
+/* The status sits on the photo, where the eye lands first. */
+.res-card__status {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+}
+.res-card__status .chip {
+  background: color-mix(in oklab, var(--surface) 92%, transparent);
+  box-shadow: var(--shadow-xs);
+  backdrop-filter: blur(4px);
+}
+
+.res-card__body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 14px;
+  min-width: 0;
+}
+
+.res-card__who { min-width: 0; }
+.res-card__guest {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.res-card__place { margin-top: 2px; overflow-wrap: anywhere; }
+
+.res-card__dates {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text);
+}
+.res-card__dates svg { flex: 0 0 auto; color: var(--text-muted); }
+
+.res-card__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.res-card__facts li { display: inline-flex; align-items: center; gap: 5px; }
+
+.res-card__money {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+.res-card__money dt { margin: 0 0 2px; }
+.res-card__money dd { margin: 0; overflow-wrap: anywhere; }
+.res-card__amount { font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.res-card__reference { min-width: 0; overflow-wrap: anywhere; }
+
+.res-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.res-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* ---------- The agent on a card ---------- */
+
+.res-agent {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.res-agent__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 10px 3px 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-2) var(--ease-out),
+    background-color var(--dur-2) var(--ease-out);
+}
+.res-agent__button:hover {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+.res-agent__button .property-card__agent-avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 0.75rem;
+}
+.res-agent__name {
+  min-width: 0;
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.res-agent__icon { flex: 0 0 auto; color: var(--text-muted); }
+
+/* What pressing it does, above it on hover or keyboard focus. Never in the
+   way of the pointer, so it cannot flicker under it. */
+.res-agent__hint {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: min(260px, 80vw);
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+  animation: res-hint-in var(--dur-2) var(--ease-out) both;
+}
+
+@keyframes res-hint-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- The chat ---------- */
+
+/* A small panel in the corner on a wide screen, so the card it is about stays
+   in view beside it; a sheet from the bottom on a phone. */
+.res-chat-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 24px;
+  background: color-mix(in oklab, var(--bg) 45%, transparent);
+  animation: dialog-fade 140ms var(--ease-out) both;
+}
+
+.res-chat {
+  display: flex;
+  flex-direction: column;
+  width: min(400px, 100%);
+  height: min(600px, calc(100vh - 48px));
+  height: min(600px, calc(100dvh - 48px));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  animation: res-chat-in 200ms var(--ease-out) both;
+}
+
+@keyframes res-chat-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+.res-chat__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.res-chat__heading { flex: 1 1 auto; min-width: 0; }
+.res-chat__title {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.res-chat__subtitle { margin-top: 2px; overflow-wrap: anywhere; }
+
+.res-chat__private {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-subtle);
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+.res-chat__private svg { flex: 0 0 auto; }
+
+.res-chat__body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.res-chat__body .notice { margin: 0; }
+.res-chat__intro p { margin: 0 0 10px; }
+
+.res-chat__suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.res-chat__suggestion {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-out);
+}
+.res-chat__suggestion:hover { border-color: var(--accent); }
+
+.res-chat__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border);
+}
+.res-chat__footer textarea { min-width: 0; }
+
+@media (max-width: 560px) {
+  .res-chat-backdrop { padding: 0; }
+  .res-chat {
+    width: 100%;
+    height: min(640px, 85vh);
+    height: min(640px, 85dvh);
+    border-bottom: 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+}
+
+/* ---------- Loading ---------- */
+
+.res-skeleton { padding: 0; }
+.res-skeleton__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+.res-skeleton__card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.res-skeleton__card > .skeleton:not(.res-skeleton__photo) { margin: 0 16px; }
+.res-skeleton__photo { width: 100%; height: 140px; border-radius: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .res-agent__hint, .res-chat, .res-chat-backdrop { animation: none; }
+  .res-agent__button, .res-chat__suggestion { transition: none; }
+}

@@ -7,6 +7,7 @@ namespace Tests\Feature\Reservations;
 use App\Domain\Listings\Models\Listing;
 use App\Domain\Organization\Models\Organization;
 use App\Domain\Properties\Models\Property;
+use App\Domain\Properties\Models\PropertyPhoto;
 use App\Domain\Reservations\DataObjects\ReservationRequest;
 use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Services\ReservationService;
@@ -75,7 +76,56 @@ class ReservationListCostTest extends TestCase
         $this->assertSame(count($one), count($five), implode("\n", array_diff($five, $one)) ?: implode("\n", $five));
     }
 
+    public function test_each_booking_carries_its_property_cover_for_one_query_a_page(): void
+    {
+        // Two photos on the first property, the second chosen as its cover;
+        // one on the second, never chosen; none on the third.
+        $this->photo($this->listings[0], 'https://images.example.test/first-hall.jpg', position: 0);
+        $this->photo($this->listings[0], 'https://images.example.test/first-cover.jpg', position: 1, cover: true);
+        $this->photo($this->listings[1], 'https://images.example.test/second.jpg', position: 0);
+
+        $this->book('Ana', $this->listings[0], 20);
+        $this->asStaff()->getJson('/api/v1/reservations')->assertOk();
+        $one = $this->queriesDuring(fn () => $this->asStaff()->getJson('/api/v1/reservations')->assertOk());
+
+        $this->book('Ben', $this->listings[1], 30);
+        $this->book('Cy', $this->listings[2], 40);
+        $this->book('Dee', $this->listings[0], 50);
+
+        $covers = [];
+        $four = $this->queriesDuring(function () use (&$covers): void {
+            $rows = $this->asStaff()->getJson('/api/v1/reservations')->assertOk()->json('data');
+
+            foreach ($rows as $row) {
+                $covers[$row['guest']['first_name']] = $row['cover_photo_url'];
+            }
+        });
+
+        $this->assertSame(count($one), count($four), implode("\n", array_diff($four, $one)) ?: implode("\n", $four));
+        $this->assertSame([
+            'Ana' => 'https://images.example.test/first-cover.jpg',
+            'Ben' => 'https://images.example.test/second.jpg',
+            // No photos: null, so the card draws its own placeholder.
+            'Cy' => null,
+            'Dee' => 'https://images.example.test/first-cover.jpg',
+        ], $covers);
+    }
+
     // ------------------------------------------------------------------
+
+    private function photo(Listing $listing, string $url, int $position, bool $cover = false): void
+    {
+        PropertyPhoto::query()->create([
+            'organization_id' => $this->organization->getKey(),
+            'property_id' => $listing->property_id,
+            'external_url' => $url,
+            'disk' => 'local',
+            'path' => 'photos/'.basename($url),
+            'mime_type' => 'image/jpeg',
+            'position' => $position,
+            'is_cover' => $cover,
+        ]);
+    }
 
     /** @return list<string> */
     private function queriesDuring(callable $callback): array

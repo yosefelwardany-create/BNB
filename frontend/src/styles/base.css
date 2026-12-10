@@ -53,6 +53,10 @@ a {
 }
 a:hover { background-size: 100% 1.5px; }
 
+/* Hidden means hidden, whatever display a class gives the element: without
+   this, `.field`, `.stack` and the like override the browser's own rule. */
+[hidden] { display: none !important; }
+
 /* One focus treatment everywhere: an olive ring in the light theme and a lime
    one in the dark, always offset from the control so it never hides a border. */
 :focus-visible {

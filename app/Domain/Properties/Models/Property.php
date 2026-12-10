@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -217,6 +218,23 @@ class Property extends BaseModel
     public function photos(): HasMany
     {
         return $this->hasMany(PropertyPhoto::class)->orderBy('position');
+    }
+
+    /**
+     * The one photo that stands for the property: the chosen cover, else the
+     * first in order.
+     *
+     * Eager-loaded with a limit per property, so a page of bookings asks for
+     * at most one photo each in a single query, rather than every photo of
+     * every property on the page (an imported listing brings thirty).
+     */
+    public function coverPhoto(): HasOne
+    {
+        return $this->hasOne(PropertyPhoto::class)
+            ->orderByDesc('is_cover')
+            ->orderBy('position')
+            ->orderBy('id')
+            ->limit(1);
     }
 
     public function rooms(): HasMany

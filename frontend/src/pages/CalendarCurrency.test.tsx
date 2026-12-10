@@ -129,17 +129,18 @@ describe('showing prices in another currency', () => {
     expect(screen.queryByText(/≈/)).not.toBeInTheDocument()
   })
 
-  it('converts with ≈, the rate and its date, keeping the listing’s own price beside it', async () => {
+  it('converts to whole numbers with no prefix, keeping the rate, its date and the own price in the tooltip', async () => {
     const { all } = renderCalendar()
 
     await userEvent.click(await screen.findByRole('radio', { name: 'USD' }))
 
     // 125.00 CAD × 0.7012 = 87.65 USD.
     const cell = screen.getByTitle(new RegExp(`^${all[0]} · `))
-    expect(cell.title).toContain('Price 125.00 CAD · ≈ US$87.65 at 0.7012 (8 Dec 2026)')
-    expect(within(cell).getByText('≈87.65')).toHaveClass('calendar__price--approx')
+    expect(cell.title).toContain('Price 125.00 CAD · In USD: US$87.65 at 0.7012 (8 Dec 2026)')
+    expect(within(cell).getByText('88')).toHaveClass('calendar__price--approx')
+    expect(screen.queryByText(/[≈~]\d/)).not.toBeInTheDocument()
 
-    expect(screen.getByTestId('calendar-row-currency')).toHaveTextContent('CAD shown ≈ USD at 0.7012 (8 Dec 2026)')
+    expect(screen.getByTestId('calendar-row-currency')).toHaveTextContent('CAD shown in USD at 0.7012 (8 Dec 2026)')
     expect(screen.getByTestId('calendar-currency-note')).toHaveTextContent(/for reading only/)
   })
 
@@ -150,7 +151,7 @@ describe('showing prices in another currency', () => {
 
     renderCalendar()
     expect(await screen.findByRole('radio', { name: 'USD' })).toHaveAttribute('aria-checked', 'true')
-    expect((await screen.findAllByText('≈87.65')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('88')).length).toBeGreaterThan(0)
   })
 
   it('says a typed rate is manual', async () => {
@@ -159,7 +160,8 @@ describe('showing prices in another currency', () => {
     await userEvent.click(await screen.findByRole('radio', { name: 'USD' }))
 
     expect(screen.getByTestId('calendar-row-currency')).toHaveTextContent('at 0.7500 (manual, 9 Dec 2026)')
-    expect(screen.getAllByText('≈93.75').length).toBeGreaterThan(0)
+    // 125.00 CAD × 0.75 = 93.75, shown whole.
+    expect(screen.getAllByText('94').length).toBeGreaterThan(0)
   })
 
   it('keeps the listing’s own price, and says so, when no rate is known', async () => {

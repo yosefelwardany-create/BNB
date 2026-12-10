@@ -1,6 +1,6 @@
-import type { QueryClient } from '@tanstack/react-query'
+import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import type { AgentHubEntry, AgentHubStatus, AgentSwitchKey, AgentSwitchResponse } from '@/api/types'
+import type { AgentHubEntry, AgentHubResponse, AgentHubStatus, AgentSwitchKey, AgentSwitchResponse } from '@/api/types'
 
 /**
  * The words and links the Agents hub uses, kept in one place so a card, the
@@ -8,6 +8,32 @@ import type { AgentHubEntry, AgentHubStatus, AgentSwitchKey, AgentSwitchResponse
  */
 
 export const HUB_QUERY_KEY = ['agent-hub'] as const
+
+/**
+ * Every agent this person may see, one per property: the same request and the
+ * same cache entry as the Agents page, so a screen that only needs to put a
+ * face to a property costs nothing once either has asked.
+ */
+export const agentHubQuery = () =>
+  queryOptions({
+    queryKey: HUB_QUERY_KEY,
+    queryFn: () => api.get<AgentHubResponse>('agents'),
+  })
+
+/**
+ * The property's agent, where it has one worth showing: named, or switched
+ * on. An unnamed agent nobody has turned on is not one yet, and a face over
+ * it would say otherwise (the property card draws the same line).
+ */
+export function agentsByProperty(agents: AgentHubEntry[] | undefined): Map<string, AgentHubEntry> {
+  const found = new Map<string, AgentHubEntry>()
+
+  for (const agent of agents ?? []) {
+    if (agent.name !== null || agent.enabled) found.set(agent.property_id, agent)
+  }
+
+  return found
+}
 
 // Coloured by class (`agent-pill--<status>`), so the stage can draw the same
 // four on its own dark background.
@@ -135,6 +161,11 @@ export function jumpTo(section: AgentSection): boolean {
   const target = document.getElementById(sectionId(section))
 
   if (target === null) return false
+
+  // A section whose card starts folded away opens on arrival: landing on a
+  // closed header is landing short of what the link was for.
+  const folded = target.querySelector<HTMLButtonElement>('.collapsible__toggle[aria-expanded="false"]')
+  folded?.click()
 
   const still =
     typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches

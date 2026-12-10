@@ -17,17 +17,32 @@ export type ReplyStatus = 'posting' | 'posted' | 'failed' | 'local'
 /** How the bot answers one property's reviews. Off unless a person chose otherwise. */
 export type ReplyMode = 'off' | 'draft' | 'automatic'
 
-export const REPLY_MODES: { value: ReplyMode; label: string; hint: string }[] = [
-  { value: 'off', label: 'Off', hint: 'The bot does not answer reviews here.' },
+/**
+ * Each mode in full (`label`), in a word for a tight control (`short`), and
+ * what it does: in full for a tooltip (`hint`) and in a phrase for a legend
+ * (`brief`).
+ */
+export const REPLY_MODES: { value: ReplyMode; label: string; short: string; hint: string; brief: string }[] = [
+  {
+    value: 'off',
+    label: 'Off',
+    short: 'Off',
+    hint: 'The bot does not answer reviews here.',
+    brief: 'the bot does not answer',
+  },
   {
     value: 'draft',
     label: 'Draft for approval',
+    short: 'Draft',
     hint: 'The bot writes a reply and waits for a person to approve it.',
+    brief: 'it writes a reply for a person to approve',
   },
   {
     value: 'automatic',
     label: 'Automatic',
+    short: 'Auto',
     hint: 'Posts on its own only when nothing about the stay looks wrong. Anything else waits for a person.',
+    brief: 'it posts on its own when nothing about the stay looks wrong; anything else waits',
   },
 ]
 

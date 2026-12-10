@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, vi, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InboxPage } from '@/pages/InboxPage'
@@ -277,7 +277,7 @@ describe('suggested replies', () => {
   // three cards above the conversation: they sit in a block of their own, at
   // most part of the panel and scrolling by itself, so the messages under it
   // always have the room that is left.
-  it('keeps the inquiry answer, the hand-off banner and the cards in a block of their own above the conversation', async () => {
+  it('scrolls the inquiry answer, the hand-off banner and the cards with the conversation, after its last message', async () => {
     renderThread({
       messages: [{ ...HELD, automatic_reply: undefined }],
       offered: suggestions({ trigger: 'handed_off' }),
@@ -296,14 +296,66 @@ describe('suggested replies', () => {
     const children = Array.from(body?.children ?? [])
     expect(children.slice(0, 3)).toEqual([answer, handoff, region])
 
-    // The conversation follows them and starts with the first message.
-    const conversationList = body?.closest('.inbox__notices')?.nextElementSibling
-    expect(conversationList).toHaveClass('inbox__messages')
+    // Inside the one scrolling conversation, after the messages: what to do
+    // next sits where the conversation ends, just above the composer.
+    const conversationList = body?.closest('.inbox__messages')
+    expect(conversationList).not.toBeNull()
     expect(conversationList?.firstElementChild).toHaveClass('bubble')
+    expect(conversationList?.lastElementChild).toHaveClass('inbox__notices')
 
-    // The composer stays at the bottom of the panel.
-    const panel = region.closest('.inbox__thread')
-    expect(panel?.lastElementChild).toHaveClass('inbox__composer')
+    // The panel itself is a header, the conversation and the composer: one
+    // part of it scrolls, never several.
+    const panel = region.closest('.inbox__thread') as HTMLElement
+    expect(Array.from(panel.children).map((child) => child.className.split(' ')[0])).toEqual([
+      'inbox__thread-header',
+      'inbox__messages',
+      'inbox__composer',
+    ])
+  })
+
+  it('puts the latest message at the top when what follows it would push it out of view', async () => {
+    // A 300px conversation holding 1200px: the last message starts 400px in,
+    // and the cards to act on fill the rest.
+    const list = { top: 100, height: 300 }
+    const restore = [
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1200),
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(list.height),
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        // A message moves up as the list scrolls, as on a real screen.
+        const scrolled = document.querySelector<HTMLElement>('.inbox__messages')?.scrollTop ?? 0
+        const top = this.classList.contains('inbox__messages') ? list.top : this.classList.contains('bubble') ? 500 - scrolled : 0
+        const height = this.classList.contains('inbox__messages') ? list.height : this.classList.contains('bubble') ? 60 : 0
+
+        return { top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }
+      }),
+    ]
+
+    try {
+      renderThread()
+
+      await cards()
+
+      const messages = document.querySelector('.inbox__messages') as HTMLElement
+      // Not the very end (900): the message, with a little air above it.
+      expect(messages.scrollTop).toBe(384)
+    } finally {
+      restore.forEach((spy) => spy.mockRestore())
+    }
+  })
+
+  it('opens a conversation at its latest message', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1200)
+
+    try {
+      renderThread()
+
+      await cards()
+
+      const list = document.querySelector('.inbox__messages') as HTMLElement
+      expect(list.scrollTop).toBe(1200)
+    } finally {
+      height.mockRestore()
+    }
   })
 
   it('folds the notices away to read the conversation, and back', async () => {

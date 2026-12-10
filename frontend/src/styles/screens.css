@@ -37,8 +37,11 @@
 }
 .calendar thead .calendar__listing { z-index: 3; background: var(--surface-2); }
 .calendar__day {
-  width: 38px;
-  height: 38px;
+  /* Room for a four-figure price at a readable size, with air around it. */
+  min-width: 52px;
+  width: 52px;
+  height: 50px;
+  padding: 4px 3px !important;
   text-align: center;
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
@@ -69,15 +72,20 @@
 /* A night's price, under its booking mark. */
 .calendar__price {
   display: block;
-  font-size: 9.5px;
-  font-weight: 500;
-  line-height: 1.15;
+  margin-top: 3px;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
   color: var(--text-muted);
   white-space: nowrap;
 }
 .calendar__price--set { font-weight: 700; color: var(--text); }
-/* Converted for display only: italic, so it never reads as the price itself. */
-.calendar__price--approx { font-style: italic; }
+/*
+ * Converted for display only. The page and the row say so, and the tooltip has
+ * the exact amount and rate; the cell stays upright and plain so it can be read.
+ */
+.calendar__price--approx { color: var(--text-muted); }
 .calendar__day--sold .calendar__price { color: inherit; }
 /* Channels refuse a night priced at nothing: it has to stand out. */
 .calendar__price--none { font-weight: 700; color: var(--rose); }
@@ -219,9 +227,9 @@
   transform: none;
 }
 /*
- * The thread: a compact header, the notices, the conversation, then the
- * composer pinned to the bottom. Only the conversation grows; the notices and
- * the composer are capped and scroll by themselves when they would crowd it.
+ * The thread: a compact header, the conversation, then the composer pinned to
+ * the bottom. The conversation is the one part that scrolls; what is queued
+ * and what is to act on are at its end, in the same scroll.
  */
 .inbox__thread { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .inbox__thread > * { flex: none; }
@@ -266,42 +274,35 @@
   background: var(--surface);
   box-shadow: var(--shadow);
 }
-.inbox__notices {
-  flex: 0 1 auto;
-  /* At most this much of the panel; past it the block scrolls by itself. On
-     a short window it gives way before the conversation does, down to a few
-     lines that still read, and its bar folds it away altogether. */
-  max-height: 40%;
-  min-height: 64px;
-  overflow-y: auto;
-  border-bottom: 1px solid var(--border);
+/* What to act on, after the last message: a tray across the conversation. */
+.inbox__messages > .inbox__notices {
+  flex: none;
+  align-self: stretch;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--surface-2);
+  box-shadow: var(--shadow-xs);
 }
 /* Nothing to act on: no block at all, not even its bar. */
 .inbox__notices:not(:has(.inbox__notices-body > *)) { display: none; }
-/* Folded: the bar alone. */
-.inbox__notices:has(.inbox__notices-body[hidden]) { min-height: 0; }
-.inbox__notices-body[hidden] { display: none; }
 .inbox__notices-bar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 10px 2px 16px;
-  background: var(--surface-2);
+  padding: 2px 8px 2px 14px;
 }
 .inbox__notices-bar .btn { padding: 2px 8px; font-size: 12.5px; }
 .inbox__notices-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 2px 16px 12px;
+  padding: 2px 12px 12px;
 }
 /* Inside the block its padding and gap place them, not their own margins. */
 .inbox__thread .inbox__notices-body > * { flex: none; margin: 0; }
+/* The way back to the list, for a phone, where the thread has the screen. */
+.inbox__back { display: none; }
 .inbox__messages {
   flex: 1 1 0;
   /* However much the panel holds, a few lines of the conversation show. */
@@ -317,12 +318,14 @@
 .inbox__composer {
   border-top: 1px solid var(--border);
   padding: 10px 16px;
-  /* Pinned to the bottom; a long scheduler inside it scrolls, not the panel. */
-  max-height: 60%;
+  /* Pinned to the bottom. Only with the scheduler open on a very short window
+     can it outgrow this; then, and only then, it scrolls rather than clip. */
+  max-height: 70%;
   overflow-y: auto;
 }
-/* Two lines to start with; drag the corner for more. */
-.inbox__composer textarea { min-height: 56px; }
+/* Two lines to start with; a long draft scrolls in its own box past a third
+   of the window, as any text box does. */
+.inbox__composer textarea { min-height: 56px; max-height: 33vh; }
 .inbox__composer-options { gap: 4px 16px; }
 
 /* What to show and what it is about: one row, scrolled sideways when narrow. */
@@ -421,8 +424,8 @@
   padding: 10px 16px;
   border-top: 1px solid var(--border);
 }
-/* Messages scheduled further out: capped like the notices. */
-.inbox__thread > .inbox__scheduled { flex: 0 1 auto; max-height: 25%; min-height: 0; overflow-y: auto; }
+/* Messages scheduled further out: after the conversation, in the same scroll. */
+.inbox__messages > .inbox__scheduled { flex: none; align-self: stretch; padding: 10px 0 0; }
 .inbox__scheduled > * { flex: none; }
 .scheduled {
   border: 1px dashed var(--border);
@@ -534,11 +537,18 @@
 
 @media (max-width: 880px) {
   .inbox, .reports, .split { grid-template-columns: 1fr; }
-  /* On a phone the page scrolls: the list is capped, and the thread is the
-     height of the window under the top bar, so scrolled to it, it fills it. */
-  .inbox { grid-template-rows: auto; }
-  .inbox__list { max-height: 45vh; }
-  .inbox__thread { height: calc(100dvh - var(--topbar-height) - 24px); min-height: 460px; }
+  /*
+   * On a phone, one panel at a time and the page itself never scrolls: the
+   * list until a conversation is chosen, then that conversation alone, with
+   * the way back in its header.
+   */
+  .inbox-page:not(.inbox-page--reading) .inbox__thread { display: none; }
+  .inbox-page--reading .inbox__list,
+  .inbox-page--reading .inbox-page__header,
+  .inbox-page--reading .inbox__chips,
+  .inbox-page--reading .inbox__view { display: none; }
+  .inbox__back { display: inline-flex; margin-left: -6px; padding: 0 8px; }
+  .inbox__messages { padding: 12px; }
 }
 
 /* ---------- Sign in ---------- */
