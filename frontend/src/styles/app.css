@@ -10,6 +10,7 @@
  *   shell       sidebar, top bar, content column, platform console
  *   components  surfaces, tables, controls, feedback, palette, toasts
  *   screens     calendar, operations board, inbox, reports
+ *   agents      the Agents hub: the cast, the stage, link chips
  *   motion      entrance choreography, and the reduced-motion switch
  */
 
@@ -19,4 +20,5 @@
 @import './components.css';
 @import './screens.css';
 @import './site-editor.css';
+@import './agents.css';
 @import './motion.css';

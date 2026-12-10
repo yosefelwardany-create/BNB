@@ -80,9 +80,8 @@ fi
 
 # Caches are rebuilt on every boot because the filesystem is immutable and the
 # environment can differ between deploys.
-php artisan config:cache
-php artisan route:cache
-php artisan event:cache
+# `optimize` caches the configuration, routes, events and compiled views.
+php artisan optimize
 
 # Public storage symlink for locally stored uploads.
 php artisan storage:link --force >/dev/null 2>&1 || true

@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\Messaging\ConversationController;
 use App\Http\Controllers\Api\V1\Messaging\ManualMessageController;
 use App\Http\Controllers\Api\V1\Messaging\MessageTemplateController;
 use App\Http\Controllers\Api\V1\Messaging\NotificationController;
+use App\Http\Controllers\Api\V1\Messaging\ReplySuggestionController;
 use App\Http\Controllers\Api\V1\Messaging\SavedReplyController;
 use App\Http\Controllers\Api\V1\Messaging\ScheduledMessageController;
 use App\Http\Controllers\Api\V1\Messaging\ScheduledTemplateController;
@@ -81,6 +82,20 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
         ->middleware('permission:messages.view')->name('scheduled.options');
     Route::post('{conversation}/schedule-preview', [ScheduledMessageController::class, 'preview'])
         ->middleware('permission:messages.view')->name('scheduled.preview');
+
+    /*
+     * Three replies the agent prepared when it held or handed over the latest
+     * guest message. Reading them is reading the inbox. Asking again spends a
+     * model call, so it is throttled and takes the permission that answers
+     * guests; none of these sends anything — the send endpoint above does,
+     * after a person clicks.
+     */
+    Route::get('{conversation}/reply-suggestions', [ReplySuggestionController::class, 'show'])
+        ->middleware('permission:messages.view')->name('reply-suggestions.show');
+    Route::post('{conversation}/reply-suggestions/regenerate', [ReplySuggestionController::class, 'regenerate'])
+        ->middleware(['permission:messages.send', 'throttle:6,1'])->name('reply-suggestions.regenerate');
+    Route::post('{conversation}/reply-suggestions/{suggestion}/dismiss', [ReplySuggestionController::class, 'dismiss'])
+        ->middleware('permission:messages.send')->name('reply-suggestions.dismiss');
 
     // Why the bot did or did not answer the latest guest message. Read-only.
     Route::get('{conversation}/bot-status', [ConversationController::class, 'botStatus'])

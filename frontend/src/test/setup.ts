@@ -1,7 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
-import { MotionGlobalConfig } from 'motion/react'
 
 /**
  * Global test setup.
@@ -12,13 +11,13 @@ import { MotionGlobalConfig } from 'motion/react'
  * reason.
  */
 
-// Animations finish instantly. Assertions are about what a screen shows, and
-// an exit transition still running would keep an element in the document.
-MotionGlobalConfig.skipAnimations = true
-
 // jsdom does no layout, so it has no scrolling to do; the command palette
 // keeps its highlighted row in view with this.
 Element.prototype.scrollIntoView = function scrollIntoView() {}
+
+// Long lists draw only the rows in view and keep the page's scroll position
+// steady as rows are measured, which jsdom answers with a "not implemented".
+window.scrollTo = () => {}
 
 // React only warns when two siblings share a key, and the warning scrolls
 // past. In a browser the clash remounts part of the screen on the next redraw

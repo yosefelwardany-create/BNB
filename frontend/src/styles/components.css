@@ -4,6 +4,21 @@
 
 /* ---------- Surfaces ---------- */
 
+/* The spotlight's position, set on a card as the pointer moves. Registered as
+   not inherited, so moving it restyles the card and its light, not everything
+   inside the card: a table or the inbox is thousands of elements, restyled
+   on every frame the pointer moved while these were ordinary variables. */
+@property --mx {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 50%;
+}
+@property --my {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 50%;
+}
+
 .card {
   --mx: 50%;
   --my: 50%;
@@ -28,6 +43,8 @@
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
+  --mx: inherit;
+  --my: inherit;
   background: radial-gradient(420px circle at var(--mx) var(--my), var(--accent-soft), transparent 45%);
   transition: opacity var(--dur-3) var(--ease-out);
 }
@@ -145,6 +162,9 @@ table.data tbody tr:last-child td { border-bottom: none; }
 table.data tbody tr { position: relative; }
 table.data tbody tr:hover td { background: var(--accent-subtle); }
 table.data tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--lime-500); }
+/* Stands in for the rows of a long table scrolled out of view. */
+tr.virtual-spacer > td { padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+tr.virtual-spacer { pointer-events: none; }
 tr.is-selected > td { background: var(--accent-subtle); }
 tr.is-selected > td:first-child { box-shadow: inset 3px 0 0 var(--lime-600); }
 tr[style*='cursor'] { cursor: pointer; }
@@ -1136,3 +1156,16 @@ input[type='checkbox'], input[type='radio'] {
   align-items: center;
   gap: 4px;
 }
+
+/* ---------- Skeleton shapes ----------
+   Drawn by components/QueryState while a query or a route's code loads. */
+.skeleton--value { display: inline-block; height: 0.9em; vertical-align: middle; }
+.skeleton-table { gap: 14px; }
+.skeleton-table__row { display: flex; gap: 16px; align-items: center; }
+.skeleton-table__row > .skeleton { flex: 1; }
+.skeleton-table__row--head { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.skeleton-grid { gap: 8px; overflow: hidden; }
+.skeleton-grid__row { display: flex; gap: 4px; align-items: center; }
+.skeleton-grid__label { flex: 0 0 190px; gap: 6px; padding-right: 16px; }
+.skeleton-grid__cell { flex: 0 0 34px; height: 34px; border-radius: 6px; }
+.page-skeleton .page-header { min-height: 58px; }

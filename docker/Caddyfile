@@ -53,14 +53,34 @@
 	# non-GET request survive the redirect.
 	redir /app /app/ 308
 
+	# The admin application's built files. Each name carries a hash of its
+	# contents, so a file never changes under its name: browsers and the CDN
+	# keep it for a year and never ask again. A name that is not there (an old
+	# chunk asked for after a deploy) is a plain 404, never the page below
+	# cached for a year in its place. The image holds a Brotli and a gzip copy
+	# of each, made at build time, served to browsers that take them.
+	handle /app/assets/* {
+		@built file
+		header @built Cache-Control "public, max-age=31536000, immutable"
+		file_server {
+			precompressed br gzip
+		}
+	}
+
 	# The single-page admin application. Any unknown path under /app falls
 	# back to its index so client-side routing works on a hard refresh.
+	#
+	# The page itself is checked on every visit (a 304 when unchanged), so a
+	# deploy reaches everyone at once and names the new files.
 	#
 	# The bundle is built with base "/app/" and the router with basename
 	# "/app", so every asset URL it emits already carries the prefix.
 	handle /app/* {
+		header Cache-Control "no-cache"
 		try_files {path} /app/index.html
-		file_server
+		file_server {
+			precompressed br gzip
+		}
 	}
 
 	# Everything else is Laravel.

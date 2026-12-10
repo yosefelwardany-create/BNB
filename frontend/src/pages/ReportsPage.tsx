@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api, ApiError } from '@/api/client'
+import { FRESH } from '@/api/queries'
 import type { Money, ReportColumn, ReportDefinition, ReportRun } from '@/api/types'
 import { QueryState } from '@/components/QueryState'
 import { ReportSchedules } from '@/components/ReportSchedules'
@@ -40,6 +41,8 @@ export function ReportsPage() {
   const catalogue = useQuery({
     queryKey: ['reports'],
     queryFn: () => api.get<{ data: ReportDefinition[] }>('reports'),
+    // The catalogue of reports is fixed by the release, not by anybody's work.
+    staleTime: FRESH.reference,
   })
 
   const reports = catalogue.data?.data ?? []

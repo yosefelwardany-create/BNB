@@ -26,6 +26,20 @@ class AccessControl
     /** @var array<string, list<string>> in-request memoisation */
     private array $memo = [];
 
+    /**
+     * Memberships already read in this request, by user, organization and
+     * whether roles and permissions were loaded with them.
+     *
+     * Several checks in one request ask for the same membership (the
+     * permission check, the property restriction, the page itself), and each
+     * was a separate round trip to a database measured at well over a hundred
+     * milliseconds away. Cleared with the rest of the memo, and before every
+     * queued job.
+     *
+     * @var array<string, Membership|null>
+     */
+    private array $memberships = [];
+
     public function __construct(private readonly TenantContext $tenancy) {}
 
     /**
@@ -129,12 +143,38 @@ class AccessControl
             return null;
         }
 
-        return Membership::query()
+        $key = $user->getKey().':'.$organizationId;
+
+        if ($withPermissions && array_key_exists($key.':full', $this->memberships)) {
+            return $this->memberships[$key.':full'];
+        }
+
+        // A membership read with its permissions serves a plain read too.
+        if (! $withPermissions) {
+            foreach ([$key.':full', $key] as $known) {
+                if (array_key_exists($known, $this->memberships)) {
+                    return $this->memberships[$known];
+                }
+            }
+        }
+
+        $membership = Membership::query()
             ->withoutGlobalScope('organization')
             ->when($withPermissions, fn ($query) => $query->with(['roles.permissions', 'permissionOverrides']))
             ->where('user_id', $user->getKey())
             ->where('organization_id', $organizationId)
             ->first();
+
+        return $this->memberships[$withPermissions ? $key.':full' : $key] = $membership;
+    }
+
+    /**
+     * Remember a membership the request has already read, so the checks that
+     * follow do not read it again.
+     */
+    public function rememberMembership(User $user, Organization $organization, ?Membership $membership): void
+    {
+        $this->memberships[$user->getKey().':'.$organization->getKey()] = $membership;
     }
 
     /**
@@ -170,6 +210,7 @@ class AccessControl
         Cache::forget($this->cacheKey($membership));
         Cache::forget($this->cacheKey($membership).':properties');
         $this->memo = [];
+        $this->memberships = [];
     }
 
     /**
@@ -194,6 +235,7 @@ class AccessControl
         Cache::forever($this->versionKey($id), $this->version($id) + 1);
 
         $this->memo = [];
+        $this->memberships = [];
     }
 
     /**
@@ -203,6 +245,7 @@ class AccessControl
     public function flushMemo(): void
     {
         $this->memo = [];
+        $this->memberships = [];
     }
 
     /**

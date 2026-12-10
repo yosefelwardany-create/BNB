@@ -3,6 +3,7 @@ import { BookOpen, RefreshCw, ShieldAlert } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type { PropertyDocument } from '@/api/types'
 import { Chip } from '@/components/Chip'
+import { LinkChip } from '@/components/LinkChip'
 import { formatMoment } from '@/lib/datetime'
 
 /**
@@ -93,9 +94,9 @@ export function AgentKnowledge({
             <div key={document.id} className="stack bordered p-2">
               <div className="row row--between">
                 <span className="stack stack--tight">
-                  <a href={document.url} target="_blank" rel="noopener noreferrer">
-                    <strong>{document.label}</strong>
-                  </a>
+                  {/* The document's own title when the read found one, with the
+                      whole address on hover rather than in the row. */}
+                  <LinkChip url={document.url} title={document.title ?? document.label} />
                   <span className="small faint">
                     {document.fetched_at !== null
                       ? `Read ${formatMoment(document.fetched_at)}`

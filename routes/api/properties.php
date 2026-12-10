@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Agents\PropertyAgentController;
 use App\Http\Controllers\Api\V1\Agents\PropertyKnowledgeController;
+use App\Http\Controllers\Api\V1\Agents\ReplyExampleController;
 use App\Http\Controllers\Api\V1\Properties\AmenityController;
 use App\Http\Controllers\Api\V1\Properties\CancellationPolicyController;
 use App\Http\Controllers\Api\V1\Properties\ListingController;
@@ -217,6 +218,14 @@ Route::prefix('properties/{property}/agent')->name('properties.agent.')->group(f
     // privileged question.
     Route::get('activity', [PropertyAgentController::class, 'activity'])
         ->middleware('permission:properties.view')->name('activity');
+
+    // How staff answered guests the agent handed over, kept so it answers the
+    // next similar message the same way. Seeing them is seeing the property;
+    // deleting one changes how the agent answers.
+    Route::get('reply-examples', [ReplyExampleController::class, 'index'])
+        ->middleware('permission:properties.view')->name('reply-examples.index');
+    Route::delete('reply-examples/{example}', [ReplyExampleController::class, 'destroy'])
+        ->middleware(['permission:properties.update', 'throttle:60,1'])->name('reply-examples.destroy');
 
     /*
      * Things the agent proposes to do.

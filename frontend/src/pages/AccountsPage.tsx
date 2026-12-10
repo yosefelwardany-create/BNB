@@ -18,6 +18,7 @@ import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
 import { useAuth } from '@/lib/auth'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { toast } from '@/lib/toast'
+import { useDebouncedValue } from '@/lib/useDebouncedValue'
 
 const CURRENCIES = [
   'AED', 'AUD', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'EGP', 'EUR',
@@ -166,11 +167,13 @@ function Clients() {
   const [creating, setCreating] = useState(false)
   const [lifecycle, setLifecycle] = useState<Lifecycle | null>(null)
 
+  // Asked for once typing pauses, not once per keystroke.
+  const term = useDebouncedValue(search.trim())
   const list = useQuery({
-    queryKey: ['platform-organizations', { search, status, page }],
+    queryKey: ['platform-organizations', { search: term, status, page }],
     queryFn: () =>
       api.get<Paginated<PlatformTenant>>('platform/organizations', {
-        search: search || undefined,
+        search: term || undefined,
         status: status || undefined,
         page,
         per_page: 25,
@@ -801,10 +804,11 @@ function Administrators() {
       api.get<{ data: PlatformUser[] }>('platform/users', { platform_admins_only: true, per_page: 100 }),
   })
 
+  const lookup = useDebouncedValue(search.trim())
   const candidates = useQuery({
-    queryKey: ['platform-users', { search }],
-    queryFn: () => api.get<{ data: PlatformUser[] }>('platform/users', { search, per_page: 10 }),
-    enabled: search.trim().length >= 3,
+    queryKey: ['platform-users', { search: lookup }],
+    queryFn: () => api.get<{ data: PlatformUser[] }>('platform/users', { search: lookup, per_page: 10 }),
+    enabled: lookup.length >= 3,
   })
 
   const update = useMutation({

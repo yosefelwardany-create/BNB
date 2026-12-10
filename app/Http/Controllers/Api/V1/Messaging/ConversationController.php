@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Messaging;
 
+use App\Domain\Agents\Models\ReplySuggestion;
 use App\Domain\Agents\Services\BotReplyDiagnosis;
+use App\Domain\Agents\Services\ReplySuggestions;
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Channels\Support\GoLive;
 use App\Domain\Messaging\Models\Conversation;
@@ -28,6 +30,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * The unified inbox.
@@ -53,7 +57,7 @@ class ConversationController extends Controller
             'guest:id,organization_id,first_name,last_name,display_name,email,phone,language',
             'owner',
             'property:id,organization_id,name,internal_name,timezone',
-            'reservation:id,organization_id,confirmation_code,status,check_in_date,check_out_date',
+            'reservation:id,organization_id,confirmation_code,source,external_reservation_id,external_confirmation_code,status,check_in_date,check_out_date',
             'assignee',
         ]);
 
@@ -256,7 +260,7 @@ class ConversationController extends Controller
 
         $rows = $this->visible()
             ->needsAttention(GoLive::at())
-            ->with(['property:id,name', 'guest:id,display_name'])
+            ->with(['property:id,name', 'guest:id,display_name', 'reservation:id,confirmation_code'])
             ->orderByRaw('COALESCE(needs_human_at, last_inbound_at) ASC')
             ->limit(20)
             ->get();
@@ -295,7 +299,7 @@ class ConversationController extends Controller
                     'kind' => $kind,
                     'label' => $label,
                     'reason' => $conversation->needs_human_reason ?? $topicReason,
-                    'guest' => $conversation->guest?->display_name ?? $conversation->subject,
+                    'guest' => $conversation->displayTitle(),
                     'property' => $conversation->property?->name,
                     'waiting_since' => $since?->toIso8601String(),
                     'minutes_waiting' => $since === null ? null : (int) $since->diffInMinutes($now),
@@ -362,7 +366,14 @@ class ConversationController extends Controller
             'saved_reply_id' => ['sometimes', 'nullable', 'string', 'exists:saved_replies,id'],
             'transport' => ['sometimes', 'nullable', 'string', 'max:24'],
             'attachments' => ['sometimes', 'array'],
+            // Sent with the agent's suggestions on screen: which ones, and
+            // which of the three was picked (none, if the person wrote their
+            // own). Recorded once the send has an outcome.
+            'suggestion_id' => ['sometimes', 'nullable', 'string', 'max:26'],
+            'picked_index' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:'.(ReplySuggestion::COUNT - 1)],
         ]);
+
+        $suggestion = isset($data['template_id']) ? null : $this->suggestionFor($conversation, $data);
 
         if (isset($data['template_id'])) {
             $template = MessageTemplate::query()->findOrFail($data['template_id']);
@@ -373,12 +384,26 @@ class ConversationController extends Controller
                 SavedReply::query()->find($data['saved_reply_id'])?->recordUse();
             }
 
-            $message = $this->conversations->send($conversation, [
-                'body' => $data['body'],
-                'subject' => $data['subject'] ?? null,
-                'transport' => $data['transport'] ?? null,
-                'attachments' => $data['attachments'] ?? null,
-            ]);
+            try {
+                $message = $this->conversations->send($conversation, [
+                    'body' => $data['body'],
+                    'subject' => $data['subject'] ?? null,
+                    'transport' => $data['transport'] ?? null,
+                    'attachments' => $data['attachments'] ?? null,
+                ]);
+            } catch (Throwable $exception) {
+                if ($suggestion !== null) {
+                    app(ReplySuggestions::class)->recordSend($suggestion, $data['picked_index'] ?? null, (string) $data['body'], null, $exception, $this->currentUser());
+                }
+
+                throw $exception;
+            }
+
+            // After the outcome is on the message, never before: the record
+            // says what happened, not what was meant to.
+            if ($suggestion !== null) {
+                app(ReplySuggestions::class)->recordSend($suggestion, $data['picked_index'] ?? null, (string) $data['body'], $message->refresh(), null, $this->currentUser());
+            }
         }
 
         $delivery = $message->metadata['delivery'] ?? [];
@@ -392,6 +417,42 @@ class ConversationController extends Controller
                 ? ($delivery['reason'] ?? 'This message was recorded but not delivered.')
                 : null,
         ], 201);
+    }
+
+    /**
+     * The suggestions this reply was sent with, if any: this conversation's,
+     * still on offer, and with the picked one among them.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws ValidationException
+     */
+    private function suggestionFor(Conversation $conversation, array $data): ?ReplySuggestion
+    {
+        if (! isset($data['suggestion_id'])) {
+            return null;
+        }
+
+        $suggestion = ReplySuggestion::query()
+            ->where('conversation_id', $conversation->getKey())
+            ->whereKey($data['suggestion_id'])
+            ->first();
+
+        if ($suggestion === null) {
+            throw ValidationException::withMessages(['suggestion_id' => 'Those suggestions belong to another conversation.']);
+        }
+
+        // Already answered from, or put away: the reply goes out as any other
+        // would, and is not recorded against them a second time.
+        if ($suggestion->status !== ReplySuggestion::STATUS_READY) {
+            return null;
+        }
+
+        if (isset($data['picked_index']) && ! array_key_exists((int) $data['picked_index'], $suggestion->texts())) {
+            throw ValidationException::withMessages(['picked_index' => 'That suggestion is not one of those offered.']);
+        }
+
+        return $suggestion;
     }
 
     /**

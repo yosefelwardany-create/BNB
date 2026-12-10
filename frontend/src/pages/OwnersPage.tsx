@@ -10,6 +10,7 @@ import { RecordDialog } from '@/components/RecordDialog'
 import { useRecordDialog } from '@/lib/useRecordDialog'
 import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
 import { useAuth } from '@/lib/auth'
+import { useDebouncedValue } from '@/lib/useDebouncedValue'
 
 const AGREEMENT_FIELDS: FieldSpec[] = [
   { name: 'name', label: 'Name', type: 'text', required: true },
@@ -105,11 +106,13 @@ export function OwnersPage() {
     },
   })
 
+  // Asked for once typing pauses, not once per keystroke.
+  const term = useDebouncedValue(search.trim())
   const list = useQuery({
-    queryKey: ['owners', { search, page }],
+    queryKey: ['owners', { search: term, page }],
     queryFn: () =>
       api.get<Paginated<Owner>>('owners', {
-        search: search || undefined,
+        search: term || undefined,
         page,
         per_page: 25,
       }),

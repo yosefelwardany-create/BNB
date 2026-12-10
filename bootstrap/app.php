@@ -1,6 +1,7 @@
 <?php
 
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
+use App\Http\Middleware\AddServerTiming;
 use App\Http\Middleware\AssignRequestId;
 use App\Http\Middleware\AuthenticateApiKey;
 use App\Http\Middleware\EnsureClientReadOnly;
@@ -65,6 +66,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->api(prepend: [
+            // First, so its timing covers everything after it.
+            AddServerTiming::class,
             AssignRequestId::class,
             // A tenant-scoped read with no account context is refused for the
             // whole request, whichever route it reaches.
@@ -82,6 +85,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(prepend: [
             AssignRequestId::class,
         ]);
+
+        // A signed-out call to the API is answered 401, whatever it accepts.
+        // Without this, one that did not ask for JSON was sent to a "login"
+        // route this app does not have, and got a 500 instead. People sign in
+        // at the app's own page.
+        $middleware->redirectGuestsTo(fn (Request $request): ?string => $request->is('api/*') ? null : '/app/login');
 
         /*
          * The visitor's own address, not the router's.

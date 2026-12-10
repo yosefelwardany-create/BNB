@@ -28,6 +28,7 @@ import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
 import { Segmented } from '@/components/Segmented'
 import { formatMoney } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
+import { useDebouncedValue } from '@/lib/useDebouncedValue'
 
 // The API's own list, so the interface cannot offer a type the server refuses.
 const PROPERTY_TYPES = [
@@ -196,11 +197,13 @@ export function PropertiesPage() {
     }
   }
 
+  // Asked for once typing pauses, not once per keystroke.
+  const term = useDebouncedValue(search.trim())
   const query = useQuery({
-    queryKey: ['properties', { search, page }],
+    queryKey: ['properties', { search: term, page }],
     queryFn: () =>
       api.get<Paginated<Property>>('properties', {
-        search: search || undefined,
+        search: term || undefined,
         page,
         per_page: 25,
       }),

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { motion } from 'motion/react'
 import {
   ArrowRight,
   CalendarDays,
@@ -13,15 +12,17 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
-import { api } from '@/api/client'
-import type { Paginated, Reservation } from '@/api/types'
+import { arrivalsQuery, unpaidQuery } from '@/api/queries'
 import { AttentionCard } from '@/components/AttentionCard'
 import { Chip } from '@/components/Chip'
 import { CountUp } from '@/components/CountUp'
-import { QueryState } from '@/components/QueryState'
+import { QueryState, TableSkeleton, ValueSkeleton } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
-import { addCalendarDays, dateInTimezone, formatDate, formatMoney } from '@/lib/format'
+import { addCalendarDays, formatDate, formatMoney } from '@/lib/format'
 import { formatClock } from '@/lib/datetime'
+import { useToday } from '@/lib/useNow'
+import { usePrefetchRoute } from '@/routes/prefetch'
+import { usePreloadIntent } from '@/routes/usePreloadIntent'
 
 /**
  * The operational overview: who is arriving, who is leaving, and what is owed.
@@ -32,39 +33,12 @@ import { formatClock } from '@/lib/datetime'
  */
 export function DashboardPage() {
   const { session, can } = useAuth()
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const today = dateInTimezone(now, session?.organization?.timezone ?? 'UTC')
+  const today = useToday(session?.organization?.timezone ?? 'UTC')
   const horizon = addCalendarDays(today, 6)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
 
-  const arrivals = useQuery({
-    queryKey: ['reservations', 'arrivals', today],
-    queryFn: () =>
-      api.get<Paginated<Reservation>>('reservations', {
-        from: today,
-        to: horizon,
-        status: 'confirmed,checked_in',
-        sort: 'check_in_date',
-        per_page: 50,
-      }),
-    enabled: can('reservations.view'),
-  })
-
-  const unpaid = useQuery({
-    queryKey: ['reservations', 'unpaid'],
-    queryFn: () =>
-      api.get<Paginated<Reservation>>('reservations', {
-        unpaid_only: true,
-        status: 'confirmed,checked_in,checked_out',
-        sort: 'check_in_date',
-        per_page: 20,
-      }),
-    enabled: can('reservations.view'),
-  })
+  const arrivals = useQuery({ ...arrivalsQuery(today), enabled: can('reservations.view') })
+  const unpaid = useQuery({ ...unpaidQuery(), enabled: can('reservations.view') })
 
   const arriving = (arrivals.data?.data ?? []).filter((r) => r.stay.check_in_date >= today && r.stay.check_in_date <= horizon)
   const departing = (arrivals.data?.data ?? []).filter((r) => r.stay.check_out_date >= today && r.stay.check_out_date <= horizon)
@@ -114,13 +88,13 @@ export function DashboardPage() {
         <Kpi
           icon={LogIn}
           label="Arrivals, next 7 days"
-          value={arrivals.isLoading ? '—' : arriving.length}
+          value={arrivals.isLoading ? null : arriving.length}
           series={week.map((day) => day.in)}
         />
         <Kpi
           icon={LogOut}
           label="Departures, next 7 days"
-          value={arrivals.isLoading ? '—' : departing.length}
+          value={arrivals.isLoading ? null : departing.length}
           series={week.map((day) => day.out)}
         />
         <Kpi
@@ -128,10 +102,10 @@ export function DashboardPage() {
           label="Outstanding balances"
           value={
             unpaid.isLoading
-              ? '—'
+              ? null
               : owedCurrencies.size > 1 ? 'Multiple currencies' : formatMoney({ amount: 0, currency, formatted: String(totalOwed) })
           }
-          meta={`${owed.length} booking(s)`}
+          meta={unpaid.isLoading ? undefined : `${owed.length} booking(s)`}
         />
       </div>
 
@@ -167,17 +141,13 @@ export function DashboardPage() {
                 </span>
                 <span className="week__date">{date.getDate()}</span>
                 <span className="week__bars" aria-hidden="true">
-                  <motion.span
-                    className="week__bar week__bar--in"
-                    initial={{ scaleY: 0 }}
-                    animate={{ scaleY: day.in / busiest }}
-                    transition={{ delay: 0.2 + index * 0.05, type: 'spring', stiffness: 140, damping: 18 }}
+                  <span
+                    className="week__bar week__bar--in grow-bar"
+                    style={{ transform: `scaleY(${day.in / busiest})`, animationDelay: `${200 + index * 50}ms` }}
                   />
-                  <motion.span
-                    className="week__bar week__bar--out"
-                    initial={{ scaleY: 0 }}
-                    animate={{ scaleY: day.out / busiest }}
-                    transition={{ delay: 0.25 + index * 0.05, type: 'spring', stiffness: 140, damping: 18 }}
+                  <span
+                    className="week__bar week__bar--out grow-bar"
+                    style={{ transform: `scaleY(${day.out / busiest})`, animationDelay: `${250 + index * 50}ms` }}
                   />
                 </span>
                 <span className="week__counts">
@@ -203,6 +173,7 @@ export function DashboardPage() {
 
           <QueryState
             isLoading={arrivals.isLoading}
+            skeleton={<TableSkeleton rows={4} columns={4} />}
             error={arrivals.error}
             isEmpty={shownArrivals.length === 0}
             emptyTitle={selectedDay === null ? 'No arrivals in the next week' : 'Nobody arrives that day'}
@@ -260,6 +231,7 @@ export function DashboardPage() {
 
           <QueryState
             isLoading={unpaid.isLoading}
+            skeleton={<TableSkeleton rows={4} columns={3} />}
             error={unpaid.error}
             isEmpty={owed.length === 0}
             emptyTitle="Nothing outstanding"
@@ -370,11 +342,7 @@ function Hero({
           {actions
             .filter((action) => action.allowed)
             .map((action) => (
-              <Link key={action.to} to={action.to} className="hero__action">
-                <action.icon size={16} aria-hidden />
-                {action.label}
-                <ArrowRight size={14} className="hero__action-arrow" aria-hidden />
-              </Link>
+              <HeroAction key={action.to} to={action.to} label={action.label} icon={action.icon} />
             ))}
         </nav>
       </div>
@@ -387,6 +355,20 @@ function Hero({
   )
 }
 
+/** A quick link that gets its screen ready while the pointer rests on it. */
+function HeroAction({ to, label, icon: Icon }: { to: string; label: string; icon: LucideIcon }) {
+  const prefetchRoute = usePrefetchRoute()
+  const intent = usePreloadIntent((withData) => prefetchRoute(to, withData))
+
+  return (
+    <Link to={to} className="hero__action" {...intent}>
+      <Icon size={16} aria-hidden />
+      {label}
+      <ArrowRight size={14} className="hero__action-arrow" aria-hidden />
+    </Link>
+  )
+}
+
 function Kpi({
   icon: Icon,
   label,
@@ -396,7 +378,8 @@ function Kpi({
 }: {
   icon: LucideIcon
   label: string
-  value: string | number
+  /** Null while it is on its way. */
+  value: string | number | null
   meta?: string
   series?: number[]
 }) {
@@ -414,18 +397,24 @@ function Kpi({
         <div className="row row--between" style={{ alignItems: 'flex-end' }}>
           <div>
             <div className="stat__value">
-              <CountUp value={value} />
+              {value === null ? (
+                <>
+                  <span className="sr-only">Loading…</span>
+                  <ValueSkeleton width="2.5ch" />
+                </>
+              ) : (
+                <CountUp value={value} />
+              )}
             </div>
             {meta !== undefined && <div className="stat__meta">{meta}</div>}
           </div>
           {series !== undefined && (
             <div className="sparkbars" aria-hidden="true">
               {series.map((point, index) => (
-                <motion.span
+                <span
                   key={index}
-                  initial={{ scaleY: 0 }}
-                  animate={{ scaleY: Math.max(0.08, point / peak) }}
-                  transition={{ delay: 0.3 + index * 0.04, type: 'spring', stiffness: 160, damping: 16 }}
+                  className="grow-bar"
+                  style={{ transform: `scaleY(${Math.max(0.08, point / peak)})`, animationDelay: `${300 + index * 40}ms` }}
                 />
               ))}
             </div>

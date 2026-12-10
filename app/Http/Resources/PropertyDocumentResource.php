@@ -33,6 +33,9 @@ class PropertyDocumentResource extends JsonResource
             'id' => $document->getKey(),
             'kind' => $document->kind,
             'label' => $document->label(),
+            // The document's own title when one is known, and null otherwise,
+            // so a screen can tell a real title from the generic label above.
+            'title' => $document->title ?: null,
             'url' => $document->url,
 
             'status' => $document->status,

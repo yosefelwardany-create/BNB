@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Domain\Audit\Services\AuditLogger;
 use App\Domain\Properties\Services\LocationTimezone;
+use App\Domain\Users\Models\PersonalAccessToken;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
 use App\Domain\Users\Support\PermissionRegistry;
@@ -19,9 +20,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -39,6 +42,11 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureModels();
+        // Sign-in tokens that do not write "last used" on every request.
+        Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+        // A queue worker runs many jobs in one process; what one job learned
+        // about a member's access is not the next one's to reuse.
+        Queue::before(fn () => $this->app->make(AccessControl::class)->flushMemo());
         $this->configureMorphMap();
         $this->configureGate();
         $this->configureUrls();

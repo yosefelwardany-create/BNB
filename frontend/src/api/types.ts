@@ -1739,7 +1739,15 @@ export interface PropertyHelper {
 export interface AgentActivity {
   id: string
   property_id: string
-  kind: 'asked' | 'answered' | 'drafted' | 'held' | 'failed' | 'expired'
+  kind:
+    | 'asked'
+    | 'answered'
+    | 'drafted'
+    | 'held'
+    | 'acted'
+    | 'failed'
+    | 'expired'
+    | 'learned_from_reply'
   summary: string
   detail: Record<string, unknown> | null
   agent_name: string | null
@@ -1747,7 +1755,45 @@ export interface AgentActivity {
   occurred_at: string | null
   ask_id: string | null
   reservation_id: string | null
+  /** The thread it happened in, and a link to it there. */
+  conversation_id?: string | null
+  url?: string | null
   actor?: string | null
+}
+
+/**
+ * Three replies the agent prepared for a guest message it did not answer.
+ *
+ * `options` is empty unless `status` is `ready`. `answered` is true once a
+ * person has replied to the guest since, so the cards would only be offering
+ * to answer the same question twice. Nothing here was sent: a suggestion
+ * reaches a guest only through the conversation's send, after a click.
+ */
+export interface ReplySuggestions {
+  id: string
+  conversation_id: string
+  guest_message_id: string
+  status: 'pending' | 'ready' | 'failed' | 'used' | 'dismissed'
+  trigger: 'held' | 'failed' | 'handed_off'
+  options: string[]
+  error: string | null
+  /** Composed locally rather than by a model. */
+  is_simulated: boolean
+  generated_at: string | null
+  answered: boolean
+  attempts: number
+  can_regenerate: boolean
+}
+
+/** How staff answered a guest, kept for the agent to follow next time. */
+export interface AgentReplyExample {
+  id: string
+  guest_text: string
+  staff_text: string
+  topics: string[]
+  conversation_id: string | null
+  created_by: string | null
+  created_at: string | null
 }
 
 /**
@@ -1781,6 +1827,8 @@ export interface PropertyDocument {
   id: string
   kind: string
   label: string
+  /** The document's own title when one is known; `label` falls back to a generic name. */
+  title?: string | null
   url: string
   status: 'pending' | 'ok' | 'unreachable' | 'forbidden' | 'empty' | 'refused'
   is_usable: boolean
@@ -2432,4 +2480,90 @@ export interface ReservationHistoryEntry {
 export interface ReservationHistory {
   data: ReservationHistoryEntry[]
   meta: { backfill: { status: 'read' | 'recent' | 'unsupported' | 'no_booking_id' | 'failed'; message: string | null; added: number } }
+}
+
+/*
+ * The Agents hub: every agent at once.
+ */
+
+/**
+ * The one word on an agent's card, decided by the server in this order: a
+ * guest waiting on a person, then switched off, then replying on its own, then
+ * drafting only. See `AgentRoster::status`.
+ */
+export type AgentHubStatus = 'on' | 'off' | 'drafting_only' | 'needs_attention'
+
+/** A conversation handed to a person. A first name and an initial, never a contact detail. */
+export interface AgentThreadItem {
+  conversation_id: string
+  guest: string | null
+  reason: string | null
+  at: string
+}
+
+/** Knowledge the agent would like to learn, waiting for a yes. */
+export interface AgentApprovalItem {
+  proposal_id: string
+  topic: string
+  summary: string | null
+  at: string | null
+}
+
+export interface AgentNotableBlock<T> {
+  /** Every one waiting, however many `items` carries. */
+  count: number
+  /** The newest few. Empty when the caller may not read the inbox. */
+  items: T[]
+}
+
+export interface AgentNotable {
+  held: AgentNotableBlock<AgentThreadItem>
+  errors: AgentNotableBlock<AgentThreadItem>
+  handoffs: AgentNotableBlock<AgentThreadItem>
+  approvals: AgentNotableBlock<AgentApprovalItem>
+  total: number
+}
+
+export interface AgentHubEntry {
+  property_id: string
+  property: { id: string; name: string; city: string | null; status: string }
+  /** What its operator calls it; null until somebody names it. */
+  name: string | null
+  initial: string | null
+  avatar: string | null
+  avatar_url: string | null
+  enabled: boolean
+  /** The switch, which is not the same as replying: see `replies_on_its_own`. */
+  automatic_replies: boolean
+  auto_send: string[]
+  replies_on_its_own: boolean
+  /** Why a switched-on automatic reply is not replying, when it is not. */
+  auto_reply_blocker: string | null
+  provider: { key: string; name: string; is_default: boolean }
+  status: AgentHubStatus
+  notable: AgentNotable
+}
+
+export type AgentSwitchKey = 'enabled' | 'automatic_guest_replies'
+
+export interface AgentHubResponse {
+  data: AgentHubEntry[]
+  meta: {
+    inbox_items_visible: boolean
+    switches: { key: AgentSwitchKey; label: string }[]
+  }
+}
+
+/** One agent's answer to a switch flipped on several. */
+export interface AgentSwitchResult {
+  property_id: string
+  name: string | null
+  ok: boolean
+  changed: boolean
+  reason: string | null
+}
+
+export interface AgentSwitchResponse {
+  data: AgentSwitchResult[]
+  meta: { setting: AgentSwitchKey; value: boolean; changed: number; refused: number }
 }

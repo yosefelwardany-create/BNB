@@ -6,6 +6,7 @@ namespace App\Domain\Channels\Services;
 
 use App\Domain\Channels\Models\ChannelAccount;
 use App\Domain\Channels\Models\ChannelListing;
+use App\Domain\Guests\Support\GuestName;
 use App\Domain\Integrations\DataObjects\ChannelMessagePayload;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
@@ -122,6 +123,14 @@ class ChannelMessageImporter
                 // Already counted, and more precisely, where the decision was
                 // made. Counting again here would double every one of them.
                 return null;
+            }
+
+            // A guest the booking or inquiry knew only as "Guest" takes the
+            // name the channel calls them: their own name on their message, or
+            // the conversation's title.
+            if ($conversation->guest_id !== null) {
+                $conversation->loadMissing('guest');
+                GuestName::fill($conversation->guest, ($fromGuest ? $payload->senderName : null) ?? ($payload->attachments['guest_name'] ?? null));
             }
 
             if ($this->alreadyInHistory($conversation, $payload, $fromGuest)) {

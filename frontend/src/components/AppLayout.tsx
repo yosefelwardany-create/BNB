@@ -1,8 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { api } from '@/api/client'
-import type { InboxSummary } from '@/api/types'
+import { INBOX_POLL_MS, inboxSummaryQuery } from '@/api/queries'
 import {
   BadgePercent,
   Bot,
@@ -39,6 +38,7 @@ import type { Command } from '@/components/CommandPalette'
 import { Shell } from '@/components/Shell'
 import { initials } from '@/lib/format'
 import { DEFAULT_DISPLAY } from '@/lib/datetime'
+import { usePrefetchRoute } from '@/routes/prefetch'
 
 interface NavItem {
   to: string
@@ -51,6 +51,7 @@ interface NavItem {
   end?: boolean
   badge?: { count: number; label: string }
   keywords?: string
+  preload?: (withData: boolean) => void
 }
 
 /**
@@ -165,19 +166,20 @@ const STATUS_COLOURS: Record<string, string> = {
 export function AppLayout({ children }: { children: ReactNode }) {
   const { session, organizations, signOut, switchOrganization, canAny } = useAuth()
   const navigate = useNavigate()
+  const prefetchRoute = usePrefetchRoute()
 
   const isPlatformAdmin = session?.is_platform_admin === true
   const display = session?.user.display ?? DEFAULT_DISPLAY
 
   // Chats the agent handed to a person, on the Inbox link wherever somebody
   // is. Polled like the bell, so a hand-off is seen without opening the inbox.
+  // This is the only poller of the counts: the inbox page and the dashboard's
+  // attention card read the same cache entry.
   const readsInbox = canAny(['messages.view', 'messages.send'])
   const inboxSummary = useQuery({
-    queryKey: ['conversations', 'summary'],
-    queryFn: () => api.get<{ data: InboxSummary }>('conversations/summary'),
+    ...inboxSummaryQuery(),
     enabled: readsInbox && session?.organization != null,
-    refetchInterval: 60_000,
-    retry: false,
+    refetchInterval: INBOX_POLL_MS,
   })
   const needsHelp = inboxSummary.data?.data.needs_help ?? 0
 
@@ -190,11 +192,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
         return item.permissions === undefined || canAny(item.permissions)
       })
-      .map((item) =>
-        item.to === '/inbox' && needsHelp > 0
-          ? { ...item, badge: { count: needsHelp, label: `${needsHelp} conversation(s) the agent handed to a person` } }
-          : item,
-      ),
+      .map((item) => ({
+        ...item,
+        preload: (withData: boolean) => prefetchRoute(item.to, withData),
+        ...(item.to === '/inbox' && needsHelp > 0
+          ? { badge: { count: needsHelp, label: `${needsHelp} conversation(s) the agent handed to a person` } }
+          : {}),
+      })),
   })).filter((group) => group.items.length > 0)
 
   const organizationId = session?.organization?.id

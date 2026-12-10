@@ -9,6 +9,7 @@ use App\Domain\Agents\DataObjects\AgentBrief;
 use App\Domain\Agents\Enums\AgentAudience;
 use App\Domain\Integrations\Contracts\AIProviderInterface;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\Registries\AIProviderRegistry;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Properties\Models\Property;
@@ -37,6 +38,7 @@ class GuestAgent
         private readonly PropertyKnowledge $knowledge,
         private readonly AgentGates $gates,
         private readonly OperatorKnowledge $operator,
+        private readonly ReplyExamples $examples,
     ) {}
 
     /**
@@ -86,7 +88,7 @@ class GuestAgent
 
         $completion = $provider->draftReply(
             $context,
-            $this->instruction($brief, $intent, $withheld, $audience),
+            $this->instruction($brief, $intent, $withheld, $audience, $this->examplesFor($property, $question, $withheld, $audience)),
         );
 
         /*
@@ -119,6 +121,62 @@ class GuestAgent
             promptTokens: $completion->promptTokens,
             completionTokens: $completion->completionTokens,
         );
+    }
+
+    /**
+     * Several replies a person may choose from, for a message the agent did
+     * not answer itself.
+     *
+     * The same facts, gates on what it may know, instructions and examples as
+     * {@see answer()}, so the three are what this agent would have said, put
+     * three ways. One request and no classification: nothing here is sent, so
+     * there is no gate for a classification to feed. A held draft is offered
+     * to the agent to keep if it is good, never passed through as one of the
+     * three by itself.
+     *
+     * @param  list<array{role: string, body: string}>  $history
+     */
+    public function suggest(
+        Property $property,
+        string $question,
+        ?Reservation $reservation = null,
+        array $history = [],
+        ?string $guestName = null,
+        ?string $heldDraft = null,
+        int $count = 3,
+    ): AIReplySuggestions {
+        $brief = AgentBrief::fromSettings($property->settings);
+        $provider = $this->providerFor($property, $brief);
+        [$facts, $withheld, $stay] = $this->guestFacts($property, $reservation);
+
+        $context = new AIMessageContext(
+            messages: [...$history, ['role' => 'guest', 'body' => $question]],
+            reservation: $stay,
+            property: $facts,
+            guestName: $guestName,
+            guestLanguage: $brief->languages[0] ?? 'en',
+            organizationVoice: $this->voice($brief, $withheld),
+        );
+
+        $lines = [
+            $this->instruction($brief, null, $withheld, AgentAudience::Guest, $this->examplesFor($property, $question, $withheld, AgentAudience::Guest)),
+            sprintf(
+                'A member of staff is about to answer this guest, because you did not. Offer them exactly %d different replies '
+                .'to choose from. Each must be complete and ready to send as it stands, and answer only from the facts provided. '
+                .'Make them genuinely different: for example one that answers directly, one that is shorter, and one that asks '
+                .'the guest a question back or says what will be checked. Where a fact is missing, say it will be checked '
+                .'rather than guessing.',
+                $count,
+            ),
+        ];
+
+        if ($heldDraft !== null && trim($heldDraft) !== '') {
+            $lines[] = 'A reply was drafted earlier and held back for a person to read: '
+                .json_encode(trim($heldDraft), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+                .'. Keep it as one of the replies only if it answers the guest well; otherwise do better.';
+        }
+
+        return $provider->suggestReplies($context, implode("\n", $lines), $count);
     }
 
     /**
@@ -202,9 +260,10 @@ class GuestAgent
      */
     private function instruction(
         AgentBrief $brief,
-        string $intent,
+        ?string $intent,
         array $withheld,
         AgentAudience $audience = AgentAudience::Guest,
+        ?string $examples = null,
     ): string {
         $lines = $audience === AgentAudience::Operator
             ? [
@@ -242,11 +301,33 @@ class GuestAgent
                 .' Say that someone will send them, and why, without apologising at length.';
         }
 
-        if ($audience === AgentAudience::Guest) {
+        if ($audience === AgentAudience::Guest && $examples !== null) {
+            $lines[] = $examples;
+        }
+
+        if ($audience === AgentAudience::Guest && $intent !== null) {
             $lines[] = sprintf('The question appears to be about %s.', str_replace('_', ' ', $intent));
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * How staff answered messages like this one, for a guest's question only.
+     *
+     * Read after the facts were assembled and gated, like everything else the
+     * question touches: what is withheld from this guest decides whether
+     * examples about getting in may be shown at all.
+     *
+     * @param  list<string>  $withheld
+     */
+    private function examplesFor(Property $property, string $question, array $withheld, AgentAudience $audience): ?string
+    {
+        if ($audience !== AgentAudience::Guest) {
+            return null;
+        }
+
+        return ReplyExamples::instruction($this->examples->similarTo($property, $question, arrivalWithheld: $withheld !== []));
     }
 
     /**

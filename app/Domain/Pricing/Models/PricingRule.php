@@ -129,6 +129,25 @@ class PricingRule extends BaseModel
             ->orderBy('id');
     }
 
+    /**
+     * Whether an active rule is one {@see scopeApplicableTo()} would read for
+     * the listing. The two must agree: the calendar grid reads all rules once
+     * and picks each listing's with this, where a quote reads them with the
+     * scope. A column the scope matches on is matched here the same way, and
+     * an empty value on the listing's side matches nothing, as in SQL.
+     */
+    public function couldApplyTo(Listing $listing): bool
+    {
+        $same = fn (mixed $ruleValue, mixed $listingValue): bool => $ruleValue === null
+            || ($listingValue !== null && (string) $ruleValue === (string) $listingValue);
+
+        return (bool) $this->is_active
+            && $same($this->property_id, $listing->property_id)
+            && $same($this->listing_id, $listing->getKey())
+            && $same($this->unit_type_id, $listing->unit_type_id)
+            && $same($this->portfolio_id, $listing->property?->portfolio_id);
+    }
+
     public function adjustmentAmount(string $currency): Money
     {
         return Money::of((int) $this->adjustment_value, $currency);

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Messaging\Models;
 
 use App\Domain\Guests\Models\Guest;
+use App\Domain\Guests\Support\GuestName;
 use App\Domain\Listings\Models\Listing;
+use App\Domain\Messaging\Support\ThreadTitle;
 use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Operations\Models\Team;
 use App\Domain\Owners\Models\Owner;
@@ -234,15 +236,43 @@ class Conversation extends BaseModel
         return (int) $this->last_inbound_at->diffInMinutes(now());
     }
 
+    /**
+     * What the thread is called in the inbox: a subject somebody gave it, else
+     * who it is with.
+     *
+     * The "Booking HB-…" subject the platform writes on a thread opened from a
+     * booking, and a bare "Guest", are not names: the guest's own name wins
+     * over them, and the internal code is shown only when no name exists at
+     * all, as "Guest · HB-000036".
+     */
     public function displayTitle(): string
     {
-        if (filled($this->subject)) {
-            return $this->subject;
+        $subject = trim((string) $this->subject);
+
+        if ($subject !== '' && ! ThreadTitle::isBookingLabel($subject) && ! GuestName::isPlaceholder($subject)) {
+            return $subject;
         }
 
-        return match ($this->participant_type) {
-            'owner' => $this->owner?->display_name ?? 'Owner',
-            default => $this->guest?->display_name ?? 'Guest',
-        };
+        if ($this->participant_type === 'owner') {
+            return $this->owner?->display_name ?? ($subject !== '' ? $subject : 'Owner');
+        }
+
+        // Loaded rather than lazily read: the inbox loads these up front, and
+        // anywhere else this is one query for one title.
+        if ($this->guest_id !== null) {
+            $this->loadMissing('guest');
+        }
+
+        $name = $this->guest?->display_name;
+
+        if (! GuestName::isPlaceholder($name)) {
+            return trim((string) $name);
+        }
+
+        if ($this->reservation_id !== null) {
+            $this->loadMissing('reservation');
+        }
+
+        return ThreadTitle::fallback($this->reservation?->confirmation_code);
     }
 }

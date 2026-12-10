@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, Clock, FlaskConical, Send, ShieldAlert } from 'lucide-react'
+import { BookOpen, Bot, Clock, Cpu, FlaskConical, Send, ShieldAlert, UserRound, Wrench } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type {
   AgentAnswer,
@@ -9,22 +9,38 @@ import type {
   AgentCapabilityKey,
   AgentConfiguration,
   AgentEvalRun,
+  AgentHubEntry,
+  AgentHubResponse,
   BotTestResult,
   Paginated,
-  Property,
+  PropertyDocument,
   Reservation,
 } from '@/api/types'
 import { AgentActionQueue } from '@/components/AgentActionQueue'
 import { AgentLearning } from '@/components/AgentLearning'
+import { AgentRoster } from '@/components/AgentRoster'
+import { AgentSectionNav, AgentStage } from '@/components/AgentStage'
 import { BotAvatarGlyph } from '@/components/BotAvatarGlyph'
 import { hasBotAvatar } from '@/lib/botAvatars'
 import { AgentActivityLog } from '@/components/AgentActivityLog'
+import { AgentReplyExamples } from '@/components/AgentReplyExamples'
 import { AgentKnowledge } from '@/components/AgentKnowledge'
+import { LinkField } from '@/components/LinkChip'
 import { PropertyKnowledgeBase } from '@/components/PropertyKnowledgeBase'
 import { AgentReply } from '@/components/AgentReply'
 import { Chip } from '@/components/Chip'
 import { PropertyHelpers } from '@/components/PropertyHelpers'
 import { QueryState } from '@/components/QueryState'
+import {
+  HUB_QUERY_KEY,
+  SECTIONS,
+  agentName,
+  invalidateAgents,
+  isSection,
+  jumpTo,
+  sectionId,
+  type AgentSection,
+} from '@/lib/agentHub'
 import { useAuth } from '@/lib/auth'
 import { formatClock } from '@/lib/datetime'
 
@@ -76,25 +92,41 @@ export function AgentsPage() {
   const mayConfigure = can('properties.update')
 
   /*
-   * Opened from a property card, which passes the property in the URL.
-   *
-   * Read as the initial value rather than synced: once somebody has used the
-   * picker on this screen, their choice wins over the link that brought them
-   * here. A URL that kept overriding it would make the picker feel broken.
+   * The chosen agent lives in the URL, so a link from a property card, an
+   * activity bubble or a colleague lands on the same agent, and a reload
+   * keeps it. With none named, or one this person cannot see, the first.
    */
-  const [searchParams] = useSearchParams()
-  const [propertyId, setPropertyId] = useState<string | null>(
-    () => searchParams.get('property'),
-  )
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  const properties = useQuery({
-    queryKey: ['properties', { for: 'agents' }],
-    queryFn: () =>
-      api.get<Paginated<Property>>('properties', { per_page: 100, status: 'active,draft,inactive' }),
+  const hub = useQuery({
+    queryKey: HUB_QUERY_KEY,
+    queryFn: () => api.get<AgentHubResponse>('agents'),
   })
 
-  const rows = properties.data?.data ?? []
-  const selected = rows.find((property) => property.id === propertyId) ?? rows[0] ?? null
+  const agents = hub.data?.data ?? []
+  const wanted = searchParams.get('property')
+  const selected = agents.find((agent) => agent.property_id === wanted) ?? agents[0] ?? null
+
+  const select = (propertyId: string) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.set('property', propertyId)
+      next.delete('section')
+
+      return next
+    })
+
+    /*
+     * On a phone the row of cards can push the stage below the fold, and
+     * choosing a card that changes nothing visible reads as a tap that missed.
+     */
+    requestAnimationFrame(() => {
+      const stage = document.getElementById('agent-stage')
+      if (stage !== null && stage.getBoundingClientRect().top > window.innerHeight * 0.7) {
+        stage.scrollIntoView?.({ block: 'start' })
+      }
+    })
+  }
 
   return (
     <>
@@ -108,42 +140,29 @@ export function AgentsPage() {
         </div>
       </div>
 
-      <div className="filters">
-        <div className="field">
-          <label className="field__label" htmlFor="agent-property">
-            Property
-          </label>
-          <select
-            id="agent-property"
-            value={selected?.id ?? ''}
-            onChange={(event) => setPropertyId(event.target.value)}
-          >
-            {rows.map((property) => (
-              <option key={property.id} value={property.id}>
-                {property.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
       <QueryState
-        isLoading={properties.isLoading}
-        error={properties.error}
-        isEmpty={rows.length === 0}
+        isLoading={hub.isLoading}
+        error={hub.error}
+        isEmpty={agents.length === 0}
         emptyTitle="No properties yet"
         emptyBody="An agent answers questions about a property, so there has to be one first."
       >
+        <AgentRoster
+          agents={agents}
+          selectedId={selected?.property_id ?? null}
+          onSelect={select}
+          mayConfigure={mayConfigure}
+          inboxItemsVisible={hub.data?.meta.inbox_items_visible ?? false}
+          switches={hub.data?.meta.switches ?? []}
+        />
+
         {selected !== null && (
-          <AgentPanels
-            key={selected.id}
-            property={selected}
+          <AgentWorkspace
+            key={selected.property_id}
+            agent={selected}
             mayConfigure={mayConfigure}
-            onSaved={() => {
-              void queryClient.invalidateQueries({ queryKey: ['agent', selected.id] })
-              void queryClient.invalidateQueries({ queryKey: ['properties'] })
-              void queryClient.invalidateQueries({ queryKey: ['property', selected.id] })
-            }}
+            inboxItemsVisible={hub.data?.meta.inbox_items_visible ?? false}
+            onSaved={() => invalidateAgents(queryClient, [selected.property_id])}
           />
         )}
       </QueryState>
@@ -151,82 +170,155 @@ export function AgentsPage() {
   )
 }
 
-function AgentPanels({
-  property,
+/**
+ * Everything about one agent: the stage, its sections, and the panels that
+ * were always on this screen, regrouped under the headings in the nav.
+ */
+function AgentWorkspace({
+  agent,
   mayConfigure,
+  inboxItemsVisible,
   onSaved,
 }: {
-  property: Property
+  agent: AgentHubEntry
   mayConfigure: boolean
+  inboxItemsVisible: boolean
   onSaved: () => void
 }) {
+  const propertyId = agent.property_id
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [teachRequest, setTeachRequest] = useState(0)
+
   const configuration = useQuery({
-    queryKey: ['agent', property.id],
-    queryFn: () => api.get<{ data: AgentConfiguration }>(`properties/${property.id}/agent`),
+    queryKey: ['agent', propertyId],
+    queryFn: () => api.get<{ data: AgentConfiguration }>(`properties/${propertyId}/agent`),
   })
 
   const data = configuration.data?.data
+  const loaded = data !== undefined
+  const section = searchParams.get('section')
+
+  /*
+   * A link that names a section ("the approvals for Alex") lands on it once
+   * the sections exist, then lets go of the URL, so choosing another section
+   * by hand afterwards is not dragged back on the next render.
+   */
+  useEffect(() => {
+    if (!loaded || !isSection(section)) return
+
+    jumpTo(section)
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('section')
+
+        return next
+      },
+      { replace: true },
+    )
+  }, [loaded, section, setSearchParams])
 
   return (
-    <QueryState isLoading={configuration.isLoading} error={configuration.error}>
-      {data !== undefined && (
-        <>
-          {!data.capabilities.provider.is_live && (
-            <div className="notice notice--warning" role="status">
-              <strong>{data.capabilities.provider.name} is not live.</strong>{' '}
-              {data.capabilities.provider.simulation_reason} Drafts below are composed locally, so
-              the gates are genuinely under test and the quality of the wording is not.
-            </div>
-          )}
+    <div className="agent-workspace">
+      <AgentStage
+        agent={agent}
+        configuration={data}
+        mayConfigure={mayConfigure}
+        inboxItemsVisible={inboxItemsVisible}
+        onJump={jumpTo}
+        onTeach={() => setTeachRequest((count) => count + 1)}
+      />
 
-          <BriefForm
-            property={property}
-            configuration={data}
-            mayConfigure={mayConfigure}
-            onSaved={onSaved}
-          />
+      <AgentSectionNav name={agentName(agent)} mayConfigure={mayConfigure} onJump={jumpTo} />
 
-          {mayConfigure && <Bench property={property} configuration={data} />}
+      <QueryState isLoading={configuration.isLoading} error={configuration.error}>
+        {data !== undefined && (
+          <>
+            {!data.capabilities.provider.is_live && (
+              <div className="notice notice--warning" role="status">
+                <strong>{data.capabilities.provider.name} is not live.</strong>{' '}
+                {data.capabilities.provider.simulation_reason} Drafts below are composed locally, so
+                the gates are genuinely under test and the quality of the wording is not.
+              </div>
+            )}
 
-          {/*
-            The two things an agent needs around it: who it escalates to when it
-            cannot fix something, and what it has already done. Below the bench
-            because they are read after a question rather than before one.
-          */}
-          {/*
-            Above the knowledge and the log because it is the only one of the
-            three that is waiting on the reader. A proposal nobody looks at
-            expires, and an expired proposal is a job somebody still has to do.
-          */}
-          <AgentActionQueue propertyId={property.id} />
-          {/*
-            What it proposes to learn from finished conversations. Beside the
-            queue because it is also waiting on a person, and above the
-            knowledge base because an approval writes there.
-          */}
-          <AgentLearning propertyId={property.id} />
-          <PropertyKnowledgeBase propertyId={property.id} mayEdit={mayConfigure} />
-          <AgentKnowledge propertyId={property.id} mayEdit={mayConfigure} />
-          <PropertyHelpers propertyId={property.id} mayEdit={mayConfigure} />
-          <AgentActivityLog propertyId={property.id} />
-        </>
-      )}
-    </QueryState>
+            <BriefForm
+              propertyId={propertyId}
+              name={agentName(agent)}
+              configuration={data}
+              mayConfigure={mayConfigure}
+              onSaved={onSaved}
+              teachRequest={teachRequest}
+            />
+
+            {/*
+              Waiting on the reader: a proposal nobody looks at expires, and an
+              expired proposal is a job somebody still has to do. What it
+              proposes to learn sits beside the queue because it is also
+              waiting on a person.
+            */}
+            <SettingsGroup section="approvals">
+              <AgentActionQueue propertyId={propertyId} />
+              <AgentLearning propertyId={propertyId} />
+            </SettingsGroup>
+
+            {mayConfigure && (
+              <SettingsGroup section="bench">
+                <Bench propertyId={propertyId} configuration={data} />
+              </SettingsGroup>
+            )}
+
+            <SettingsGroup section="activity">
+              {/* Beside the log that says when each was learned. */}
+              <AgentReplyExamples propertyId={propertyId} mayEdit={mayConfigure} />
+              <AgentActivityLog propertyId={propertyId} />
+            </SettingsGroup>
+          </>
+        )}
+      </QueryState>
+    </div>
+  )
+}
+
+/**
+ * One of the named parts of an agent's settings: where the nav lands.
+ *
+ * Focusable so the nav can move the focus here, and labelled by its own small
+ * heading, which is the same word the nav used to get here.
+ */
+function SettingsGroup({ section, children }: { section: AgentSection; children: ReactNode }) {
+  const id = sectionId(section)
+  const label = SECTIONS.find((entry) => entry.key === section)?.label ?? section
+
+  return (
+    <section id={id} className="agent-section" tabIndex={-1} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className="agent-section__title">
+        {label}
+      </h2>
+      {children}
+    </section>
   )
 }
 
 function BriefForm({
-  property,
+  propertyId,
+  name,
   configuration,
   mayConfigure,
   onSaved,
+  teachRequest,
 }: {
-  property: Property
+  propertyId: string
+  /** What the agent is called, for the save bar. */
+  name: string
   configuration: AgentConfiguration
   mayConfigure: boolean
   onSaved: () => void
+  /** Bumped by "Teach it" on the stage, which opens a new knowledge entry. */
+  teachRequest: number
 }) {
   const { brief, capabilities } = configuration
+  const formId = useId()
 
   // Held as text so a half-typed list is not repeatedly re-parsed under the
   // operator's fingers. Split on save.
@@ -265,6 +357,45 @@ function BriefForm({
   const [webhookToken, setWebhookToken] = useState('')
 
   /*
+   * The three settings the stage above can change without this form.
+   *
+   * Switched from a quick action, the agent's brief comes back from the server
+   * with the new value; copying it in here, only when the server's value moves,
+   * keeps a later "Save brief" from quietly switching it back, without
+   * throwing away anything else typed and not yet saved.
+   */
+  const [seen, setSeen] = useState({
+    enabled: brief.enabled,
+    automatic: brief.automatic_guest_replies ?? false,
+    provider: brief.provider ?? '',
+  })
+  const server = {
+    enabled: brief.enabled,
+    automatic: brief.automatic_guest_replies ?? false,
+    provider: brief.provider ?? '',
+  }
+
+  if (
+    server.enabled !== seen.enabled ||
+    server.automatic !== seen.automatic ||
+    server.provider !== seen.provider
+  ) {
+    if (server.enabled !== seen.enabled) setEnabled(server.enabled)
+    if (server.automatic !== seen.automatic) setAutomaticReplies(server.automatic)
+    if (server.provider !== seen.provider) setProvider(server.provider)
+    setSeen(server)
+  }
+
+  // The document's own title, once the agent has read it, names the chip.
+  const documents = useQuery({
+    queryKey: ['agent-documents', propertyId],
+    queryFn: () => api.get<{ data: PropertyDocument[] }>(`properties/${propertyId}/agent/documents`),
+  })
+  const knowledgeTitle =
+    (documents.data?.data ?? []).find((document) => document.url === knowledgeUrl.trim())?.title ?? null
+
+
+  /*
    * Testing the wire, separately from asking the agent a question.
    *
    * With several bots to connect, "it doesn't work" is the least useful thing a
@@ -273,12 +404,12 @@ function BriefForm({
    * dull question to the endpoint and reports what came back.
    */
   const test = useMutation({
-    mutationFn: () => api.post<{ data: BotTestResult }>(`properties/${property.id}/agent/test-bot`, {}),
+    mutationFn: () => api.post<{ data: BotTestResult }>(`properties/${propertyId}/agent/test-bot`, {}),
   })
 
   const save = useMutation({
     mutationFn: () =>
-      api.patch<{ data: AgentConfiguration }>(`properties/${property.id}/agent`, {
+      api.patch<{ data: AgentConfiguration }>(`properties/${propertyId}/agent`, {
         enabled,
         automatic_guest_replies: automaticReplies,
         persona,
@@ -309,538 +440,621 @@ function BriefForm({
 
   const error = save.error instanceof ApiError ? save.error : null
 
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    save.mutate()
+  }
+
   return (
-    <section className="card mb-3">
-      <header className="card__header row row--between">
-        <h2>
-          <Bot size={16} aria-hidden /> What this agent may be
-        </h2>
-        {brief.enabled ? (
-          <Chip label="On" colour="emerald" />
-        ) : (
-          <Chip label="Off — drafts only" colour="slate" />
-        )}
-      </header>
-
-      <form
-        className="card__body stack"
-        onSubmit={(event) => {
-          event.preventDefault()
-          save.mutate()
-        }}
-      >
-        {error !== null && (
-          <div className="notice notice--error" role="alert">
-            {error.message}
-          </div>
-        )}
-
-        <label>
-          <input
-            type="checkbox"
-            checked={enabled}
-            disabled={!mayConfigure}
-            onChange={(event) => setEnabled(event.target.checked)}
-          />
-          <span>
-            Turn this agent on.{' '}
-            <span className="small faint">
-              Off, it still drafts for a person to read. Automatic replies require the separate
-              option below and a selected subject.
-            </span>
-          </span>
-        </label>
-
-        {/*
-          Who this agent is, rather than how it works.
-
-          First, and outside the provider block, because it is what the property
-          card shows and what the people running these flats use to tell one
-          agent from another. It applies whatever is answering underneath.
-        */}
-        <div className="grid grid--2">
-          <div className="field">
-            <label className="field__label" htmlFor="agent-name">
-              What you call this agent
-            </label>
-            <input
-              id="agent-name"
-              type="text"
-              placeholder="Alex"
-              value={botName}
-              disabled={!mayConfigure}
-              onChange={(event) => setBotName(event.target.value)}
-            />
-            <p className="field__hint small faint">
-              Shown on the property card. With no picture, its first letter is the badge.
-            </p>
-          </div>
-
-          <fieldset className="field">
-            <legend className="field__label">Its face</legend>
-
-            <div className="avatar-picker">
-              {/* No face: the bot's initial, which is what an operator was
-                  already writing on a whiteboard. Offered first so clearing a
-                  choice is as easy as making one. */}
-              <button
-                type="button"
-                className={`avatar-picker__option${botAvatar === null ? ' is-chosen' : ''}`}
-                aria-pressed={botAvatar === null}
-                disabled={!mayConfigure}
-                title="Just the initial"
-                onClick={() => setBotAvatar(null)}
-              >
-                <span className="avatar-picker__initial" aria-hidden="true">
-                  {botName.trim() === '' ? '?' : botName.trim().charAt(0).toUpperCase()}
-                </span>
-                <span className="avatar-picker__name">Initial</span>
-              </button>
-
-              {capabilities.avatars
-                .filter((face) => hasBotAvatar(face.key))
-                .map((face) => (
-                  <button
-                    key={face.key}
-                    type="button"
-                    className={`avatar-picker__option${botAvatar === face.key ? ' is-chosen' : ''}`}
-                    aria-pressed={botAvatar === face.key}
-                    disabled={!mayConfigure}
-                    title={face.name}
-                    onClick={() => setBotAvatar(face.key)}
-                  >
-                    <BotAvatarGlyph avatar={face.key} size={44} />
-                    <span className="avatar-picker__name">{face.name}</span>
-                  </button>
-                ))}
-            </div>
-
-            <p className="field__hint small faint">
-              Shown on the property card and at the top of the chat. Operators running a bot per
-              flat find the right one by its face before they read the name.
-            </p>
-          </fieldset>
-
-          <div className="field">
-            <label className="field__label" htmlFor="agent-avatar">
-              Or a picture of your own
-            </label>
-            <input
-              id="agent-avatar"
-              type="url"
-              placeholder="https://…/alex.jpg"
-              value={avatarUrl}
-              disabled={!mayConfigure}
-              onChange={(event) => setAvatarUrl(event.target.value)}
-            />
-            <p className="field__hint small faint">
-              Optional, and only used when no face is chosen above. A link to an image you host —
-              if it stops resolving, the card falls back to the initial.
-            </p>
-          </div>
-        </div>
-
-        <div className="field">
-          <label className="field__label" htmlFor="agent-knowledge">
-            Its knowledge base
-          </label>
-          <input
-            id="agent-knowledge"
-            type="url"
-            placeholder="https://docs.google.com/document/d/…"
-            value={knowledgeUrl}
-            disabled={!mayConfigure}
-            onChange={(event) => setKnowledgeUrl(event.target.value)}
-          />
-          <p className="field__hint small faint">
-            A link, not a copy — the document stays wherever it is maintained, so there is never a
-            second version that is wrong by Friday. It appears on the property card.
-          </p>
-        </div>
-
-        <div className="field">
-          <label className="field__label" htmlFor="agent-provider">
-            Who answers for this property
-          </label>
-          <select
-            id="agent-provider"
-            value={provider}
-            disabled={!mayConfigure}
-            onChange={(event) => setProvider(event.target.value)}
-          >
-            <option value="">
-              Whatever the account uses ({capabilities.account_provider})
-            </option>
-            {(capabilities.providers ?? []).map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.name}
-              </option>
-            ))}
-          </select>
-          <p className="field__hint small faint">
-            Chosen per property, so one flat can be answered by its own bot while the next is
-            answered by Claude.
-          </p>
-        </div>
-
-        {provider === 'bot' && (
-          <div className="stack notice notice--info">
-            <p className="small">
-              Habitat will POST this property's question to your bot and use what comes back as the
-              draft. <strong>The facts go with it</strong> — and a door code only where the booking
-              is entitled to one, which is the same rule that governs what a model is shown.
-            </p>
-
-            <div className="field">
-              <label className="field__label" htmlFor="agent-bot-url">
-                Where it listens
-              </label>
-              <input
-                id="agent-bot-url"
-                type="url"
-                placeholder="https://bots.example.com/yellow"
-                value={botUrl}
-                disabled={!mayConfigure}
-                onChange={(event) => setBotUrl(event.target.value)}
-              />
-              <p className="field__hint small faint">
-                Must be https, and somewhere reachable from the outside — an address on this
-                server's own network is refused, and the message says which.
-              </p>
-            </div>
-
-            <div className="field">
-              <label className="field__label" htmlFor="agent-bot-token">
-                Token it expects {capabilities.bot_token_set && <span className="small faint">· one is already stored</span>}
-              </label>
-              <input
-                id="agent-bot-token"
-                type="password"
-                autoComplete="off"
-                placeholder={capabilities.bot_token_set ? 'Leave blank to keep the stored one' : 'Optional'}
-                value={botToken}
-                disabled={!mayConfigure}
-                onChange={(event) => setBotToken(event.target.value)}
-              />
-              <p className="field__hint small faint">
-                Sent as <code>Authorization: Bearer …</code>. Encrypted, and never shown again —
-                which is why this box is empty rather than filled with dots.
-              </p>
-            </div>
-
-            <p className="small faint">
-              Answer with <code>{'{ "reply": "…", "intent": "amenity", "confidence": 0.9 }'}</code>.
-              Plain text works too, and is always held for a person: an answer whose certainty
-              nobody stated has not been established to be certain.
-            </p>
-
-            <div className="row row--between">
-              <span className="small faint">
-                Save first — this tests what is stored, not what is typed above.
-              </span>
-              <button
-                type="button"
-                className="btn btn--sm"
-                disabled={test.isPending}
-                onClick={() => test.mutate()}
-              >
-                {test.isPending ? 'Asking it…' : 'Test this bot'}
-              </button>
-            </div>
-
-            {test.error !== null && (
-              <p className="field__error small" role="alert">
-                {test.error instanceof ApiError ? test.error.message : 'That test could not be run.'}
-              </p>
-            )}
-
-            {test.data !== undefined && <BotTestCard result={test.data.data} />}
-          </div>
-        )}
-
-        {/*
-          The slow path, offered whatever the provider is.
-
-          Not inside the `bot` block above and not a mode switch: a property can
-          reasonably have both. The bot answers guests in two seconds; the
-          webhook starts an agent run that takes two minutes and is for the
-          harder questions an operator asks. Putting this behind the provider
-          picker would have hidden it from every property answered by Claude.
-        */}
-        <div className="stack notice">
-          <p className="small">
-            <strong>Or ask something that takes a while.</strong> Habitat fires this webhook with
-            the question and a one-time URL to answer on, then stops waiting. Your bot replies
-            whenever it is finished — minutes later is fine.
-          </p>
-
-          <div className="field">
-            <label className="field__label" htmlFor="agent-webhook-url">
-              Webhook that starts it
-            </label>
-            <input
-              id="agent-webhook-url"
-              type="url"
-              placeholder="https://hooks.example.com/yellow"
-              value={webhookUrl}
-              disabled={!mayConfigure}
-              onChange={(event) => setWebhookUrl(event.target.value)}
-            />
-            <p className="field__hint small faint">
-              Same rules as above: https, and reachable from the outside.
-            </p>
-          </div>
-
-          <div className="field">
-            <label className="field__label" htmlFor="agent-webhook-token">
-              Key it expects{' '}
-              {capabilities.webhook_token_set && (
-                <span className="small faint">· one is already stored</span>
+    <div className="agent-settings">
+      <form id={formId} className="agent-settings__form" onSubmit={submit}>
+        <SettingsGroup section="replies">
+          <section className="card mb-3">
+            <header className="card__header row row--between">
+              <h2>
+                <Bot size={16} aria-hidden /> What this agent may be
+              </h2>
+              {brief.enabled ? (
+                <Chip label="On" colour="emerald" />
+              ) : (
+                <Chip label="Off — drafts only" colour="slate" />
               )}
-            </label>
-            <input
-              id="agent-webhook-token"
-              type="password"
-              autoComplete="off"
-              placeholder={
-                capabilities.webhook_token_set ? 'Leave blank to keep the stored one' : 'Optional'
-              }
-              value={webhookToken}
-              disabled={!mayConfigure}
-              onChange={(event) => setWebhookToken(event.target.value)}
-            />
-            <p className="field__hint small faint">
-              Its own key, separate from the bot's — most platforms issue these two separately and
-              rotate them on different days.
-            </p>
-          </div>
+            </header>
 
-          <p className="small faint">
-            The request carries a <code>callback</code> block with the URL to POST{' '}
-            <code>{'{ "reply": "…", "intent": "…", "confidence": 0.9 }'}</code> to. That URL is the
-            credential, it works once, and it lapses after{' '}
-            {capabilities.webhook_window_minutes} minutes.
-          </p>
-        </div>
-
-        <div className="field">
-          <label className="field__label" htmlFor="agent-persona">
-            How it should sound
-          </label>
-          <textarea
-            id="agent-persona"
-            rows={2}
-            value={persona}
-            disabled={!mayConfigure}
-            onChange={(event) => setPersona(event.target.value)}
-          />
-        </div>
-
-        <div className="field">
-          <label className="field__label" htmlFor="agent-extra">
-            True of this property right now
-          </label>
-          <textarea
-            id="agent-extra"
-            rows={2}
-            placeholder="The lift is out until the end of March; it is three flights up."
-            value={extra}
-            disabled={!mayConfigure}
-            onChange={(event) => setExtra(event.target.value)}
-          />
-          <p className="field__hint small faint">
-            Facts the property record does not carry. The agent answers only from what it is given,
-            so anything missing here it will offer to check rather than guess.
-          </p>
-        </div>
-
-        <fieldset className="field">
-          <legend className="field__label">Automatic guest replies</legend>
-          <label>
-            <input type="checkbox" checked={automaticReplies} disabled={!mayConfigure || !enabled}
-              onChange={(event) => {
-                setAutomaticReplies(event.target.checked)
-                if (event.target.checked) setMayDo((current) => current.includes('send_message') ? current : [...current, 'send_message'])
-              }} />
-            <span>Automatically reply to new guest messages</span>
-          </label>
-          <p className="field__hint small faint">
-            Off by default. When enabled, this property’s agent can send replies without asking you
-            first, for the subjects selected below. Older messages are not answered automatically.
-            Replies that need review appear as internal drafts in the inbox. Replies you request
-            in manager chat still use the approval flow.
-          </p>
-          {automaticReplies && autoSend.length === 0 && <p className="notice">Choose at least one subject to allow automatic replies.</p>}
-          <p className="field__label">Answer these on its own</p>
-          <div className="checks checks--described">
-            {capabilities.auto_sendable.map((intent) => (
-              <label key={intent}>
+            <div className="card__body stack">
+              <label>
                 <input
                   type="checkbox"
-                  checked={autoSend.includes(intent)}
-                  disabled={!mayConfigure || !enabled}
-                  onChange={(event) =>
-                    setAutoSend((current) =>
-                      event.target.checked
-                        ? [...current, intent]
-                        : current.filter((value) => value !== intent),
-                    )
-                  }
+                  checked={enabled}
+                  disabled={!mayConfigure}
+                  onChange={(event) => setEnabled(event.target.checked)}
                 />
                 <span>
-                  {humanise(intent)}
-                  {/*
-                    What going wrong looks like, for the ones where it is not
-                    obvious. Said at the moment of choosing rather than in a
-                    warning underneath, because a caution nobody reads next to
-                    a tick box they do read is not a caution.
-                  */}
-                  {SUBJECT_RISK[intent] !== undefined && (
-                    <span className="small faint block">{SUBJECT_RISK[intent]}</span>
-                  )}
+                  Turn this agent on.{' '}
+                  <span className="small faint">
+                    Off, it still drafts for a person to read. Automatic replies require the separate
+                    option below and a selected subject.
+                  </span>
                 </span>
               </label>
-            ))}
-          </div>
-          <p className="field__hint small faint">
-            <ShieldAlert size={13} aria-hidden /> Whatever is ticked, the agent still holds a reply
-            when it is less sure than the floor below, when it had to refuse a fact it does not
-            hold, and when it could not tell what the question was about. It answers from what this
-            property has written down — so the fix for a held reply is usually a sentence in the
-            knowledge base, not a lower floor.
-          </p>
-        </fieldset>
 
-        <fieldset className="field">
-          <legend className="field__label">What it may be asked to do</legend>
-          <div className="stack stack--tight">
-            {(capabilities.actions ?? []).map((action) => {
-              const granted = mayDo.includes(action.key)
-
-              return (
-                <div key={action.key} className="stack stack--tight bordered p-2">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={granted}
-                      disabled={!mayConfigure || !enabled}
-                      onChange={(event) => {
-                        setMayDo((current) =>
-                          event.target.checked
-                            ? [...current, action.key]
-                            : current.filter((value) => value !== action.key),
-                        )
-
-                        // Ungranting takes the unattended flag with it. Leaving
-                        // it set would mean re-granting the capability silently
-                        // restored permission to do it unread.
-                        if (!event.target.checked) {
-                          setMayDoAlone((current) => current.filter((value) => value !== action.key))
-                        }
-                      }}
-                    />
-                    <span>{action.label}</span>
-                  </label>
-
-                  {/* What it costs when it is wrong, in the platform's words. */}
-                  <p className="small faint">{action.consequence}</p>
-
-                  {granted && (
-                    <label className="small">
+              <fieldset className="field">
+                <legend className="field__label">Automatic guest replies</legend>
+                <label>
+                  <input type="checkbox" checked={automaticReplies} disabled={!mayConfigure || !enabled}
+                    onChange={(event) => {
+                      setAutomaticReplies(event.target.checked)
+                      if (event.target.checked) setMayDo((current) => current.includes('send_message') ? current : [...current, 'send_message'])
+                    }} />
+                  <span>Automatically reply to new guest messages</span>
+                </label>
+                <p className="field__hint small faint">
+                  Off by default. When enabled, this property’s agent can send replies without asking you
+                  first, for the subjects selected below. Older messages are not answered automatically.
+                  Replies that need review appear as internal drafts in the inbox. Replies you request
+                  in manager chat still use the approval flow.
+                </p>
+                {automaticReplies && autoSend.length === 0 && <p className="notice">Choose at least one subject to allow automatic replies.</p>}
+                <p className="field__label">Answer these on its own</p>
+                <div className="checks checks--described">
+                  {capabilities.auto_sendable.map((intent) => (
+                    <label key={intent}>
                       <input
                         type="checkbox"
-                        checked={mayDoAlone.includes(action.key)}
-                        disabled={!mayConfigure || !enabled || !action.may_ever_be_autonomous}
+                        checked={autoSend.includes(intent)}
+                        disabled={!mayConfigure || !enabled}
                         onChange={(event) =>
-                          setMayDoAlone((current) =>
+                          setAutoSend((current) =>
                             event.target.checked
-                              ? [...current, action.key]
-                              : current.filter((value) => value !== action.key),
+                              ? [...current, intent]
+                              : current.filter((value) => value !== intent),
                           )
                         }
                       />
                       <span>
-                        {action.may_ever_be_autonomous
-                          ? 'and may do it without waiting for a person'
-                          : action.key === 'send_message'
-                          ? 'manager-requested replies require approval; automatic inbox replies use the option above'
-                          : 'always confirmed by a person — this cannot be changed'}
+                        {humanise(intent)}
+                        {/*
+                          What going wrong looks like, for the ones where it is not
+                          obvious. Said at the moment of choosing rather than in a
+                          warning underneath, because a caution nobody reads next to
+                          a tick box they do read is not a caution.
+                        */}
+                        {SUBJECT_RISK[intent] !== undefined && (
+                          <span className="small faint block">{SUBJECT_RISK[intent]}</span>
+                        )}
                       </span>
                     </label>
-                  )}
+                  ))}
                 </div>
-              )
-            })}
-          </div>
-          <p className="field__hint small faint">
-            <ShieldAlert size={13} aria-hidden /> Anything not ticked here is refused, however the
-            agent is asked for it. Anything ticked without the second box becomes a proposal you
-            approve above. Approving one needs the same permission as doing it by hand, so granting
-            a capability does not widen what your colleagues can do.
-          </p>
-          <p className="field__hint small faint">
-            Manager chat supports local calendar blocks, rates, internal notes, property information and new tasks.
-            Replies requested in manager chat require your approval before sending. Enable the live calendar, price and fee actions to push only requested changes for this property. Local actions remain available; chat cannot cancel bookings.
-          </p>
-        </fieldset>
+                <p className="field__hint small faint">
+                  <ShieldAlert size={13} aria-hidden /> Whatever is ticked, the agent still holds a reply
+                  when it is less sure than the floor below, when it had to refuse a fact it does not
+                  hold, and when it could not tell what the question was about. It answers from what this
+                  property has written down — so the fix for a held reply is usually a sentence in the
+                  knowledge base, not a lower floor.
+                </p>
+              </fieldset>
 
-        <div className="field">
-          <label className="field__label" htmlFor="agent-escalate">
-            Always send to a person if the guest mentions
-          </label>
-          <textarea
-            id="agent-escalate"
-            rows={3}
-            placeholder={'neighbour\npolice\nlawyer'}
-            value={escalate}
-            disabled={!mayConfigure}
-            onChange={(event) => setEscalate(event.target.value)}
-          />
-          <p className="field__hint small faint">
-            One per line, matched against the guest&rsquo;s own words before the agent&rsquo;s
-            judgement is consulted.
-          </p>
-        </div>
+              <div className="field">
+                <label className="field__label" htmlFor="agent-floor">
+                  Only answer on its own when at least {Math.round(floor * 100)}% sure
+                </label>
+                <input
+                  id="agent-floor"
+                  type="range"
+                  min={0.5}
+                  max={1}
+                  step={0.05}
+                  value={floor}
+                  disabled={!mayConfigure}
+                  onChange={(event) => setFloor(Number(event.target.value))}
+                />
+              </div>
+            </div>
+          </section>
+        </SettingsGroup>
 
-        <div className="field">
-          <label className="field__label" htmlFor="agent-never">
-            Never do
-          </label>
-          <textarea
-            id="agent-never"
-            rows={3}
-            placeholder={'offer a discount\npromise a late check-out'}
-            value={never}
-            disabled={!mayConfigure}
-            onChange={(event) => setNever(event.target.value)}
-          />
-        </div>
+        {/*
+          Who this agent is, rather than how it works.
 
-        <div className="field">
-          <label className="field__label" htmlFor="agent-floor">
-            Only answer on its own when at least {Math.round(floor * 100)}% sure
-          </label>
-          <input
-            id="agent-floor"
-            type="range"
-            min={0.5}
-            max={1}
-            step={0.05}
-            value={floor}
-            disabled={!mayConfigure}
-            onChange={(event) => setFloor(Number(event.target.value))}
-          />
-        </div>
+          Its own section, ahead of the provider, because it is what the cards
+          above show and what the people running these flats use to tell one
+          agent from another. It applies whatever is answering underneath.
+        */}
+        <SettingsGroup section="identity">
+          <section className="card mb-3">
+            <header className="card__header">
+              <h2>
+                <UserRound size={16} aria-hidden /> Its name, face and voice
+              </h2>
+            </header>
 
-        {mayConfigure && (
-          <div className="row row--between">
-            <button type="submit" className="btn btn--primary" disabled={save.isPending}>
-              {save.isPending ? 'Saving…' : 'Save brief'}
-            </button>
-          </div>
-        )}
+            <div className="card__body stack">
+              <div className="grid grid--2">
+                <div className="field">
+                  <label className="field__label" htmlFor="agent-name">
+                    What you call this agent
+                  </label>
+                  <input
+                    id="agent-name"
+                    type="text"
+                    placeholder="Alex"
+                    value={botName}
+                    disabled={!mayConfigure}
+                    onChange={(event) => setBotName(event.target.value)}
+                  />
+                  <p className="field__hint small faint">
+                    Shown on the property card. With no picture, its first letter is the badge.
+                  </p>
+                </div>
+
+                <fieldset className="field">
+                  <legend className="field__label">Its face</legend>
+
+                  <div className="avatar-picker">
+                    {/* No face: the bot's initial, which is what an operator was
+                        already writing on a whiteboard. Offered first so clearing a
+                        choice is as easy as making one. */}
+                    <button
+                      type="button"
+                      className={`avatar-picker__option${botAvatar === null ? ' is-chosen' : ''}`}
+                      aria-pressed={botAvatar === null}
+                      disabled={!mayConfigure}
+                      title="Just the initial"
+                      onClick={() => setBotAvatar(null)}
+                    >
+                      <span className="avatar-picker__initial" aria-hidden="true">
+                        {botName.trim() === '' ? '?' : botName.trim().charAt(0).toUpperCase()}
+                      </span>
+                      <span className="avatar-picker__name">Initial</span>
+                    </button>
+
+                    {capabilities.avatars
+                      .filter((face) => hasBotAvatar(face.key))
+                      .map((face) => (
+                        <button
+                          key={face.key}
+                          type="button"
+                          className={`avatar-picker__option${botAvatar === face.key ? ' is-chosen' : ''}`}
+                          aria-pressed={botAvatar === face.key}
+                          disabled={!mayConfigure}
+                          title={face.name}
+                          onClick={() => setBotAvatar(face.key)}
+                        >
+                          <BotAvatarGlyph avatar={face.key} size={44} />
+                          <span className="avatar-picker__name">{face.name}</span>
+                        </button>
+                      ))}
+                  </div>
+
+                  <p className="field__hint small faint">
+                    Shown on the property card and at the top of the chat. Operators running a bot per
+                    flat find the right one by its face before they read the name.
+                  </p>
+                </fieldset>
+              </div>
+
+              <LinkField
+                id="agent-avatar"
+                label="Or a picture of your own"
+                value={avatarUrl}
+                onChange={setAvatarUrl}
+                placeholder="https://…/alex.jpg"
+                disabled={!mayConfigure}
+                editLabel="Change the picture link"
+                hint={
+                  <>
+                    Optional, and only used when no face is chosen above. A link to an image you host
+                    — if it stops resolving, the card falls back to the initial.
+                  </>
+                }
+              />
+
+              <div className="field">
+                <label className="field__label" htmlFor="agent-persona">
+                  How it should sound
+                </label>
+                <textarea
+                  id="agent-persona"
+                  rows={2}
+                  value={persona}
+                  disabled={!mayConfigure}
+                  onChange={(event) => setPersona(event.target.value)}
+                />
+              </div>
+            </div>
+          </section>
+        </SettingsGroup>
+
+        <SettingsGroup section="answers">
+          <section className="card mb-3">
+            <header className="card__header">
+              <h2>
+                <Cpu size={16} aria-hidden /> Who answers
+              </h2>
+            </header>
+
+            <div className="card__body stack">
+              <div className="field">
+                <label className="field__label" htmlFor="agent-provider">
+                  Who answers for this property
+                </label>
+                <select
+                  id="agent-provider"
+                  value={provider}
+                  disabled={!mayConfigure}
+                  onChange={(event) => setProvider(event.target.value)}
+                >
+                  <option value="">
+                    Whatever the account uses ({capabilities.account_provider})
+                  </option>
+                  {(capabilities.providers ?? []).map((option) => (
+                    <option key={option.key} value={option.key}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="field__hint small faint">
+                  Chosen per property, so one flat can be answered by its own bot while the next is
+                  answered by Claude.
+                </p>
+              </div>
+
+              {provider === 'bot' && (
+                <div className="stack notice notice--info">
+                  <p className="small">
+                    Habitat will POST this property's question to your bot and use what comes back as the
+                    draft. <strong>The facts go with it</strong> — and a door code only where the booking
+                    is entitled to one, which is the same rule that governs what a model is shown.
+                  </p>
+
+                  <div className="field">
+                    <label className="field__label" htmlFor="agent-bot-url">
+                      Where it listens
+                    </label>
+                    <input
+                      id="agent-bot-url"
+                      type="url"
+                      placeholder="https://bots.example.com/yellow"
+                      value={botUrl}
+                      disabled={!mayConfigure}
+                      onChange={(event) => setBotUrl(event.target.value)}
+                    />
+                    <p className="field__hint small faint">
+                      Must be https, and somewhere reachable from the outside — an address on this
+                      server's own network is refused, and the message says which.
+                    </p>
+                  </div>
+
+                  <div className="field">
+                    <label className="field__label" htmlFor="agent-bot-token">
+                      Token it expects {capabilities.bot_token_set && <span className="small faint">· one is already stored</span>}
+                    </label>
+                    <input
+                      id="agent-bot-token"
+                      type="password"
+                      autoComplete="off"
+                      placeholder={capabilities.bot_token_set ? 'Leave blank to keep the stored one' : 'Optional'}
+                      value={botToken}
+                      disabled={!mayConfigure}
+                      onChange={(event) => setBotToken(event.target.value)}
+                    />
+                    <p className="field__hint small faint">
+                      Sent as <code>Authorization: Bearer …</code>. Encrypted, and never shown again —
+                      which is why this box is empty rather than filled with dots.
+                    </p>
+                  </div>
+
+                  <p className="small faint">
+                    Answer with <code>{'{ "reply": "…", "intent": "amenity", "confidence": 0.9 }'}</code>.
+                    Plain text works too, and is always held for a person: an answer whose certainty
+                    nobody stated has not been established to be certain.
+                  </p>
+
+                  <div className="row row--between">
+                    <span className="small faint">
+                      Save first — this tests what is stored, not what is typed above.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      disabled={test.isPending}
+                      onClick={() => test.mutate()}
+                    >
+                      {test.isPending ? 'Asking it…' : 'Test this bot'}
+                    </button>
+                  </div>
+
+                  {test.error !== null && (
+                    <p className="field__error small" role="alert">
+                      {test.error instanceof ApiError ? test.error.message : 'That test could not be run.'}
+                    </p>
+                  )}
+
+                  {test.data !== undefined && <BotTestCard result={test.data.data} />}
+                </div>
+              )}
+
+              {/*
+                The slow path, offered whatever the provider is.
+
+                Not inside the `bot` block above and not a mode switch: a property can
+                reasonably have both. The bot answers guests in two seconds; the
+                webhook starts an agent run that takes two minutes and is for the
+                harder questions an operator asks. Putting this behind the provider
+                picker would have hidden it from every property answered by Claude.
+              */}
+              <div className="stack notice">
+                <p className="small">
+                  <strong>Or ask something that takes a while.</strong> Habitat fires this webhook with
+                  the question and a one-time URL to answer on, then stops waiting. Your bot replies
+                  whenever it is finished — minutes later is fine.
+                </p>
+
+                <div className="field">
+                  <label className="field__label" htmlFor="agent-webhook-url">
+                    Webhook that starts it
+                  </label>
+                  <input
+                    id="agent-webhook-url"
+                    type="url"
+                    placeholder="https://hooks.example.com/yellow"
+                    value={webhookUrl}
+                    disabled={!mayConfigure}
+                    onChange={(event) => setWebhookUrl(event.target.value)}
+                  />
+                  <p className="field__hint small faint">
+                    Same rules as above: https, and reachable from the outside.
+                  </p>
+                </div>
+
+                <div className="field">
+                  <label className="field__label" htmlFor="agent-webhook-token">
+                    Key it expects{' '}
+                    {capabilities.webhook_token_set && (
+                      <span className="small faint">· one is already stored</span>
+                    )}
+                  </label>
+                  <input
+                    id="agent-webhook-token"
+                    type="password"
+                    autoComplete="off"
+                    placeholder={
+                      capabilities.webhook_token_set ? 'Leave blank to keep the stored one' : 'Optional'
+                    }
+                    value={webhookToken}
+                    disabled={!mayConfigure}
+                    onChange={(event) => setWebhookToken(event.target.value)}
+                  />
+                  <p className="field__hint small faint">
+                    Its own key, separate from the bot's — most platforms issue these two separately and
+                    rotate them on different days.
+                  </p>
+                </div>
+
+                <p className="small faint">
+                  The request carries a <code>callback</code> block with the URL to POST{' '}
+                  <code>{'{ "reply": "…", "intent": "…", "confidence": 0.9 }'}</code> to. That URL is the
+                  credential, it works once, and it lapses after{' '}
+                  {capabilities.webhook_window_minutes} minutes.
+                </p>
+              </div>
+            </div>
+          </section>
+        </SettingsGroup>
+
+        <SettingsGroup section="abilities">
+          <section className="card mb-3">
+            <header className="card__header">
+              <h2>
+                <Wrench size={16} aria-hidden /> What it may do
+              </h2>
+            </header>
+
+            <div className="card__body stack">
+              <fieldset className="field">
+                <legend className="field__label">What it may be asked to do</legend>
+                <div className="stack stack--tight">
+                  {(capabilities.actions ?? []).map((action) => {
+                    const granted = mayDo.includes(action.key)
+
+                    return (
+                      <div key={action.key} className="stack stack--tight bordered p-2">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={granted}
+                            disabled={!mayConfigure || !enabled}
+                            onChange={(event) => {
+                              setMayDo((current) =>
+                                event.target.checked
+                                  ? [...current, action.key]
+                                  : current.filter((value) => value !== action.key),
+                              )
+
+                              // Ungranting takes the unattended flag with it. Leaving
+                              // it set would mean re-granting the capability silently
+                              // restored permission to do it unread.
+                              if (!event.target.checked) {
+                                setMayDoAlone((current) => current.filter((value) => value !== action.key))
+                              }
+                            }}
+                          />
+                          <span>{action.label}</span>
+                        </label>
+
+                        {/* What it costs when it is wrong, in the platform's words. */}
+                        <p className="small faint">{action.consequence}</p>
+
+                        {granted && (
+                          <label className="small">
+                            <input
+                              type="checkbox"
+                              checked={mayDoAlone.includes(action.key)}
+                              disabled={!mayConfigure || !enabled || !action.may_ever_be_autonomous}
+                              onChange={(event) =>
+                                setMayDoAlone((current) =>
+                                  event.target.checked
+                                    ? [...current, action.key]
+                                    : current.filter((value) => value !== action.key),
+                                )
+                              }
+                            />
+                            <span>
+                              {action.may_ever_be_autonomous
+                                ? 'and may do it without waiting for a person'
+                                : action.key === 'send_message'
+                                ? 'manager-requested replies require approval; automatic inbox replies use the option above'
+                                : 'always confirmed by a person — this cannot be changed'}
+                            </span>
+                          </label>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+                <p className="field__hint small faint">
+                  <ShieldAlert size={13} aria-hidden /> Anything not ticked here is refused, however the
+                  agent is asked for it. Anything ticked without the second box becomes a proposal you
+                  approve above. Approving one needs the same permission as doing it by hand, so granting
+                  a capability does not widen what your colleagues can do.
+                </p>
+                <p className="field__hint small faint">
+                  Manager chat supports local calendar blocks, rates, internal notes, property information and new tasks.
+                  Replies requested in manager chat require your approval before sending. Enable the live calendar, price and fee actions to push only requested changes for this property. Local actions remain available; chat cannot cancel bookings.
+                </p>
+              </fieldset>
+            </div>
+          </section>
+        </SettingsGroup>
       </form>
-    </section>
+
+      {/*
+        Outside the form from here on: the helpers and the knowledge entries
+        below are forms of their own, and a form cannot hold another. Nothing
+        here needs Enter to save the brief — the boxes are paragraphs, and the
+        link box uses Enter to finish editing.
+      */}
+      <SettingsGroup section="handovers">
+        <section className="card mb-3">
+          <header className="card__header">
+            <h2>
+              <ShieldAlert size={16} aria-hidden /> When it hands over to a person
+            </h2>
+          </header>
+
+          <div className="card__body stack">
+            <div className="field">
+              <label className="field__label" htmlFor="agent-escalate">
+                Always send to a person if the guest mentions
+              </label>
+              <textarea
+                id="agent-escalate"
+                rows={3}
+                placeholder={'neighbour\npolice\nlawyer'}
+                value={escalate}
+                disabled={!mayConfigure}
+                onChange={(event) => setEscalate(event.target.value)}
+              />
+              <p className="field__hint small faint">
+                One per line, matched against the guest&rsquo;s own words before the agent&rsquo;s
+                judgement is consulted.
+              </p>
+            </div>
+
+            <div className="field">
+              <label className="field__label" htmlFor="agent-never">
+                Never do
+              </label>
+              <textarea
+                id="agent-never"
+                rows={3}
+                placeholder={'offer a discount\npromise a late check-out'}
+                value={never}
+                disabled={!mayConfigure}
+                onChange={(event) => setNever(event.target.value)}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/*
+          Who it escalates to when it cannot fix something itself, beside the
+          words that make it escalate.
+        */}
+        <PropertyHelpers propertyId={propertyId} mayEdit={mayConfigure} />
+      </SettingsGroup>
+
+      <SettingsGroup section="knowledge">
+        <section className="card mb-3">
+          <header className="card__header">
+            <h2>
+              <BookOpen size={16} aria-hidden /> What it reads
+            </h2>
+          </header>
+
+          <div className="card__body stack">
+            <LinkField
+              id="agent-knowledge"
+              label="Its knowledge base"
+              value={knowledgeUrl}
+              onChange={setKnowledgeUrl}
+              title={knowledgeTitle}
+              placeholder="https://docs.google.com/document/d/…"
+              disabled={!mayConfigure}
+              editLabel="Change the knowledge base link"
+              hint={
+                <>
+                  A link, not a copy — the document stays wherever it is maintained, so there is
+                  never a second version that is wrong by Friday. It appears on the property card.
+                </>
+              }
+            />
+
+            <div className="field">
+              <label className="field__label" htmlFor="agent-extra">
+                True of this property right now
+              </label>
+              <textarea
+                id="agent-extra"
+                rows={2}
+                placeholder="The lift is out until the end of March; it is three flights up."
+                value={extra}
+                disabled={!mayConfigure}
+                onChange={(event) => setExtra(event.target.value)}
+              />
+              <p className="field__hint small faint">
+                Facts the property record does not carry. The agent answers only from what it is given,
+                so anything missing here it will offer to check rather than guess.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <PropertyKnowledgeBase propertyId={propertyId} mayEdit={mayConfigure} addRequest={teachRequest} />
+        <AgentKnowledge propertyId={propertyId} mayEdit={mayConfigure} />
+      </SettingsGroup>
+
+      {/*
+        One save for the whole brief, kept in view while any of it is: the
+        settings above are one document split into sections for reading, and
+        a save button at the very bottom of a long page is one people miss.
+      */}
+      {mayConfigure && (
+        <div className="agent-savebar">
+          <p className="agent-savebar__note small" role={error !== null ? 'alert' : undefined}>
+            {error !== null ? (
+              <span className="agent-savebar__error">{error.message}</span>
+            ) : (
+              <>Changes to {name}&rsquo;s brief are saved together.</>
+            )}
+          </p>
+          <button type="submit" form={formId} className="btn btn--primary" disabled={save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save brief'}
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -895,7 +1109,7 @@ function BotTestCard({ result }: { result: BotTestResult }) {
  * somebody who has not paid asks for the door code?"); the suite is what makes a
  * change to the brief measurable rather than a matter of impression.
  */
-function Bench({ property, configuration }: { property: Property; configuration: AgentConfiguration }) {
+function Bench({ propertyId, configuration }: { propertyId: string; configuration: AgentConfiguration }) {
   const queryClient = useQueryClient()
   const [question, setQuestion] = useState('')
   const [reservationId, setReservationId] = useState('')
@@ -923,17 +1137,17 @@ function Bench({ property, configuration }: { property: Property; configuration:
   const [thread, setThread] = useState<{ guest: string; answer: AgentAnswer }[]>([])
 
   const bookings = useQuery({
-    queryKey: ['agent-bookings', property.id],
+    queryKey: ['agent-bookings', propertyId],
     queryFn: () =>
       api.get<Paginated<Reservation>>('reservations', {
-        property_id: property.id,
+        property_id: propertyId,
         per_page: 25,
       }),
   })
 
   const ask = useMutation({
     mutationFn: (asked: string) =>
-      api.post<AskResult>(`properties/${property.id}/agent/ask`, {
+      api.post<AskResult>(`properties/${propertyId}/agent/ask`, {
         question: asked,
         audience,
         reservation_id: reservationId === '' ? null : reservationId,
@@ -958,7 +1172,7 @@ function Bench({ property, configuration }: { property: Property; configuration:
    */
   const askLater = useMutation({
     mutationFn: (asked: string) =>
-      api.post<{ data: AgentAsk }>(`properties/${property.id}/agent/ask-later`, {
+      api.post<{ data: AgentAsk }>(`properties/${propertyId}/agent/ask-later`, {
         question: asked,
         audience,
         reservation_id: reservationId === '' ? null : reservationId,
@@ -969,12 +1183,12 @@ function Bench({ property, configuration }: { property: Property; configuration:
       }),
     onSuccess: () => {
       setQuestion('')
-      void queryClient.invalidateQueries({ queryKey: ['agent-asks', property.id] })
+      void queryClient.invalidateQueries({ queryKey: ['agent-asks', propertyId] })
     },
   })
 
   const evaluate = useMutation({
-    mutationFn: () => api.post<{ data: AgentEvalRun }>(`properties/${property.id}/agent/evaluate`),
+    mutationFn: () => api.post<{ data: AgentEvalRun }>(`properties/${propertyId}/agent/evaluate`),
     onSuccess: (result) => setRun(result.data),
   })
 
@@ -1137,7 +1351,7 @@ function Bench({ property, configuration }: { property: Property; configuration:
       </section>
 
       {configuration.capabilities.webhook_set && (
-        <AskLog property={property} windowMinutes={configuration.capabilities.webhook_window_minutes} />
+        <AskLog propertyId={propertyId} windowMinutes={configuration.capabilities.webhook_window_minutes} />
       )}
 
       <section className="card">
@@ -1189,10 +1403,10 @@ function Bench({ property, configuration }: { property: Property; configuration:
  * It polls only while something is actually waiting. A page left open on a
  * property whose asks have all settled stops asking the server about them.
  */
-function AskLog({ property, windowMinutes }: { property: Property; windowMinutes: number }) {
+function AskLog({ propertyId, windowMinutes }: { propertyId: string; windowMinutes: number }) {
   const asks = useQuery({
-    queryKey: ['agent-asks', property.id],
-    queryFn: () => api.get<{ data: AgentAsk[] }>(`properties/${property.id}/agent/asks`),
+    queryKey: ['agent-asks', propertyId],
+    queryFn: () => api.get<{ data: AgentAsk[] }>(`properties/${propertyId}/agent/asks`),
     refetchInterval: (query) =>
       (query.state.data?.data ?? []).some((ask) => ask.is_waiting) ? 5_000 : false,
   })

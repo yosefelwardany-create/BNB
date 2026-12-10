@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus } from 'lucide-react'
 import { api } from '@/api/client'
-import type { Guest, Paginated } from '@/api/types'
+import { guestsQuery } from '@/api/queries'
+import type { Guest } from '@/api/types'
 import { MessageGuest, OpenOnAirbnb } from '@/components/GuestLinks'
 import { QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
@@ -10,6 +11,7 @@ import { useRecordDialog } from '@/lib/useRecordDialog'
 import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
+import { useDebouncedValue } from '@/lib/useDebouncedValue'
 
 const GUEST_FIELDS: FieldSpec[] = [
   { name: 'first_name', label: 'First name', type: 'text', required: true },
@@ -41,16 +43,9 @@ export function GuestsPage() {
     },
   })
 
-  const query = useQuery({
-    queryKey: ['guests', { search, page }],
-    queryFn: () =>
-      api.get<Paginated<Guest>>('guests', {
-        search: search || undefined,
-        page,
-        per_page: 25,
-      }),
-    placeholderData: keepPreviousData,
-  })
+  // Asked for once typing pauses, not once per keystroke.
+  const term = useDebouncedValue(search.trim())
+  const query = useQuery(guestsQuery({ search: term, page }))
 
   const guests = query.data?.data ?? []
   const meta = query.data?.meta

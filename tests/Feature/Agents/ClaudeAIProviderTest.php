@@ -114,6 +114,29 @@ class ClaudeAIProviderTest extends TestCase
         $this->assertSame(80, $completion->completionTokens);
     }
 
+    public function test_suggested_replies_are_one_structured_request_with_the_same_cached_facts(): void
+    {
+        $transporter = $this->transporter();
+        $transporter->willAnswer($transporter->textResponse((string) json_encode([
+            'replies' => ['It is Alfama-Terrace.', 'Alfama-Terrace, password on the router.', 7],
+        ])));
+
+        $result = $this->app->make(ClaudeAIProvider::class)
+            ->suggestReplies($this->context(), 'Offer exactly 3 different replies.', 3);
+
+        $body = $transporter->bodyOf();
+
+        $this->assertStringContainsString('Offer exactly 3 different replies.', $body['system'][0]['text']);
+        $this->assertSame(['type' => 'ephemeral'], $body['system'][1]['cache_control']);
+        $this->assertSame(['replies'], $body['output_config']['format']['schema']['required']);
+        $this->assertSame('string', $body['output_config']['format']['schema']['properties']['replies']['items']['type']);
+
+        // Whatever came back that is not text is dropped, not cast: counting
+        // and checking the rest is the caller's job.
+        $this->assertSame(['It is Alfama-Terrace.', 'Alfama-Terrace, password on the router.'], $result->replies);
+        $this->assertTrue($result->usedModel);
+    }
+
     public function test_classification_is_constrained_to_the_intents_the_agent_gates_on(): void
     {
         $transporter = $this->transporter();

@@ -198,14 +198,44 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
   return response
 }
 
+/**
+ * Requests not yet answered, so background work can wait its turn: on a slow
+ * connection a download started now competes with the data on screen.
+ */
+let inFlight = 0
+let waiting: Array<() => void> = []
+
+export function apiRequestsInFlight(): number {
+  return inFlight
+}
+
+/** Calls back once no request is waiting for its answer: at once if none is. */
+export function whenApiIdle(callback: () => void): void {
+  if (inFlight === 0) callback()
+  else waiting.push(callback)
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const response = await send(path, options)
+  inFlight += 1
+  let response: Response
+  let text: string
+
+  try {
+    response = await send(path, options)
+    text = response.status === 204 ? '' : await response.text()
+  } finally {
+    inFlight -= 1
+    if (inFlight === 0) {
+      const ready = waiting
+      waiting = []
+      for (const callback of ready) callback()
+    }
+  }
 
   if (response.status === 204) {
     return undefined as T
   }
 
-  const text = await response.text()
   const payload = text ? safeParse(text) : null
 
   if (!response.ok) {

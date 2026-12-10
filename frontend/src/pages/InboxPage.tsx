@@ -1,17 +1,26 @@
-import { useEffect, useMemo, useState } from 'react'
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Bot, CalendarClock, Copy, GraduationCap, LifeBuoy, MessageSquarePlus, Plus, Search } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import {
+  conversationQuery,
+  conversationsQuery,
+  INBOX_SORT_KEY as SORT_KEY,
+  INBOX_SORTS as SORTS,
+  inboxSummaryQuery,
+  rememberedInboxSort as rememberedSort,
+  type InboxSort as Sort,
+} from '@/api/queries'
+import { optimisticHandled } from '@/lib/inboxCache'
 import type {
   AgentAnswer,
   Conversation,
   InboxSummary,
   Message,
   MessageSender,
-  Paginated,
+  ReplySuggestions as SuggestedReplies,
   ScheduledMessage,
-  ThreadTopic,
 } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
@@ -21,15 +30,17 @@ import { useAuth } from '@/lib/auth'
 import { usePropertyOptions } from '@/lib/options'
 import { toast } from '@/lib/toast'
 import { useRecordDialog } from '@/lib/useRecordDialog'
-import { channelLabel } from '@/lib/channelLabel'
 import { formatDateRange } from '@/lib/format'
-import { formatCompact, formatMoment, zoneLabel } from '@/lib/datetime'
+import { formatMoment, zoneLabel } from '@/lib/datetime'
 import { choicePayload, type ScheduleChoice } from '@/api/scheduling'
 import { SchedulePicker } from '@/components/inbox/SchedulePicker'
 import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessages'
 import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
+import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
+import { ThreadList } from '@/components/inbox/ThreadList'
+import { ENQUIRIES, TOPIC_COLOURS } from '@/components/inbox/topics'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { AlterationRequests } from '@/components/reservations/AlterationRequests'
@@ -60,39 +71,15 @@ const TOPIC_FILTERS: { value: keyof InboxSummary; label: string }[] = [
   { value: 'review_risk', label: 'Review risk' },
 ]
 
-const SORTS = [
-  { value: 'recent', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-  { value: 'waiting', label: 'Waiting longest' },
-  { value: 'unread', label: 'Unread first' },
-] as const
-
-type Sort = (typeof SORTS)[number]['value']
-
-const SORT_KEY = 'habitat.inbox.sort'
-
-/** The sort chosen last time, for an inbox opened without one in its address. */
-function rememberedSort(): Sort {
-  try {
-    const stored = localStorage.getItem(SORT_KEY)
-    return SORTS.some((option) => option.value === stored) ? (stored as Sort) : 'recent'
-  } catch {
-    return 'recent'
-  }
+/**
+ * Which of the agent's suggested replies a reply from the composer came from,
+ * so the agent can learn from it. A null index means the person had the three
+ * in front of them and wrote their own.
+ */
+interface SuggestionPick {
+  suggestion_id: string
+  picked_index: number | null
 }
-
-const TOPIC_COLOURS: Record<ThreadTopic['key'], string> = {
-  money_claim: 'rose',
-  complaint: 'rose',
-  check_in_issue: 'amber',
-  change_request: 'sky',
-  review_risk: 'orange',
-}
-
-const PAGE_SIZE = 30
-
-/** States a booking is only being asked about in, shown on the row. */
-const ENQUIRIES = ['inquiry', 'pre_approved', 'quote']
 
 const SENDER_CHIPS: Record<MessageSender['kind'], { label: string; colour: string }> = {
   guest: { label: 'Guest', colour: 'slate' },
@@ -100,7 +87,6 @@ const SENDER_CHIPS: Record<MessageSender['kind'], { label: string; colour: strin
   staff: { label: 'Staff', colour: 'emerald' },
   bot: { label: 'Bot', colour: 'indigo' },
 }
-
 
 /**
  * The inbox.
@@ -186,6 +172,14 @@ export function InboxPage() {
   const [agentAnswer, setAgentAnswer] = useState<AgentAnswer | null>(null)
   const [copied, setCopied] = useState(false)
 
+  /*
+   * The suggested reply put into the composer with "Use", remembered with the
+   * thread it belongs to so a draft carried to another conversation is not
+   * credited to this one's suggestions.
+   */
+  const [picked, setPicked] = useState<{ conversationId: string; suggestionId: string; index: number } | null>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
+
   const { options: properties } = usePropertyOptions()
   const newThread = useRecordDialog<never>()
 
@@ -208,35 +202,17 @@ export function InboxPage() {
     [properties],
   )
 
-  const summary = useQuery({
-    queryKey: ['conversations', 'summary'],
-    queryFn: () => api.get<{ data: InboxSummary }>('conversations/summary'),
-    refetchInterval: 60_000,
-    retry: false,
-  })
+  // Read, not polled: the layout polls the counts for every screen.
+  const summary = useQuery(inboxSummaryQuery())
   const counts = summary.data?.data
 
   // A page at a time: the whole history of every chat is not one request.
-  const list = useInfiniteQuery({
-    queryKey: ['conversations', { filter, sort, property: propertyFilter, from, to, search: term }],
-    queryFn: ({ pageParam }) =>
-      api.get<Paginated<Conversation>>('conversations', {
-        filter,
-        sort,
-        per_page: PAGE_SIZE,
-        page: pageParam,
-        ...(term !== '' ? { search: term } : {}),
-        ...(propertyFilter !== '' ? { property_id: propertyFilter } : {}),
-        ...(from !== '' ? { from } : {}),
-        ...(to !== '' ? { to } : {}),
-      }),
-    initialPageParam: 1,
-    getNextPageParam: (last) =>
-      last.meta.current_page < last.meta.last_page ? last.meta.current_page + 1 : undefined,
-    placeholderData: keepPreviousData,
-  })
+  const list = useInfiniteQuery(
+    conversationsQuery({ filter, sort, property: propertyFilter, from, to, search: term }),
+  )
 
-  const conversations = list.data?.pages.flatMap((result) => result.data) ?? []
+  // The same array until a page changes, so the thread list can skip a redraw.
+  const conversations = useMemo(() => list.data?.pages.flatMap((result) => result.data) ?? [], [list.data])
   const total = list.data?.pages[0]?.meta.total
   const activeId = selectedId ?? conversations[0]?.id ?? null
 
@@ -247,11 +223,7 @@ export function InboxPage() {
     retry: false,
   })
 
-  const thread = useQuery({
-    queryKey: ['conversation', activeId],
-    queryFn: () => api.get<{ data: Conversation }>(`conversations/${activeId}`),
-    enabled: activeId !== null,
-  })
+  const thread = useQuery({ ...conversationQuery(activeId ?? ''), enabled: activeId !== null })
 
   function refreshThread() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
@@ -267,6 +239,7 @@ export function InboxPage() {
 
   const markHandled = useMutation({
     mutationFn: () => api.post(`conversations/${activeId}/handled`),
+    ...optimisticHandled(queryClient, activeId),
     onSuccess: () => {
       refreshThread()
       toast('Marked as handled.')
@@ -290,7 +263,7 @@ export function InboxPage() {
   })
 
   const send = useMutation({
-    mutationFn: (body: string) => {
+    mutationFn: ({ body, suggestion }: { body: string; suggestion?: SuggestionPick }) => {
       if (elsewhere && !isNote) {
         // Records history; sends nothing. The person carried it already.
         return api.post(`conversations/${activeId}/delivered`, {
@@ -302,13 +275,15 @@ export function InboxPage() {
         })
       }
 
-      return api.post(`conversations/${activeId}/${isNote ? 'notes' : 'messages'}`, { body })
+      return api.post(`conversations/${activeId}/${isNote ? 'notes' : 'messages'}`, { body, ...suggestion })
     },
     onSuccess: () => {
       setDraft('')
       setAgentAnswer(null)
       setCopied(false)
+      setPicked(null)
       refreshThread()
+      void queryClient.invalidateQueries({ queryKey: ['reply-suggestions', activeId] })
     },
   })
 
@@ -377,6 +352,121 @@ export function InboxPage() {
     },
   })
   const messages = conversation?.messages ?? []
+
+  /*
+   * The agent's three suggested replies, for a thread it did not answer: its
+   * latest guest message was held or failed, or the thread was handed over.
+   * Asked for only then, so an ordinary thread costs no extra request.
+   */
+  const lastGuestMessage =
+    [...messages].reverse().find((message) => message.direction === 'inbound' && !message.is_internal_note) ?? null
+  const lastAttempt = lastGuestMessage?.automatic_reply?.status ?? null
+  const wantsSuggestions =
+    activeId !== null &&
+    conversation?.participant_type === 'guest' &&
+    (conversation.needs_human != null || lastAttempt === 'held' || lastAttempt === 'failed')
+
+  const suggestionsQuery = useQuery({
+    queryKey: ['reply-suggestions', activeId],
+    queryFn: () => api.get<{ data: SuggestedReplies | null }>(`conversations/${activeId}/reply-suggestions`),
+    enabled: wantsSuggestions,
+    retry: false,
+    /*
+     * A queued job writes them a few seconds after the hold, so they are asked
+     * for again while they are being written, and for a couple of minutes
+     * after a fresh guest message before the job has started — then left
+     * alone, so a thread that will never have any does not poll forever.
+     */
+    refetchInterval: (query) => {
+      const current = query.state.data?.data
+      if (current?.status === 'pending') return 3_000
+      if (
+        current === null &&
+        lastGuestMessage !== null &&
+        Date.now() - Date.parse(lastGuestMessage.created_at) < 120_000
+      ) {
+        return 4_000
+      }
+
+      return false
+    },
+  })
+
+  const offered = suggestionsQuery.data?.data ?? null
+  // Gone once somebody has answered, used or put them away; a failure stays
+  // up, with its reason, so nobody waits for three replies that are not coming.
+  const shownSuggestions =
+    wantsSuggestions &&
+    offered !== null &&
+    offered.conversation_id === activeId &&
+    !offered.answered &&
+    ['pending', 'ready', 'failed'].includes(offered.status)
+      ? offered
+      : null
+  const readySuggestions = shownSuggestions?.status === 'ready' ? shownSuggestions : null
+
+  // Under the held notice when the message they answer has one, so the
+  // choices sit beside the question; otherwise under the hand-off banner.
+  const suggestionsUnder =
+    shownSuggestions !== null &&
+    messages.some(
+      (message) =>
+        message.id === shownSuggestions.guest_message_id &&
+        ['held', 'failed'].includes(message.automatic_reply?.status ?? ''),
+    )
+      ? shownSuggestions.guest_message_id
+      : null
+
+  /** "Use": the suggestion, as edited, into the composer for the person to finish. */
+  function takeSuggestion(suggestionId: string, index: number, text: string) {
+    if (activeId === null) return
+    setDraft(text)
+    setIsNote(false)
+    setAgentAnswer(null)
+    setCopied(false)
+    setPicked({ conversationId: activeId, suggestionId, index })
+    composer.current?.focus()
+  }
+
+  /*
+   * What a reply from the composer says about the suggestions on screen.
+   * Only a reply to the guest sent from here counts: a note, a scheduled
+   * message or one recorded as sent elsewhere is not an answer the agent saw
+   * reach the guest.
+   */
+  function composerPick(): SuggestionPick | undefined {
+    if (readySuggestions === null || isNote || elsewhere) return undefined
+
+    return {
+      suggestion_id: readySuggestions.id,
+      picked_index:
+        picked !== null && picked.conversationId === activeId && picked.suggestionId === readySuggestions.id
+          ? picked.index
+          : null,
+    }
+  }
+
+  function suggestionCards(placement: 'message' | 'banner') {
+    if (shownSuggestions === null || activeId === null) return null
+
+    return (
+      <ReplySuggestions
+        // A fresh set starts from the agent's words again.
+        key={`${shownSuggestions.id}:${shownSuggestions.status}:${shownSuggestions.generated_at ?? ''}`}
+        conversationId={activeId}
+        suggestions={shownSuggestions}
+        agentName={conversation?.property?.agent?.name ?? null}
+        placement={placement}
+        canSend={can('messages.send')}
+        canSendDirect={!elsewhere}
+        onUse={(index, text) => takeSuggestion(shownSuggestions.id, index, text)}
+        onSent={() => {
+          setPicked(null)
+          refreshThread()
+        }}
+      />
+    )
+  }
 
   return (
     <>
@@ -589,82 +679,18 @@ export function InboxPage() {
       </div>
 
       <div className="inbox">
-        <aside className="inbox__list card">
-          <QueryState
-            isLoading={list.isLoading}
-            error={list.error}
-            isEmpty={conversations.length === 0}
-            emptyTitle={term !== '' ? 'No match' : 'Nothing here'}
-            emptyBody={term !== '' ? `No conversation matches “${term}”.` : 'No conversations match this filter.'}
-          >
-            {conversations.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={
-                  item.id === activeId
-                    ? 'inbox__item inbox__item--active'
-                    : 'inbox__item'
-                }
-                onClick={() => setSelectedId(item.id)}
-              >
-                <div className="row row--between">
-                  <span className="strong truncate">{item.title}</span>
-                  <span className="row">
-                    {item.unread_count > 0 && (
-                      <span className="chip chip--indigo">{item.unread_count}</span>
-                    )}
-                    {item.last_message_at !== null && (
-                      <time className="small faint inbox__when" dateTime={item.last_message_at}>
-                        {formatCompact(item.last_message_at, { timeZone: item.property?.timezone })}
-                      </time>
-                    )}
-                  </span>
-                </div>
-
-                <div className="small faint truncate">{item.last_message_preview ?? '—'}</div>
-
-                <div className="row mt-1 wrap">
-                  {item.channel !== null && <Chip label={channelLabel(item.source_channel ?? item.channel)} colour="slate" />}
-
-                  {item.needs_human != null && <Chip label="Needs help" colour="rose" />}
-
-                  {/* What the thread is about; the reason is on the thread. */}
-                  {(item.topics ?? []).map((topic) => (
-                    <Chip key={topic.key} label={topic.label} colour={TOPIC_COLOURS[topic.key] ?? 'slate'} />
-                  ))}
-
-                  {/* An inquiry or pre-approval: a guest asking, not booked. */}
-                  {item.reservation != null && ENQUIRIES.includes(item.reservation.status) && (
-                    <Chip label={item.reservation.status_label} colour="sky" />
-                  )}
-
-                  {/* How long a guest has been waiting, stated rather than
-                      left to be worked out from a timestamp. */}
-                  {item.is_awaiting_reply && item.minutes_waiting !== null && (
-                    <Chip
-                      label={`Waiting ${formatWait(item.minutes_waiting)}`}
-                      colour={item.minutes_waiting > 240 ? 'rose' : 'amber'}
-                    />
-                  )}
-                </div>
-              </button>
-            ))}
-
-            {list.hasNextPage && (
-              <button
-                type="button"
-                className="btn btn--sm btn--ghost inbox__more"
-                onClick={() => void list.fetchNextPage()}
-                disabled={list.isFetchingNextPage}
-              >
-                {list.isFetchingNextPage
-                  ? 'Loading…'
-                  : `Show more (${conversations.length} of ${total ?? '…'})`}
-              </button>
-            )}
-          </QueryState>
-        </aside>
+        <ThreadList
+          conversations={conversations}
+          activeId={activeId}
+          onSelect={setSelectedId}
+          isLoading={list.isLoading}
+          error={list.error}
+          term={term}
+          total={total}
+          hasNextPage={list.hasNextPage}
+          isFetchingNextPage={list.isFetchingNextPage}
+          fetchNextPage={list.fetchNextPage}
+        />
 
         <section className="inbox__thread card">
           {activeId === null ? (
@@ -726,65 +752,75 @@ export function InboxPage() {
                 </div>
               </header>
 
-              {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
-              {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
-                <InquiryAnswer
-                  reservationId={conversation.reservation.id}
-                  conversationId={activeId}
-                  state={conversation.reservation.inquiry_answer}
-                  currency={conversation.reservation.currency ?? ''}
-                  canSend={can('messages.send')}
-                />
-              )}
-
-              {/* A guest's own change request, to accept or decline after confirming. */}
-              {conversation?.reservation_id != null && can('reservations.view') && (
-                <AlterationRequests reservationId={conversation.reservation_id} variant="thread" />
-              )}
-
-              {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
-
-              {activeId !== null && conversation?.needs_room != null && (
-                <RoomChooser
-                  conversationId={activeId}
-                  propertyId={conversation.property_id ?? null}
-                  reason={conversation.needs_room.reason}
-                  canChoose={can('messages.send')}
-                />
-              )}
-
-              {/* The agent handed this to a person: said at the top of the
-                  thread, with why, until somebody answers or marks it done. */}
-              {conversation?.needs_human != null && (
-                <div className="notice notice--warning inbox__handoff" role="status">
-                  <LifeBuoy size={16} aria-hidden />
-                  <div>
-                    <strong>The agent handed this conversation to you.</strong>
-                    {conversation.needs_human.reason !== null && (
-                      <div className="small">{conversation.needs_human.reason}</div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    onClick={() => markHandled.mutate()}
-                    disabled={markHandled.isPending}
-                  >
-                    Mark handled
-                  </button>
-                </div>
-              )}
-
+              {/*
+                The thread panel has a fixed height and only this list scrolls,
+                so what belongs to the conversation sits inside it and scrolls
+                with it: outside, a handed-off inquiry's notices squeezed the
+                messages to a couple of lines.
+              */}
               <div className="inbox__messages">
-                {messages.map((message) => (
-                  <MessageBubble
-                    key={message.id}
-                    message={message}
-                    propertyId={conversation?.property_id ?? null}
-                    timeZone={conversation?.property?.timezone ?? null}
-                    agentName={conversation?.property?.agent?.name ?? null}
-                    onTeach={setTeaching}
+                {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
+                {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
+                  <InquiryAnswer
+                    reservationId={conversation.reservation.id}
+                    conversationId={activeId}
+                    state={conversation.reservation.inquiry_answer}
+                    currency={conversation.reservation.currency ?? ''}
+                    canSend={can('messages.send')}
                   />
+                )}
+
+                {/* A guest's own change request, to accept or decline after confirming. */}
+                {conversation?.reservation_id != null && can('reservations.view') && (
+                  <AlterationRequests reservationId={conversation.reservation_id} variant="thread" />
+                )}
+
+                {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
+
+                {activeId !== null && conversation?.needs_room != null && (
+                  <RoomChooser
+                    conversationId={activeId}
+                    propertyId={conversation.property_id ?? null}
+                    reason={conversation.needs_room.reason}
+                    canChoose={can('messages.send')}
+                  />
+                )}
+
+                {/* The agent handed this to a person: said at the top of the
+                    thread, with why, until somebody answers or marks it done. */}
+                {conversation?.needs_human != null && (
+                  <div className="notice notice--warning inbox__handoff" role="status">
+                    <LifeBuoy size={16} aria-hidden />
+                    <div>
+                      <strong>The agent handed this conversation to you.</strong>
+                      {conversation.needs_human.reason !== null && (
+                        <div className="small">{conversation.needs_human.reason}</div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => markHandled.mutate()}
+                      disabled={markHandled.isPending}
+                    >
+                      Mark handled
+                    </button>
+                  </div>
+                )}
+
+                {suggestionsUnder === null && suggestionCards('banner')}
+
+                {messages.map((message) => (
+                  <Fragment key={message.id}>
+                    <MessageBubble
+                      message={message}
+                      propertyId={conversation?.property_id ?? null}
+                      timeZone={conversation?.property?.timezone ?? null}
+                      agentName={conversation?.property?.agent?.name ?? null}
+                      onTeach={setTeaching}
+                    />
+                    {suggestionsUnder === message.id && suggestionCards('message')}
+                  </Fragment>
                 ))}
 
                 {/* What is queued for the next three days, where it will
@@ -867,7 +903,7 @@ export function InboxPage() {
                     event.preventDefault()
                     if (draft.trim() === '') return
                     if (scheduling && !isNote && !elsewhere) schedule.mutate(draft)
-                    else send.mutate(draft)
+                    else send.mutate({ body: draft, suggestion: composerPick() })
                   }}
                 >
                   {schedule.error !== null && (
@@ -904,6 +940,7 @@ export function InboxPage() {
                   )}
 
                   <textarea
+                    ref={composer}
                     rows={3}
                     value={draft}
                     placeholder={isNote ? 'A note for colleagues…' : 'Reply to the guest…'}
@@ -1210,12 +1247,5 @@ function MessageBubble({
       )}
     </div>
   )
-}
-
-function formatWait(minutes: number): string {
-  if (minutes < 60) return `${Math.round(minutes)}m`
-  if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h`
-
-  return `${Math.round(minutes / (60 * 24))}d`
 }
 

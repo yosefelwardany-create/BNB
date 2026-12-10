@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import { FRESH } from '@/api/queries'
 import type { TeamInvitation, TeamMember, TeamOptions } from '@/api/types'
 import { AccessMatrix } from '@/components/AccessMatrix'
 import { Chip } from '@/components/Chip'
@@ -59,6 +60,8 @@ export function TeamPanel({
   const options = useQuery({
     queryKey: ['team-options', base],
     queryFn: () => api.get<{ data: TeamOptions }>(`${base}/options`),
+    // Roles and permissions to choose from: reference data.
+    staleTime: FRESH.reference,
   })
 
   const [editing, setEditing] = useState<TeamMember | null>(null)

@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Str;
 use Pdo\Mysql;
+use Pdo\Pgsql;
 
 return [
 
@@ -101,8 +102,18 @@ return [
             // image sets it. Nothing tenant-specific lives on a connection
             // (tenancy is applied in queries, advisory locks are per
             // transaction), so a reused one carries nothing over.
+            //
+            // Each query goes to the server with its values in one round trip,
+            // rather than as a named statement prepared first and deallocated
+            // after: three round trips a query, which on a database in another
+            // region was most of the time every screen took. The server still
+            // binds the values (nothing is spliced into the SQL), so a value
+            // means exactly what it meant before.
             'options' => extension_loaded('pdo_pgsql')
-                ? [PDO::ATTR_PERSISTENT => (bool) env('DB_PERSISTENT', false)]
+                ? [
+                    PDO::ATTR_PERSISTENT => (bool) env('DB_PERSISTENT', false),
+                    (defined('Pdo\Pgsql::ATTR_DISABLE_PREPARES') ? Pgsql::ATTR_DISABLE_PREPARES : PDO::PGSQL_ATTR_DISABLE_PREPARES) => (bool) env('DB_ONE_ROUND_TRIP', true),
+                ]
                 : [],
         ],
 

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Messaging\Services;
 
+use App\Domain\Agents\Models\ReplySuggestion;
+use App\Domain\Agents\Services\ReplySuggestions;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
 use Illuminate\Support\Str;
@@ -22,12 +24,23 @@ use Illuminate\Support\Str;
  */
 class Handoffs
 {
-    public function flag(Conversation $conversation, string $reason): void
+    /**
+     * @param  Message|null  $about  the guest message that was not answered,
+     *                               when the caller knows it; otherwise the
+     *                               conversation's latest
+     * @param  string  $trigger  held, failed or handed_off
+     */
+    public function flag(Conversation $conversation, string $reason, ?Message $about = null, string $trigger = ReplySuggestion::TRIGGER_HANDED_OFF): void
     {
         $conversation->forceFill([
             'needs_human_at' => $conversation->needs_human_at ?? now(),
             'needs_human_reason' => Str::limit(trim($reason), 490),
         ])->save();
+
+        // Whoever picks it up gets three replies to start from, prepared in
+        // the background. Queuing them changes nothing the agent sends: they
+        // reach the guest only if a person clicks one.
+        app(ReplySuggestions::class)->queue($conversation, $about, $trigger);
     }
 
     public function clear(Conversation $conversation): Conversation

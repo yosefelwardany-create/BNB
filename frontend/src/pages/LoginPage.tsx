@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowRight,
   CalendarRange,
@@ -41,6 +40,8 @@ export function LoginPage() {
   // kept around waiting for a second screen.
   const [challenge, setChallenge] = useState<string | null>(null)
   const [code, setCode] = useState('')
+  // Back from the code screen, so the password card slides in from that side.
+  const [returning, setReturning] = useState(false)
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -89,182 +90,163 @@ export function LoginPage() {
           <ThemeToggle />
         </div>
 
-        <AnimatePresence mode="wait" initial={false}>
-          {challenge !== null ? (
-            <motion.div
-              key="challenge"
-              className="login__card"
-              initial={{ opacity: 0, x: 40 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -40 }}
-              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <div className="login__badge" aria-hidden="true">
-                <ShieldCheck size={22} />
+        {challenge !== null ? (
+          <div key="challenge" className="login__card login__card--enter-forward">
+            <div className="login__badge" aria-hidden="true">
+              <ShieldCheck size={22} />
+            </div>
+            <h1>Two-factor authentication</h1>
+            <p className="login__lede">
+              Enter the six-digit code from your authenticator app, or one of your recovery codes.
+            </p>
+
+            {error !== null && (
+              <div className="notice notice--error" role="alert">
+                {error.message}
               </div>
-              <h1>Two-factor authentication</h1>
-              <p className="login__lede">
-                Enter the six-digit code from your authenticator app, or one of your recovery codes.
-              </p>
+            )}
 
-              {error !== null && (
-                <div className="notice notice--error" role="alert">
-                  {error.message}
-                </div>
-              )}
+            <form onSubmit={(event) => void handleChallenge(event)} noValidate>
+              <div className="field">
+                <label className="field__label" htmlFor="code">
+                  Code
+                </label>
+                <input
+                  id="code"
+                  type="text"
+                  className="login__code"
+                  inputMode="text"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  required
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                />
+                <span className="field__hint">
+                  A recovery code works once and looks like <span className="mono">abcde-12345</span>.
+                </span>
+              </div>
 
-              <form onSubmit={(event) => void handleChallenge(event)} noValidate>
-                <div className="field">
-                  <label className="field__label" htmlFor="code">
-                    Code
-                  </label>
+              <button
+                type="submit"
+                className="btn btn--primary login__submit"
+                disabled={submitting || code.trim() === ''}
+              >
+                {submitting ? <span className="spinner" /> : null}
+                {submitting ? 'Checking…' : 'Sign in'}
+                {!submitting && <ArrowRight size={17} className="login__arrow" aria-hidden />}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm login__secondary"
+                onClick={() => {
+                  setChallenge(null)
+                  setReturning(true)
+                  setCode('')
+                  setError(null)
+                }}
+              >
+                Start again
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div
+            key="password"
+            // Slides back in after a challenge; drawn in place on arrival.
+            className={returning ? 'login__card login__card--enter-back' : 'login__card'}
+          >
+            <div className="login__badge" aria-hidden="true">
+              <KeyRound size={22} />
+            </div>
+            <h1>Welcome back</h1>
+            <p className="login__lede">Sign in to Habitat property management.</p>
+
+            {error !== null && !error.isValidation && (
+              <div className="notice notice--error" role="alert">
+                {error.message}
+              </div>
+            )}
+
+            <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+              <div className="field">
+                <label className="field__label" htmlFor="email">
+                  Email
+                </label>
+                <div className="input-icon">
+                  <Mail size={17} aria-hidden />
                   <input
-                    id="code"
-                    type="text"
-                    className="login__code"
-                    inputMode="text"
-                    autoComplete="one-time-code"
-                    autoFocus
+                    id="email"
+                    type="email"
+                    autoComplete="username"
+                    placeholder="you@company.com"
                     required
-                    value={code}
-                    onChange={(event) => setCode(event.target.value)}
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    aria-invalid={error?.fieldError('email') !== undefined}
                   />
-                  <span className="field__hint">
-                    A recovery code works once and looks like <span className="mono">abcde-12345</span>.
-                  </span>
                 </div>
-
-                <button
-                  type="submit"
-                  className="btn btn--primary login__submit"
-                  disabled={submitting || code.trim() === ''}
-                >
-                  {submitting ? <span className="spinner" /> : null}
-                  {submitting ? 'Checking…' : 'Sign in'}
-                  {!submitting && <ArrowRight size={17} className="login__arrow" aria-hidden />}
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm login__secondary"
-                  onClick={() => {
-                    setChallenge(null)
-                    setCode('')
-                    setError(null)
-                  }}
-                >
-                  Start again
-                </button>
-              </form>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="password"
-              className="login__card"
-              initial={{ opacity: 0, x: -40 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 40 }}
-              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <div className="login__badge" aria-hidden="true">
-                <KeyRound size={22} />
+                {error?.fieldError('email') !== undefined && (
+                  <span className="field__error">{error.fieldError('email')}</span>
+                )}
               </div>
-              <h1>Welcome back</h1>
-              <p className="login__lede">Sign in to Habitat property management.</p>
 
-              {error !== null && !error.isValidation && (
-                <div className="notice notice--error" role="alert">
-                  {error.message}
+              <div className="field">
+                <label className="field__label" htmlFor="password">
+                  Password
+                </label>
+                <div className="input-icon">
+                  <Lock size={17} aria-hidden />
+                  <input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    onKeyDown={trackCapsLock}
+                    onKeyUp={trackCapsLock}
+                  />
+                  <button
+                    type="button"
+                    className="input-icon__action"
+                    onClick={() => setShowPassword((value) => !value)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
                 </div>
-              )}
-
-              <form onSubmit={(event) => void handleSubmit(event)} noValidate>
-                <div className="field">
-                  <label className="field__label" htmlFor="email">
-                    Email
-                  </label>
-                  <div className="input-icon">
-                    <Mail size={17} aria-hidden />
-                    <input
-                      id="email"
-                      type="email"
-                      autoComplete="username"
-                      placeholder="you@company.com"
-                      required
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                      aria-invalid={error?.fieldError('email') !== undefined}
-                    />
-                  </div>
-                  {error?.fieldError('email') !== undefined && (
-                    <span className="field__error">{error.fieldError('email')}</span>
-                  )}
-                </div>
-
-                <div className="field">
-                  <label className="field__label" htmlFor="password">
-                    Password
-                  </label>
-                  <div className="input-icon">
-                    <Lock size={17} aria-hidden />
-                    <input
-                      id="password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      required
-                      value={password}
-                      onChange={(event) => setPassword(event.target.value)}
-                      onKeyDown={trackCapsLock}
-                      onKeyUp={trackCapsLock}
-                    />
-                    <button
-                      type="button"
-                      className="input-icon__action"
-                      onClick={() => setShowPassword((value) => !value)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      aria-pressed={showPassword}
-                    >
-                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                    </button>
-                  </div>
-                  <AnimatePresence>
-                    {capsLock && (
-                      <motion.span
-                        className="field__hint login__caps"
-                        role="status"
-                        initial={{ opacity: 0, y: -4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0 }}
-                      >
-                        Caps Lock is on.
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                  {error?.fieldError('password') !== undefined && (
-                    <span className="field__error">{error.fieldError('password')}</span>
-                  )}
-                </div>
-
-                <button type="submit" className="btn btn--primary login__submit" disabled={submitting}>
-                  {submitting ? <span className="spinner" /> : null}
-                  {submitting ? 'Signing in…' : 'Sign in'}
-                  {!submitting && <ArrowRight size={17} className="login__arrow" aria-hidden />}
-                </button>
-
-                {/*
-                  The ways out of this screen. Without them the only route into
-                  the platform was a seeded account, which is no route at all.
-                */}
-                <div className="login__links small">
-                  <Link to="/forgot-password">Forgotten your password?</Link>
-                  <span className="muted">
-                    New here? <Link to="/register">Create a company</Link>
+                {capsLock && (
+                  <span className="field__hint login__caps" role="status">
+                    Caps Lock is on.
                   </span>
-                </div>
-              </form>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                )}
+                {error?.fieldError('password') !== undefined && (
+                  <span className="field__error">{error.fieldError('password')}</span>
+                )}
+              </div>
+
+              <button type="submit" className="btn btn--primary login__submit" disabled={submitting}>
+                {submitting ? <span className="spinner" /> : null}
+                {submitting ? 'Signing in…' : 'Sign in'}
+                {!submitting && <ArrowRight size={17} className="login__arrow" aria-hidden />}
+              </button>
+
+              {/*
+                The ways out of this screen. Without them the only route into
+                the platform was a seeded account, which is no route at all.
+              */}
+              <div className="login__links small">
+                <Link to="/forgot-password">Forgotten your password?</Link>
+                <span className="muted">
+                  New here? <Link to="/register">Create a company</Link>
+                </span>
+              </div>
+            </form>
+          </div>
+        )}
       </main>
     </div>
   )
@@ -298,35 +280,19 @@ function BrandPanel() {
       <div className="login__pitch">
         <h2 className="login__headline">
           {HEADLINE.map((word, index) => (
-            <motion.span
-              key={word}
-              className="login__word"
-              initial={{ opacity: 0, y: 28, filter: 'blur(8px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              transition={{ delay: 0.15 + index * 0.07, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-            >
+            <span key={word} className="login__word" style={{ animationDelay: `${150 + index * 70}ms` }}>
               {word}{' '}
-            </motion.span>
+            </span>
           ))}
         </h2>
-        <motion.p
-          className="login__sub"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.75, duration: 0.6 }}
-        >
+        <p className="login__sub">
           Reservations, operations, guest messages and the money — in one place, for every property
           you run.
-        </motion.p>
+        </p>
 
         <ul className="login__features">
           {FEATURES.map((feature, index) => (
-            <motion.li
-              key={feature.title}
-              initial={{ opacity: 0, x: -24 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.9 + index * 0.12, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-            >
+            <li key={feature.title} style={{ animationDelay: `${900 + index * 120}ms` }}>
               <span className="login__feature-icon" aria-hidden="true">
                 <feature.icon size={18} />
               </span>
@@ -334,7 +300,7 @@ function BrandPanel() {
                 <strong>{feature.title}</strong>
                 <span>{feature.body}</span>
               </span>
-            </motion.li>
+            </li>
           ))}
         </ul>
       </div>

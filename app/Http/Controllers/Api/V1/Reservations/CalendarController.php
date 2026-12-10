@@ -11,6 +11,7 @@ use App\Domain\Availability\Events\CalendarDaysChanged;
 use App\Domain\Availability\Models\CalendarBlock;
 use App\Domain\Availability\Models\CalendarDay;
 use App\Domain\Availability\Services\AvailabilityEngine;
+use App\Domain\Availability\Support\CalendarWindow;
 use App\Domain\Listings\Models\Listing;
 use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Pricing\Services\PricingEngine;
@@ -109,16 +110,37 @@ class CalendarController extends Controller
             ->limit(200)
             ->get();
 
+        // A room sold on its own prices from its own rate, which falls back to
+        // its room type's and its property's. Both are already loaded with
+        // the listing, so the room is given them rather than reading them
+        // again, once per room.
+        foreach ($listings as $listing) {
+            if ($listing->unit !== null && (string) $listing->unit->property_id === (string) $listing->property_id) {
+                $listing->unit->setRelation('property', $listing->property);
+            }
+            if ($listing->unit !== null && $listing->unit->unit_type_id === null) {
+                $listing->unit->setRelation('unitType', null);
+            } elseif ($listing->unit !== null && (string) $listing->unit->unit_type_id === (string) $listing->unit_type_id) {
+                $listing->unit->setRelation('unitType', $listing->unitType);
+            }
+        }
+
+        // Every listing's bookings, blocks, nightly rows, rules and pricing
+        // settings, read once for the grid rather than once per listing. The
+        // window runs to the day after the last one shown, which is where the
+        // pricing engine's nights end.
+        $window = CalendarWindow::load($listings, $from, $to->addDay());
+
         $rows = [];
 
         foreach ($listings as $listing) {
-            $days = $this->availability->calendar($listing, $from, $to);
+            $days = $this->availability->calendar($listing, $from, $to, $window);
 
             // Each night's price, worked out exactly as a channel is sent it,
             // so the grid shows what went out. The pricing engine counts
             // nights up to the day before its end, so it is given the day
             // after the last one shown.
-            $rates = $this->pricing->rateCalendar($listing, $from, $to->addDay());
+            $rates = $this->pricing->rateCalendar($listing, $from, $to->addDay(), window: $window);
 
             $rows[] = [
                 'listing_id' => $listing->getKey(),
