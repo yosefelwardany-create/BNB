@@ -1,0 +1,76 @@
+/*
+ * The guest's words behind a thread's tags, marked in the thread.
+ *
+ * Each mark wears its tag's chip colour: the chip's soft background, and an
+ * underline in the chip's ink so it still reads where the background is faint
+ * (on a dark bubble, or for someone who cannot tell the colours apart). The
+ * colour tokens switch with the theme, so the marks do too.
+ */
+
+.flag-mark {
+  --_c: var(--slate);
+  --_bg: var(--slate-subtle);
+  color: inherit;
+  background: var(--_bg);
+  border-radius: 3px;
+  padding: 0 1px;
+  text-decoration-line: underline;
+  text-decoration-color: var(--_c);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  cursor: help;
+}
+.flag-mark--emerald { --_c: var(--emerald); --_bg: var(--emerald-subtle); }
+.flag-mark--amber   { --_c: var(--amber);   --_bg: var(--amber-subtle); }
+.flag-mark--rose    { --_c: var(--rose);    --_bg: var(--rose-subtle); }
+.flag-mark--sky     { --_c: var(--sky);     --_bg: var(--sky-subtle); }
+.flag-mark--slate   { --_c: var(--slate);   --_bg: var(--slate-subtle); }
+.flag-mark--zinc    { --_c: var(--zinc);    --_bg: var(--zinc-subtle); }
+.flag-mark--indigo  { --_c: var(--indigo);  --_bg: var(--indigo-subtle); }
+.flag-mark--orange  { --_c: var(--orange);  --_bg: var(--orange-subtle); }
+
+/* A whole message the agent was unsure of, or held: lightly, the wash and a
+   thin dotted line, so words marked inside it still stand out. */
+.flag-mark--whole {
+  padding: 1px 2px;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--_c) 60%, transparent);
+}
+
+/* Brought into view from its chip: a ring that swells and fades, twice. */
+.flag-mark--pulse {
+  animation: flag-pulse 800ms var(--ease-out) 2;
+}
+@keyframes flag-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--_c) 60%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 8px transparent; }
+}
+/* Less motion: a still outline for the moment instead of the ring. */
+@media (prefers-reduced-motion: reduce) {
+  .flag-mark--pulse {
+    animation: none !important;
+    outline: 2px solid var(--_c);
+    outline-offset: 2px;
+  }
+}
+
+/* A chip that leads to its words: the chip as it was, now a button. */
+.flag-chip {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.flag-chip:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.flag-chip--still { cursor: default; }

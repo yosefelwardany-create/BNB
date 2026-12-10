@@ -25,6 +25,10 @@ final class AIClassification
         public readonly array $suggestedTasks = [],
         public readonly ?string $summary = null,
         public readonly string $provider = 'unknown',
+        // The guest's own words that show the judgement, as the model copied
+        // them, when it was asked for them. Unchecked here: whoever uses it
+        // checks that the guest really wrote it.
+        public readonly ?string $quote = null,
     ) {}
 
     public function isConfident(float $threshold = 0.7): bool

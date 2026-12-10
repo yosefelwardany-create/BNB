@@ -52,7 +52,9 @@ import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnosti
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
 import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
 import { ThreadList } from '@/components/inbox/ThreadList'
-import { ENQUIRIES, TOPIC_COLOURS } from '@/components/inbox/topics'
+import { ENQUIRIES } from '@/components/inbox/topics'
+import { FlagChip, FlaggedText } from '@/components/inbox/FlaggedText'
+import { markedFlags, NEEDS_HELP, threadFlags, type Flag } from '@/components/inbox/flags'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { AlterationRequests } from '@/components/reservations/AlterationRequests'
@@ -374,6 +376,10 @@ export function InboxPage() {
     },
   })
   const messages = conversation?.messages ?? []
+
+  // The thread's tags, and which of them have words in it to mark and go to.
+  const flags = useMemo(() => threadFlags(conversation), [conversation])
+  const marked = useMemo(() => markedFlags(conversation?.messages ?? [], flags), [conversation?.messages, flags])
 
   /*
    * The agent's three suggested replies, for a thread it did not answer: its
@@ -821,13 +827,20 @@ export function InboxPage() {
                     .filter(Boolean)
                     .join(' · ')}
                 </div>
-                {/* Why the thread is filed where it is, in words staff can check. */}
-                {(conversation?.topics ?? []).length > 0 && (
+                {/*
+                  Why the thread is filed where it is, in words staff can check;
+                  a chip whose words are marked in the thread brings them into
+                  view. The hand-over's reason is said in full at the end of
+                  the thread, so here it is the chip alone.
+                */}
+                {flags.length > 0 && (
                   <div className="row wrap inbox__topics" aria-label="What this conversation is about">
-                    {(conversation?.topics ?? []).map((topic) => (
-                      <span key={topic.key} className="row small">
-                        <Chip label={topic.label} colour={TOPIC_COLOURS[topic.key] ?? 'slate'} />
-                        {topic.reason !== null && <span className="faint">{topic.reason}</span>}
+                    {flags.map((flag) => (
+                      <span key={flag.key} className="row small">
+                        <FlagChip flag={flag} marked={marked.has(flag.key)} />
+                        {flag.key !== NEEDS_HELP && flag.reason !== null && (
+                          <span className="faint">{flag.reason}</span>
+                        )}
                       </span>
                     ))}
                   </div>
@@ -847,6 +860,7 @@ export function InboxPage() {
                   <Fragment key={message.id}>
                     <MessageBubble
                       message={message}
+                      flags={flags}
                       propertyId={conversation?.property_id ?? null}
                       timeZone={conversation?.property?.timezone ?? null}
                       agentName={conversation?.property?.agent?.name ?? null}
@@ -1244,12 +1258,15 @@ const KNOWLEDGE_FIELDS: FieldSpec[] = [
 
 function MessageBubble({
   message,
+  flags,
   propertyId,
   timeZone,
   agentName,
   onTeach,
 }: {
   message: Message
+  /** The thread's tags, whose words in this message are marked. */
+  flags: Flag[]
   propertyId: string | null
   /** The property's clock, which the thread's times are read on. */
   timeZone: string | null
@@ -1289,7 +1306,9 @@ function MessageBubble({
         </time>
       </div>
 
-      <div className="bubble__body">{message.body}</div>
+      <div className="bubble__body">
+        <FlaggedText message={message} flags={flags} />
+      </div>
 
       <div className="row mt-1">
         {message.is_internal_note && <Chip label="Internal" colour="zinc" />}
