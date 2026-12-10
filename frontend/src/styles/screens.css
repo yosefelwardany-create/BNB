@@ -285,7 +285,6 @@
 }
 /* Nothing to act on: no block at all, not even its bar. */
 .inbox__notices:not(:has(.inbox__notices-body > *)) { display: none; }
-.inbox__notices-body[hidden] { display: none; }
 .inbox__notices-bar {
   display: flex;
   align-items: center;
