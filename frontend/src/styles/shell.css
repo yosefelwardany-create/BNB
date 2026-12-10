@@ -328,20 +328,21 @@
  * column is exactly the window's height, and every box from it down to the
  * page gives its leftover height to the next and may shrink (min-height: 0),
  * so the page's own panels stretch to the bottom and scroll inside. Whatever
- * the top bar or the page's top rows measure, nothing is hard-coded. On a
- * phone the page scrolls as usual; the page sets its own heights there.
+ * the top bar or the page's top rows measure, nothing is hard-coded. The same
+ * on a phone, with less padding: the page decides what shares the screen.
  */
-@media (min-width: 881px) {
-  .main:has(.fill-page) { height: 100vh; height: 100dvh; }
-  .main:has(.fill-page) .content {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    padding: 14px 20px;
-  }
-  .main:has(.fill-page) .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  /* Too short a window to share out: the page scrolls rather than clip. */
-  .fill-page { flex: 1; min-height: 440px; display: flex; flex-direction: column; }
+.main:has(.fill-page) { height: 100vh; height: 100dvh; }
+.main:has(.fill-page) .content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px 20px;
+}
+.main:has(.fill-page) .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Too short a window to share out: the page scrolls rather than clip. */
+.fill-page { flex: 1; min-height: 360px; display: flex; flex-direction: column; }
+@media (max-width: 880px) {
+  .main:has(.fill-page) .content { padding: 10px 12px; }
 }
 
 /* ---------- Top progress ----------

@@ -418,6 +418,22 @@ describe('inbox order and topics', () => {
     expect(show.parentElement).toHaveClass('inbox__chips')
   })
 
+  it('gives a chosen conversation the screen on a phone, with a way back to the list', async () => {
+    renderInbox()
+    const user = userEvent.setup()
+
+    const row = await screen.findByRole('button', { name: /Marta/ })
+    const page = row.closest('.inbox-page') as HTMLElement
+    // Nothing chosen yet: a phone shows the list, the thread waits.
+    expect(page).not.toHaveClass('inbox-page--reading')
+
+    await user.click(row)
+    expect(page).toHaveClass('inbox-page--reading')
+
+    await user.click(screen.getByRole('button', { name: 'Back to conversations' }))
+    expect(page).not.toHaveClass('inbox-page--reading')
+  })
+
   it('says on the thread why it was filed there', async () => {
     renderInbox({
       rows: [conversation({ topics: [{ key: 'money_claim', label: 'Money claim', reason: 'Mentions refund' }] })],

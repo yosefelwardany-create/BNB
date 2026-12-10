@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
+  ArrowLeft,
   Bot,
   CalendarClock,
   Copy,
@@ -40,6 +41,7 @@ import { useAuth } from '@/lib/auth'
 import { usePropertyOptions } from '@/lib/options'
 import { toast } from '@/lib/toast'
 import { useRecordDialog } from '@/lib/useRecordDialog'
+import { useStickToBottom } from '@/lib/useStickToBottom'
 import { formatDateRange } from '@/lib/format'
 import { formatMoment, zoneLabel } from '@/lib/datetime'
 import { choicePayload, type ScheduleChoice } from '@/api/scheduling'
@@ -233,6 +235,7 @@ export function InboxPage() {
   const conversations = useMemo(() => list.data?.pages.flatMap((result) => result.data) ?? [], [list.data])
   const total = list.data?.pages[0]?.meta.total
   const activeId = selectedId ?? conversations[0]?.id ?? null
+  const stickToBottom = useStickToBottom<HTMLDivElement>()
   const noticesHidden = activeId !== null && noticesHiddenFor === activeId
 
   const scheduled = useQuery({
@@ -490,7 +493,7 @@ export function InboxPage() {
   return (
     // Fills the window below the top bar: the list and the thread stretch to
     // its bottom and scroll inside, instead of the page scrolling.
-    <div className="inbox-page fill-page">
+    <div className={`inbox-page fill-page${selectedId !== null ? ' inbox-page--reading' : ''}`}>
       {newThread.isOpen && (
         <RecordDialog
           title="New conversation"
@@ -746,6 +749,15 @@ export function InboxPage() {
               */}
               <header className="inbox__thread-header">
                 <div className="inbox__thread-title">
+                  {/* On a phone the thread has the screen to itself: this is the way back. */}
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm inbox__back"
+                    aria-label="Back to conversations"
+                    onClick={() => setSelectedId(null)}
+                  >
+                    <ArrowLeft size={16} aria-hidden />
+                  </button>
                   <span className="strong truncate" title={conversation?.title}>
                     {conversation?.title}
                   </span>
@@ -825,79 +837,12 @@ export function InboxPage() {
               {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
 
               {/*
-                What needs deciding about this conversation: an inquiry to
-                answer, a change request, a room to choose, a hand-off and the
-                replies drafted for it. A block of its own, at most part of the
-                panel and scrolling by itself, so the messages below always keep
-                the room that is left. Empty, it takes none.
+                Remounted per conversation, so each one opens at its latest
+                message; and again once chosen, because on a phone the first
+                conversation is drawn while hidden behind the list, where it
+                has no height to scroll.
               */}
-              <div className="inbox__notices">
-                <div className="inbox__notices-bar">
-                  <span className="small faint">To act on</span>
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm"
-                    aria-label={noticesHidden ? 'Show notices' : 'Hide notices'}
-                    aria-expanded={!noticesHidden}
-                    aria-controls="inbox-notices"
-                    onClick={() => setNoticesHiddenFor(noticesHidden ? null : activeId)}
-                  >
-                    {noticesHidden ? 'Show' : 'Hide'}
-                  </button>
-                </div>
-                <div className="inbox__notices-body" id="inbox-notices" hidden={noticesHidden}>
-                  {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
-                  {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
-                    <InquiryAnswer
-                      reservationId={conversation.reservation.id}
-                      conversationId={activeId}
-                      state={conversation.reservation.inquiry_answer}
-                      currency={conversation.reservation.currency ?? ''}
-                      canSend={can('messages.send')}
-                    />
-                  )}
-
-                  {/* A guest's own change request, to accept or decline after confirming. */}
-                  {conversation?.reservation_id != null && can('reservations.view') && (
-                    <AlterationRequests reservationId={conversation.reservation_id} variant="thread" />
-                  )}
-
-                  {activeId !== null && conversation?.needs_room != null && (
-                    <RoomChooser
-                      conversationId={activeId}
-                      propertyId={conversation.property_id ?? null}
-                      reason={conversation.needs_room.reason}
-                      canChoose={can('messages.send')}
-                    />
-                  )}
-
-                  {/* The agent handed this to a person: said at the top of the
-                      thread, with why, until somebody answers or marks it done. */}
-                  {conversation?.needs_human != null && (
-                    <div className="notice notice--warning inbox__handoff" role="status">
-                      <LifeBuoy size={16} aria-hidden />
-                      <div>
-                        <strong>The agent handed this conversation to you.</strong>
-                        {conversation.needs_human.reason !== null && (
-                          <div className="small">{conversation.needs_human.reason}</div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn--sm"
-                        onClick={() => markHandled.mutate()}
-                        disabled={markHandled.isPending}
-                      >
-                        Mark handled
-                      </button>
-                    </div>
-                  )}
-
-                  {suggestionsUnder === null && suggestionCards('banner')}
-                </div>
-              </div>
-
-              <div className="inbox__messages">
+              <div key={selectedId ?? `first:${activeId ?? ''}`} ref={stickToBottom} className="inbox__messages">
                 {messages.map((message) => (
                   <Fragment key={message.id}>
                     <MessageBubble
@@ -926,17 +871,92 @@ export function InboxPage() {
                 {messages.length === 0 && upcoming.ghosts.length === 0 && (
                   <div className="small faint">No messages yet.</div>
                 )}
-              </div>
 
-              {activeId !== null && (
-                <ScheduledList
-                  items={upcoming.later}
-                  conversationId={activeId}
-                  canSend={can('messages.send')}
-                  timeZone={conversation?.property?.timezone ?? null}
-                  onChanged={refreshScheduled}
-                />
-              )}
+                {/* Queued for later than three days: listed, in the same scroll. */}
+                {activeId !== null && (
+                  <ScheduledList
+                    items={upcoming.later}
+                    conversationId={activeId}
+                    canSend={can('messages.send')}
+                    timeZone={conversation?.property?.timezone ?? null}
+                    onChanged={refreshScheduled}
+                  />
+                )}
+
+                {/*
+                  What needs deciding about this conversation: an inquiry to
+                  answer, a change request, a room to choose, a hand-off and the
+                  replies drafted for it. At the end of the conversation, where a
+                  reply is written, and scrolling with it: the thread has one
+                  scrolling area, never one inside another. Its bar folds it
+                  away; empty, it takes no room at all.
+                */}
+                <div className="inbox__notices">
+                  <div className="inbox__notices-bar">
+                    <span className="small faint">To act on</span>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      aria-label={noticesHidden ? 'Show notices' : 'Hide notices'}
+                      aria-expanded={!noticesHidden}
+                      aria-controls="inbox-notices"
+                      onClick={() => setNoticesHiddenFor(noticesHidden ? null : activeId)}
+                    >
+                      {noticesHidden ? 'Show' : 'Hide'}
+                    </button>
+                  </div>
+                  <div className="inbox__notices-body" id="inbox-notices" hidden={noticesHidden}>
+                    {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
+                    {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
+                      <InquiryAnswer
+                        reservationId={conversation.reservation.id}
+                        conversationId={activeId}
+                        state={conversation.reservation.inquiry_answer}
+                        currency={conversation.reservation.currency ?? ''}
+                        canSend={can('messages.send')}
+                      />
+                    )}
+
+                    {/* A guest's own change request, to accept or decline after confirming. */}
+                    {conversation?.reservation_id != null && can('reservations.view') && (
+                      <AlterationRequests reservationId={conversation.reservation_id} variant="thread" />
+                    )}
+
+                    {activeId !== null && conversation?.needs_room != null && (
+                      <RoomChooser
+                        conversationId={activeId}
+                        propertyId={conversation.property_id ?? null}
+                        reason={conversation.needs_room.reason}
+                        canChoose={can('messages.send')}
+                      />
+                    )}
+
+                    {/* The agent handed this to a person: said at the top of the
+                        thread, with why, until somebody answers or marks it done. */}
+                    {conversation?.needs_human != null && (
+                      <div className="notice notice--warning inbox__handoff" role="status">
+                        <LifeBuoy size={16} aria-hidden />
+                        <div>
+                          <strong>The agent handed this conversation to you.</strong>
+                          {conversation.needs_human.reason !== null && (
+                            <div className="small">{conversation.needs_human.reason}</div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          onClick={() => markHandled.mutate()}
+                          disabled={markHandled.isPending}
+                        >
+                          Mark handled
+                        </button>
+                      </div>
+                    )}
+
+                    {suggestionsUnder === null && suggestionCards('banner')}
+                  </div>
+                </div>
+              </div>
 
               {logging && (
                 <div className="inbox__log">
