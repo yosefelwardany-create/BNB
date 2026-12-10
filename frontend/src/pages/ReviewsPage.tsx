@@ -4,14 +4,7 @@ import { Plus } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '@/api/client'
 import type { Paginated } from '@/api/types'
-import type {
-  ChannelReview,
-  ReplyMode,
-  ReviewSettings,
-  ReviewSettingsProperty,
-  ReviewSummaryWithTrend,
-} from '@/api/reviews'
-import { REPLY_MODES } from '@/api/reviews'
+import type { ChannelReview, ReviewSettings, ReviewSummaryWithTrend } from '@/api/reviews'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
 import { formatNumber, formatPercent } from '@/lib/format'
@@ -22,6 +15,7 @@ import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
 import { useAuth } from '@/lib/auth'
 import { usePropertyOptions } from '@/lib/options'
 import { CountUp } from '@/components/CountUp'
+import { PropertyChoice } from '@/pages/reviews/PropertyChoice'
 
 const VIEWS = [
   { value: 'awaiting', label: 'Awaiting a reply' },
@@ -44,10 +38,13 @@ function errorText(error: unknown): string {
  *
  * "Which properties" is kept for the account on the server: it decides what
  * is shown and added up here, which reviews are imported, and which the bot
- * may answer. A reply is posted to the channel the review is on where that
- * channel takes one, and the screen says where it went: Posting…, Posted,
- * Failed (with the channel's reason), or saved here only, in the channel's
- * name, where it does not.
+ * may answer. It folds into one line that says what is chosen, so the
+ * reviews come first (see pages/reviews/PropertyChoice).
+ *
+ * A reply is posted to the channel the review is on where that channel takes
+ * one, and the screen says where it went: Posting…, Posted, Failed (with the
+ * channel's reason), or saved here only, in the channel's name, where it does
+ * not.
  */
 export function ReviewsPage() {
   const { can } = useAuth()
@@ -162,7 +159,8 @@ export function ReviewsPage() {
           </div>
         </div>
 
-        <div className="row">
+        {/* Wraps on a phone rather than pushing the page sideways. */}
+        <div className="row wrap">
           {can('reviews.respond') && (
             <button type="button" className="btn btn--primary btn--sm" onClick={reviewDialog.create}>
               <Plus size={15} aria-hidden /> Log a review
@@ -320,145 +318,6 @@ function trendText(figures: ReviewSummaryWithTrend | undefined): string {
   }
 
   return `${trend.recent_out_of_five.toFixed(2)} / 5 over the last 90 days, against ${trend.previous_out_of_five.toFixed(2)} in the 90 before.`
-}
-
-/**
- * "Which properties": what this screen shows and adds up, which reviews are
- * imported, and which the bot may answer — kept for the account. Each
- * property's reply mode sits beside it.
- */
-function PropertyChoice({
-  settings,
-  mayChoose,
-  onSaved,
-}: {
-  settings: ReviewSettings
-  mayChoose: boolean
-  onSaved: (settings: ReviewSettings) => void
-}) {
-  const selected = settings.properties.filter((property) => property.selected).map((property) => property.id)
-  const everything = settings.property_ids === null
-
-  const choose = useMutation({
-    mutationFn: (propertyIds: string[]) =>
-      api.put<{ data: ReviewSettings }>('review-settings/properties', { property_ids: propertyIds }),
-    onSuccess: (answer) => onSaved(answer.data),
-  })
-
-  const mode = useMutation({
-    mutationFn: ({ property, value }: { property: ReviewSettingsProperty; value: ReplyMode }) =>
-      api.put<{ data: ReviewSettings }>(`review-settings/properties/${property.id}`, { mode: value }),
-    onSuccess: (answer) => onSaved(answer.data),
-  })
-
-  const toggle = (property: ReviewSettingsProperty, on: boolean) => {
-    const next = on ? [...selected, property.id] : selected.filter((id) => id !== property.id)
-    // Every property chosen is the same as none chosen: every property,
-    // including ones added later.
-    choose.mutate(next.length === settings.properties.length ? [] : next)
-  }
-
-  const error = choose.error ?? mode.error
-
-  return (
-    <section className="card card__body mb-3" aria-labelledby="review-properties">
-      <div className="row row--between">
-        <h2 id="review-properties" className="strong">
-          Which properties
-        </h2>
-        <span className="small faint">
-          {everything
-            ? 'Every property'
-            : `${formatNumber(selected.length)} of ${formatNumber(settings.properties.length)}`}
-          {choose.isPending && ' · Saving…'}
-        </span>
-      </div>
-      <p className="small faint">
-        What this screen shows and adds up, which reviews are brought in from the channels, and which
-        the bot may answer. Kept for the whole account.
-      </p>
-
-      {!settings.ai_live && (
-        <div className="notice notice--info small">
-          No live AI is set up, so the bot writes a plain template and every draft waits for a person,
-          whatever the mode.
-        </div>
-      )}
-
-      {error !== null && (
-        <div className="notice notice--error" role="alert">
-          {errorText(error)}
-        </div>
-      )}
-
-      <div className="table-wrap">
-        <table className="data">
-          <thead>
-            <tr>
-              <th scope="col">Property</th>
-              <th scope="col">Bot replies</th>
-              <th scope="col">Replies go to</th>
-            </tr>
-          </thead>
-          <tbody>
-            {settings.properties.map((property) => {
-              const isLast = property.selected && selected.length === 1
-              const current = REPLY_MODES.find((option) => option.value === property.reply_mode)
-
-              return (
-                <tr key={property.id}>
-                  <td>
-                    <label className="row">
-                      <input
-                        type="checkbox"
-                        checked={property.selected}
-                        disabled={!mayChoose || choose.isPending || isLast}
-                        title={isLast ? 'At least one property stays chosen.' : undefined}
-                        onChange={(event) => toggle(property, event.target.checked)}
-                      />
-                      <span>{property.name}</span>
-                    </label>
-                  </td>
-                  <td>
-                    {settings.can_choose_reply_mode ? (
-                      <select
-                        aria-label={`Bot replies for ${property.name}`}
-                        value={property.reply_mode}
-                        disabled={mode.isPending}
-                        onChange={(event) =>
-                          mode.mutate({ property, value: event.target.value as ReplyMode })
-                        }
-                      >
-                        {REPLY_MODES.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span>{current?.label}</span>
-                    )}
-                    <div className="small faint">{current?.hint}</div>
-                  </td>
-                  <td className="small">
-                    {property.channels.length === 0
-                      ? 'No channel connected'
-                      : property.channels
-                          .map((channel) =>
-                            channel.posts_replies
-                              ? `${channel.name}: posted there`
-                              : `${channel.name}: saved here only`,
-                          )
-                          .join(' · ')}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  )
 }
 
 /**
