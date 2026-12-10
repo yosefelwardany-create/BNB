@@ -323,6 +323,27 @@
 }
 .page-header__subtitle { color: var(--text-muted); margin-top: 6px; font-size: 13.5px; }
 
+/*
+ * A page that fills the window instead of scrolling it (the inbox): the main
+ * column is exactly the window's height, and every box from it down to the
+ * page gives its leftover height to the next and may shrink (min-height: 0),
+ * so the page's own panels stretch to the bottom and scroll inside. Whatever
+ * the top bar or the page's top rows measure, nothing is hard-coded. On a
+ * phone the page scrolls as usual; the page sets its own heights there.
+ */
+@media (min-width: 881px) {
+  .main:has(.fill-page) { height: 100vh; height: 100dvh; }
+  .main:has(.fill-page) .content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 14px 20px;
+  }
+  .main:has(.fill-page) .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  /* Too short a window to share out: the page scrolls rather than clip. */
+  .fill-page { flex: 1; min-height: 440px; display: flex; flex-direction: column; }
+}
+
 /* ---------- Top progress ----------
    A lime thread along the top of the viewport while anything is loading or
    saving. It is driven by the query client, so it is never decorative. */

@@ -298,6 +298,7 @@ describe('inbox order and topics', () => {
     await screen.findByText('Your keys are in the lockbox by the door.')
 
     expect(api.callsTo('GET', 'conversations')[0]?.query.get('sort')).toBe('recent')
+    await userEvent.click(screen.getByRole('button', { name: /^Filters/ }))
     expect(screen.getByRole('combobox', { name: 'Sort conversations' })).toHaveValue('recent')
   })
 
@@ -307,6 +308,7 @@ describe('inbox order and topics', () => {
     const user = userEvent.setup()
 
     await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.click(screen.getByRole('button', { name: /^Filters/ }))
     await user.selectOptions(screen.getByRole('combobox', { name: 'Sort conversations' }), 'waiting')
 
     await waitFor(() =>
@@ -350,6 +352,7 @@ describe('inbox order and topics', () => {
     const user = userEvent.setup()
 
     await screen.findByText('Your keys are in the lockbox by the door.')
+    await user.click(screen.getByRole('button', { name: /^Filters/ }))
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Property' }), 'prp_2')
 
     await waitFor(() =>
@@ -372,6 +375,47 @@ describe('inbox order and topics', () => {
       expect(last?.query.get('property_id')).toBeNull()
       expect(last?.query.get('from')).toBeNull()
     })
+  })
+
+  // The top of the inbox is two short rows, so the conversation gets the
+  // window: what to show and what it is about share one row, and the order,
+  // property and dates wait behind a Filters button.
+  it('keeps the order, property and dates behind Filters, saying how many are on', async () => {
+    const api = stubApi({
+      'GET auth/me': { body: session({ permissions: ['messages.view', 'messages.send'] }) },
+      'GET organization/announcements': { body: { data: [], meta: { maintenance_notice: null } } },
+      'GET conversations/summary': { body: { data: SUMMARY } },
+      'GET conversations': { body: page([conversation()]) },
+      'GET conversations/con_1': { body: { data: conversation({ messages: [message()] }) } },
+      'GET conversations/con_1/scheduled': { body: { data: [] } },
+      'GET properties': { body: page([{ id: 'prp_2', name: 'Blue Room' }]) },
+    })
+    renderWithProviders(<InboxPage />, { route: '/inbox?property=prp_2&from=2030-01-01' })
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    expect(api.callsTo('GET', 'conversations')[0]?.query.get('property_id')).toBe('prp_2')
+
+    const toggle = screen.getByRole('button', { name: /^Filters/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    // A property and a date range are on, so the closed button says so.
+    expect(toggle).toHaveTextContent('2')
+    expect(screen.queryByRole('combobox', { name: 'Sort conversations' })).toBeNull()
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('combobox', { name: 'Sort conversations' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Last message from')).toHaveValue('2030-01-01')
+  })
+
+  it('puts what to show and what it is about on one row', async () => {
+    renderInbox()
+
+    const show = await screen.findByRole('group', { name: 'Show' })
+    const about = screen.getByRole('group', { name: 'About' })
+
+    expect(show.parentElement).toBe(about.parentElement)
+    expect(show.parentElement).toHaveClass('inbox__chips')
   })
 
   it('says on the thread why it was filed there', async () => {

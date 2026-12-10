@@ -1,7 +1,17 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Bot, CalendarClock, Copy, GraduationCap, LifeBuoy, MessageSquarePlus, Plus, Search } from 'lucide-react'
+import {
+  Bot,
+  CalendarClock,
+  Copy,
+  GraduationCap,
+  LifeBuoy,
+  MessageSquarePlus,
+  Plus,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import {
   conversationQuery,
@@ -158,6 +168,14 @@ export function InboxPage() {
   const [elsewhere, setElsewhere] = useState(false)
   const [transport, setTransport] = useState('airbnb')
   const [logging, setLogging] = useState(false)
+  // The order, property and dates wait behind a button, so the top of the
+  // inbox stays two short rows; the button says how many are on.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  // The notices above a conversation can be folded away to read it, for that
+  // conversation only: the next thread opens with its notices showing.
+  const [noticesHiddenFor, setNoticesHiddenFor] = useState<string | null>(null)
+  const activeFilters =
+    (sort !== 'recent' ? 1 : 0) + (propertyFilter !== '' ? 1 : 0) + (from !== '' || to !== '' ? 1 : 0)
 
   /*
    * The question the agent could not answer, held while the knowledge editor is
@@ -215,6 +233,7 @@ export function InboxPage() {
   const conversations = useMemo(() => list.data?.pages.flatMap((result) => result.data) ?? [], [list.data])
   const total = list.data?.pages[0]?.meta.total
   const activeId = selectedId ?? conversations[0]?.id ?? null
+  const noticesHidden = activeId !== null && noticesHiddenFor === activeId
 
   const scheduled = useQuery({
     queryKey: ['scheduled', activeId],
@@ -469,7 +488,9 @@ export function InboxPage() {
   }
 
   return (
-    <>
+    // Fills the window below the top bar: the list and the thread stretch to
+    // its bottom and scroll inside, instead of the page scrolling.
+    <div className="inbox-page fill-page">
       {newThread.isOpen && (
         <RecordDialog
           title="New conversation"
@@ -519,17 +540,46 @@ export function InboxPage() {
         </RecordDialog>
       )}
 
-      <div className="page-header">
-        <div>
+      <div className="page-header inbox-page__header">
+        <div className="inbox-page__title">
           <h1>Inbox</h1>
-          <div className="page-header__subtitle">
+          <span className="page-header__subtitle">
             {total !== undefined ? `${total} conversation(s)` : 'Loading…'}
-          </div>
+          </span>
         </div>
 
-        <div className="row">
-          <Link to="/inbox/scheduled-templates" className="btn btn--ghost btn--sm">
-            <CalendarClock size={15} aria-hidden /> Scheduled templates
+        <div className="inbox-page__actions">
+          <label className="inbox__search">
+            <Search size={15} aria-hidden />
+            <input
+              type="search"
+              value={search}
+              placeholder="Search guests by name, email or phone"
+              aria-label="Search conversations"
+              onChange={(event) => {
+                setSearch(event.target.value)
+                setSelectedId(null)
+              }}
+            />
+          </label>
+
+          <button
+            type="button"
+            className={filtersOpen ? 'btn btn--sm' : 'btn btn--ghost btn--sm'}
+            aria-expanded={filtersOpen}
+            aria-controls={filtersOpen ? 'inbox-filters' : undefined}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <SlidersHorizontal size={15} aria-hidden /> Filters
+            {activeFilters > 0 && <span className="inbox__count">{activeFilters}</span>}
+          </button>
+          <Link
+            to="/inbox/scheduled-templates"
+            className="btn btn--ghost btn--sm"
+            aria-label="Scheduled templates"
+            title="Scheduled templates"
+          >
+            <CalendarClock size={15} aria-hidden /> <span className="inbox-page__long-label">Scheduled templates</span>
           </Link>
           {can('messages.send') && (
             <button type="button" className="btn btn--primary btn--sm" onClick={newThread.create}>
@@ -539,7 +589,8 @@ export function InboxPage() {
         </div>
       </div>
 
-      <div className="inbox__toolbar">
+      {/* What to show and what it is about: one row that scrolls sideways. */}
+      <div className="inbox__chips">
         <div className="inbox__filters" role="group" aria-label="Show">
           {FILTERS.map((option) => {
             const count = option.count !== undefined ? counts?.[option.count] : undefined
@@ -566,6 +617,7 @@ export function InboxPage() {
           })}
         </div>
 
+        <span className="inbox__chips-divider" aria-hidden="true" />
         <div className="inbox__filters" role="group" aria-label="About">
           {TOPIC_FILTERS.map((option) => {
             const count = counts?.[option.value]
@@ -588,7 +640,10 @@ export function InboxPage() {
           })}
         </div>
 
-        <div className="inbox__view">
+      </div>
+
+      {filtersOpen && (
+        <div className="inbox__view" id="inbox-filters" role="group" aria-label="Filters">
           <label className="inbox__select">
             <span className="small faint">Sort</span>
             <select
@@ -661,22 +716,8 @@ export function InboxPage() {
               Clear
             </button>
           )}
-        </div>
-
-        <label className="inbox__search">
-          <Search size={15} aria-hidden />
-          <input
-            type="search"
-            value={search}
-            placeholder="Search guests by name, email or phone"
-            aria-label="Search conversations"
-            onChange={(event) => {
-              setSearch(event.target.value)
-              setSelectedId(null)
-            }}
-          />
-        </label>
-      </div>
+          </div>
+      )}
 
       <div className="inbox">
         <ThreadList
@@ -699,11 +740,58 @@ export function InboxPage() {
             </div>
           ) : (
             <QueryState isLoading={thread.isLoading} error={thread.error}>
+              {/*
+                Who and which booking, in two short lines, with what can be
+                done about it to the right: the conversation gets the room.
+              */}
               <header className="inbox__thread-header">
-                <div>
-                  <div className="strong">{conversation?.title}</div>
-                  <div className="small faint">
-                    {conversation?.reservation != null
+                <div className="inbox__thread-title">
+                  <span className="strong truncate" title={conversation?.title}>
+                    {conversation?.title}
+                  </span>
+                  {conversation?.reservation != null && ENQUIRIES.includes(conversation.reservation.status) && (
+                    <Chip label={conversation.reservation.status_label} colour="sky" />
+                  )}
+                  {/* Open is the usual state; only another one is worth the room. */}
+                  {conversation?.status !== undefined && conversation.status !== 'open' && (
+                    <Chip label={conversation.status} colour="slate" />
+                  )}
+                </div>
+                <div className="inbox__thread-actions">
+                  {activeId !== null && conversation?.participant_type === 'guest' && (
+                    <BotStatusButton conversationId={activeId} timeZone={conversation.property?.timezone ?? null} />
+                  )}
+                  {conversation?.airbnb_link != null && <OpenOnAirbnb link={conversation.airbnb_link} short />}
+                  {conversation?.reservation_id != null && can('reservations.view') && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      aria-label="Adjust reservation"
+                      title="Adjust reservation"
+                      onClick={() => setAdjusting(conversation.reservation_id)}
+                    >
+                      <CalendarClock size={14} aria-hidden /> Adjust
+                    </button>
+                  )}
+                  {/*
+                    Logging what a guest said somewhere else. Reading the inbox
+                    is enough for this: it is data entry about something that
+                    already happened, not an act of reaching a guest.
+                  */}
+                  <button
+                    type="button"
+                    className={logging ? 'btn btn--sm' : 'btn btn--ghost btn--sm'}
+                    aria-label="Log a message the guest sent elsewhere"
+                    title="Log a message the guest sent elsewhere"
+                    aria-expanded={logging}
+                    onClick={() => setLogging((open) => !open)}
+                  >
+                    <MessageSquarePlus size={14} aria-hidden /> Log a message
+                  </button>
+                </div>
+                <div className="small faint inbox__thread-meta">
+                  {[
+                    ...(conversation?.reservation != null
                       ? [
                           conversation.reservation.status_label,
                           conversation.reservation.confirmation_code,
@@ -714,102 +802,102 @@ export function InboxPage() {
                               )
                             : null,
                         ]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : 'No booking'}
-                    {conversation?.property?.name !== undefined &&
-                      ` · ${conversation.property.name}`}
+                      : ['No booking']),
+                    conversation?.property?.name,
+                    `Times in ${zoneLabel(conversation?.property?.timezone)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </div>
+                {/* Why the thread is filed where it is, in words staff can check. */}
+                {(conversation?.topics ?? []).length > 0 && (
+                  <div className="row wrap inbox__topics" aria-label="What this conversation is about">
+                    {(conversation?.topics ?? []).map((topic) => (
+                      <span key={topic.key} className="row small">
+                        <Chip label={topic.label} colour={TOPIC_COLOURS[topic.key] ?? 'slate'} />
+                        {topic.reason !== null && <span className="faint">{topic.reason}</span>}
+                      </span>
+                    ))}
                   </div>
-                  {/* Why the thread is filed where it is, in words staff can check. */}
-                  {(conversation?.topics ?? []).length > 0 && (
-                    <div className="row wrap mt-1 inbox__topics" aria-label="What this conversation is about">
-                      {(conversation?.topics ?? []).map((topic) => (
-                        <span key={topic.key} className="row small">
-                          <Chip label={topic.label} colour={TOPIC_COLOURS[topic.key] ?? 'slate'} />
-                          {topic.reason !== null && <span className="faint">{topic.reason}</span>}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="small faint">Times in {zoneLabel(conversation?.property?.timezone)}</div>
-                  {activeId !== null && conversation?.participant_type === 'guest' && (
-                    <BotStatusButton conversationId={activeId} timeZone={conversation.property?.timezone ?? null} />
-                  )}
-                  {conversation?.airbnb_link != null && <OpenOnAirbnb link={conversation.airbnb_link} />}
-                </div>
-                <div className="row">
-                  {conversation?.reservation_id != null && can('reservations.view') && (
-                    <button type="button" className="btn btn--sm" onClick={() => setAdjusting(conversation.reservation_id)}>
-                      <CalendarClock size={14} aria-hidden /> Adjust reservation
-                    </button>
-                  )}
-                  {conversation?.reservation != null && ENQUIRIES.includes(conversation.reservation.status) && (
-                    <Chip label={conversation.reservation.status_label} colour="sky" />
-                  )}
-                  {conversation?.status !== undefined && (
-                    <Chip label={conversation.status} colour="slate" />
-                  )}
-                </div>
+                )}
               </header>
 
+              {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
+
               {/*
-                The thread panel has a fixed height and only this list scrolls,
-                so what belongs to the conversation sits inside it and scrolls
-                with it: outside, a handed-off inquiry's notices squeezed the
-                messages to a couple of lines.
+                What needs deciding about this conversation: an inquiry to
+                answer, a change request, a room to choose, a hand-off and the
+                replies drafted for it. A block of its own, at most part of the
+                panel and scrolling by itself, so the messages below always keep
+                the room that is left. Empty, it takes none.
               */}
-              <div className="inbox__messages">
-                {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
-                {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
-                  <InquiryAnswer
-                    reservationId={conversation.reservation.id}
-                    conversationId={activeId}
-                    state={conversation.reservation.inquiry_answer}
-                    currency={conversation.reservation.currency ?? ''}
-                    canSend={can('messages.send')}
-                  />
-                )}
+              <div className="inbox__notices">
+                <div className="inbox__notices-bar">
+                  <span className="small faint">To act on</span>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    aria-label={noticesHidden ? 'Show notices' : 'Hide notices'}
+                    aria-expanded={!noticesHidden}
+                    aria-controls="inbox-notices"
+                    onClick={() => setNoticesHiddenFor(noticesHidden ? null : activeId)}
+                  >
+                    {noticesHidden ? 'Show' : 'Hide'}
+                  </button>
+                </div>
+                <div className="inbox__notices-body" id="inbox-notices" hidden={noticesHidden}>
+                  {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
+                  {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
+                    <InquiryAnswer
+                      reservationId={conversation.reservation.id}
+                      conversationId={activeId}
+                      state={conversation.reservation.inquiry_answer}
+                      currency={conversation.reservation.currency ?? ''}
+                      canSend={can('messages.send')}
+                    />
+                  )}
 
-                {/* A guest's own change request, to accept or decline after confirming. */}
-                {conversation?.reservation_id != null && can('reservations.view') && (
-                  <AlterationRequests reservationId={conversation.reservation_id} variant="thread" />
-                )}
+                  {/* A guest's own change request, to accept or decline after confirming. */}
+                  {conversation?.reservation_id != null && can('reservations.view') && (
+                    <AlterationRequests reservationId={conversation.reservation_id} variant="thread" />
+                  )}
 
-                {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
+                  {activeId !== null && conversation?.needs_room != null && (
+                    <RoomChooser
+                      conversationId={activeId}
+                      propertyId={conversation.property_id ?? null}
+                      reason={conversation.needs_room.reason}
+                      canChoose={can('messages.send')}
+                    />
+                  )}
 
-                {activeId !== null && conversation?.needs_room != null && (
-                  <RoomChooser
-                    conversationId={activeId}
-                    propertyId={conversation.property_id ?? null}
-                    reason={conversation.needs_room.reason}
-                    canChoose={can('messages.send')}
-                  />
-                )}
-
-                {/* The agent handed this to a person: said at the top of the
-                    thread, with why, until somebody answers or marks it done. */}
-                {conversation?.needs_human != null && (
-                  <div className="notice notice--warning inbox__handoff" role="status">
-                    <LifeBuoy size={16} aria-hidden />
-                    <div>
-                      <strong>The agent handed this conversation to you.</strong>
-                      {conversation.needs_human.reason !== null && (
-                        <div className="small">{conversation.needs_human.reason}</div>
-                      )}
+                  {/* The agent handed this to a person: said at the top of the
+                      thread, with why, until somebody answers or marks it done. */}
+                  {conversation?.needs_human != null && (
+                    <div className="notice notice--warning inbox__handoff" role="status">
+                      <LifeBuoy size={16} aria-hidden />
+                      <div>
+                        <strong>The agent handed this conversation to you.</strong>
+                        {conversation.needs_human.reason !== null && (
+                          <div className="small">{conversation.needs_human.reason}</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() => markHandled.mutate()}
+                        disabled={markHandled.isPending}
+                      >
+                        Mark handled
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn--sm"
-                      onClick={() => markHandled.mutate()}
-                      disabled={markHandled.isPending}
-                    >
-                      Mark handled
-                    </button>
-                  </div>
-                )}
+                  )}
 
-                {suggestionsUnder === null && suggestionCards('banner')}
+                  {suggestionsUnder === null && suggestionCards('banner')}
+                </div>
+              </div>
 
+              <div className="inbox__messages">
                 {messages.map((message) => (
                   <Fragment key={message.id}>
                     <MessageBubble
@@ -850,13 +938,8 @@ export function InboxPage() {
                 />
               )}
 
-              {/*
-                Logging what a guest said somewhere else. Reading the inbox is
-                enough for this: it is data entry about something that already
-                happened, not an act of reaching a guest.
-              */}
-              <div className="inbox__log">
-                {logging ? (
+              {logging && (
+                <div className="inbox__log">
                   <form
                     onSubmit={(event) => {
                       event.preventDefault()
@@ -889,12 +972,8 @@ export function InboxPage() {
                       </div>
                     </div>
                   </form>
-                ) : (
-                  <button type="button" className="btn btn--sm btn--ghost" onClick={() => setLogging(true)}>
-                    <MessageSquarePlus size={14} aria-hidden /> Log a message the guest sent elsewhere
-                  </button>
-                )}
-              </div>
+                </div>
+              )}
 
               {can('messages.send') && (
                 <form
@@ -921,27 +1000,9 @@ export function InboxPage() {
                     </div>
                   )}
 
-                  {!isNote && (
-                    <div className="row row--between mb-2">
-                      <button
-                        type="button"
-                        className="btn btn--sm"
-                        onClick={() => askAgent.mutate()}
-                        disabled={askAgent.isPending}
-                      >
-                        <Bot size={14} aria-hidden />
-                        {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
-                      </button>
-
-                      {askAgent.data?.data === null && (
-                        <span className="small faint">{askAgent.data.reason}</span>
-                      )}
-                    </div>
-                  )}
-
                   <textarea
                     ref={composer}
-                    rows={3}
+                    rows={2}
                     value={draft}
                     placeholder={isNote ? 'A note for colleagues…' : 'Reply to the guest…'}
                     onChange={(event) => {
@@ -951,6 +1012,10 @@ export function InboxPage() {
                       setCopied(false)
                     }}
                   />
+
+                  {!isNote && askAgent.data?.data === null && (
+                    <div className="small faint mt-1">{askAgent.data.reason}</div>
+                  )}
 
                   {agentAnswer !== null && (
                     <div className="small muted mt-1">
@@ -968,18 +1033,21 @@ export function InboxPage() {
                     </div>
                   )}
 
-                  <div className="row row--between mt-2">
-                    <label className="row small">
-                      <input
-                        type="checkbox"
-                        checked={isNote}
-                        onChange={(event) => setIsNote(event.target.checked)}
-                      />
-                      {/* Said plainly on the control itself, because the
-                          consequence of getting it wrong is a private remark
-                          reaching a guest. */}
-                      Internal note — the guest never sees this
-                    </label>
+                  {/* Two short rows: what to do with the text, then what kind of message it is. */}
+                  <div className="row row--between wrap mt-2">
+                    {!isNote ? (
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() => askAgent.mutate()}
+                        disabled={askAgent.isPending}
+                      >
+                        <Bot size={14} aria-hidden />
+                        {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
+                      </button>
+                    ) : (
+                      <span />
+                    )}
 
                     <div className="row">
                       {elsewhere && !isNote && (
@@ -1040,8 +1108,16 @@ export function InboxPage() {
                     </div>
                   )}
 
-                  {!isNote && (
-                    <div className="row row--between mt-2">
+                  <div className="row wrap mt-2 inbox__composer-options">
+                    <label className="row small">
+                      <input type="checkbox" checked={isNote} onChange={(event) => setIsNote(event.target.checked)} />
+                      {/* Said plainly on the control itself, because the
+                          consequence of getting it wrong is a private remark
+                          reaching a guest. */}
+                      Internal note — the guest never sees this
+                    </label>
+
+                    {!isNote && (
                       <label className="row small">
                         <input
                           type="checkbox"
@@ -1054,17 +1130,17 @@ export function InboxPage() {
                             first when only the second happened. */}
                         I will send this myself — just record it
                       </label>
+                    )}
 
-                      {elsewhere && <TransportPicker value={transport} onChange={setTransport} />}
-                    </div>
-                  )}
+                    {!isNote && elsewhere && <TransportPicker value={transport} onChange={setTransport} />}
+                  </div>
                 </form>
               )}
             </QueryState>
           )}
         </section>
       </div>
-    </>
+    </div>
   )
 }
 
