@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReviewsPage } from '@/pages/ReviewsPage'
-import type { ChannelReview, ReviewSettings } from '@/api/reviews'
+import { Toaster } from '@/components/Toaster'
+import type { ChannelReview, ReplyMode, ReviewSettings, ReviewSettingsProperty } from '@/api/reviews'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
 import { page, stubApi } from '@/test/server'
@@ -14,6 +15,11 @@ import { page, stubApi } from '@/test/server'
  * it, the channel's reason when it did not, and — for a channel that takes no
  * replies — "saved here only", in that channel's name. A bot draft that waited
  * shows why, and approving it sends the words in the box.
+ *
+ * "Which properties" is one line that opens onto a row per property: whether
+ * it is included, where a reply goes, and the bot's mode, changed one row at
+ * a time or for every included property at once. Nothing turns the bot on
+ * without a person choosing it, and Automatic on several asks first.
  */
 const PERMISSIONS = ['reviews.view', 'reviews.respond', 'reviews.auto_reply', 'properties.view']
 
@@ -105,14 +111,81 @@ const SUMMARY = {
   meta: { note: 'Averaged on a normalised scale.' },
 }
 
-function serve(reviews: () => ChannelReview[], current: ReviewSettings = settings()) {
+function serve(reviews: () => ChannelReview[], current: ReviewSettings | (() => ReviewSettings) = settings()) {
   return stubApi({
     'GET auth/me': { body: session({ permissions: PERMISSIONS }) },
     'GET properties': { body: page([]) },
-    'GET review-settings': { body: { data: current } },
+    'GET review-settings': () => ({ body: { data: typeof current === 'function' ? current() : current } }),
     'GET reviews/summary': { body: SUMMARY },
     'GET reviews': () => ({ body: page(reviews()) }),
   })
+}
+
+const HOSTEX = [{ channel: 'hostex', name: 'Hostex', reads_reviews: true, posts_replies: false }]
+const CHANNEX = [{ channel: 'channex', name: 'Channex', reads_reviews: true, posts_replies: true }]
+
+function property(id: string, name: string, overrides: Partial<ReviewSettingsProperty> = {}): ReviewSettingsProperty {
+  return { id, name, selected: true, reply_mode: 'off', reply_mode_since: null, channels: CHANNEX, ...overrides }
+}
+
+/**
+ * The settings as the server keeps them. Each property's mode endpoint changes
+ * that one property and answers with the whole of the settings, as the real
+ * one does; the properties named in `failing` answer with an error instead.
+ */
+function serveModes(initial: ReviewSettings, failing: string[] = []) {
+  let current = initial
+  const server = serve(() => [review()], () => current)
+
+  for (const { id } of initial.properties) {
+    server.on(`PUT review-settings/properties/${id}`, (call) => {
+      if (failing.includes(id)) return { status: 500, body: { message: 'Server error' } }
+
+      const { mode } = call.body as { mode: ReplyMode }
+      current = {
+        ...current,
+        properties: current.properties.map((item) => (item.id === id ? { ...item, reply_mode: mode } : item)),
+      }
+
+      return { body: { data: current } }
+    })
+  }
+
+  return server
+}
+
+/** Two of three properties included, and the bot off on all three. */
+function twoOfThree(): ReviewSettings {
+  return settings({
+    property_ids: ['prp_1', 'prp_2'],
+    properties: [
+      property('prp_2', 'Garden Studio', { channels: HOSTEX }),
+      property('prp_1', 'Harbour Loft'),
+      property('prp_3', 'Lighthouse Cabin', { selected: false }),
+    ],
+  })
+}
+
+function modeIn(region: HTMLElement, name: string): HTMLElement {
+  return within(region).getByRole('group', { name: `Bot replies for ${name}` })
+}
+
+function pressedIn(group: HTMLElement): string | null {
+  return within(group).getByRole('button', { pressed: true }).textContent
+}
+
+/** The settings region, opened if it is folded away. */
+async function openChoice(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  const choice = await screen.findByRole('region', { name: 'Which properties' })
+  const toggle = within(choice).getByRole('button', { name: /^Which properties/ })
+  if (toggle.getAttribute('aria-expanded') === 'false') await user.click(toggle)
+
+  return choice
+}
+
+async function applyToAll(user: ReturnType<typeof userEvent.setup>, choice: HTMLElement, mode: ReplyMode) {
+  await user.selectOptions(within(choice).getByLabelText('Apply to all'), mode)
+  await user.click(within(choice).getByRole('button', { name: 'Apply' }))
 }
 
 describe('ReviewsPage', () => {
@@ -170,13 +243,234 @@ describe('ReviewsPage', () => {
     // What is shown follows the choice.
     await waitFor(() => expect(server.callsTo('GET', 'reviews').length).toBeGreaterThan(listsBefore))
 
-    await user.selectOptions(within(choice).getByLabelText('Bot replies for Harbour Loft'), 'automatic')
+    // One property at a time needs no second question.
+    await user.click(within(modeIn(choice, 'Harbour Loft')).getByRole('button', { name: 'Auto' }))
     await waitFor(() => expect(server.callsTo('PUT', 'review-settings/properties/prp_1')).toHaveLength(1))
-    expect(
-      await within(choice).findByText(
-        'Posts on its own only when nothing about the stay looks wrong. Anything else waits for a person.',
-      ),
-    ).toBeInTheDocument()
+    await waitFor(() => expect(pressedIn(modeIn(choice, 'Harbour Loft'))).toBe('Auto'))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    // What each mode does is said where it is chosen, not on a line per row.
+    expect(within(modeIn(choice, 'Harbour Loft')).getByRole('button', { name: 'Auto' })).toHaveAttribute(
+      'title',
+      'Posts on its own only when nothing about the stay looks wrong. Anything else waits for a person.',
+    )
+  })
+
+  it('lists one compact row per property: included, where a reply goes, and its bot replies', async () => {
+    const user = userEvent.setup()
+    serve(
+      () => [],
+      settings({
+        properties: [
+          property('prp_2', 'Garden Studio', { channels: HOSTEX }),
+          property('prp_1', 'Harbour Loft', { reply_mode: 'draft' }),
+          property('prp_3', 'Lighthouse Cabin', { reply_mode: 'automatic', channels: [] }),
+        ],
+      }),
+    )
+
+    renderWithProviders(<ReviewsPage />, { route: '/reviews' })
+    const choice = await openChoice(user)
+
+    const rows = within(choice).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(3)
+    // One checkbox and one switch a row, nothing stacked beneath it.
+    for (const row of rows) {
+      expect(within(row).getAllByRole('checkbox')).toHaveLength(1)
+      expect(within(row).getAllByRole('group')).toHaveLength(1)
+    }
+
+    const [garden, harbour, lighthouse] = rows as [HTMLElement, HTMLElement, HTMLElement]
+    expect(within(garden).getByRole('checkbox', { name: 'Garden Studio' })).toBeChecked()
+    expect(within(garden).getByText('Hostex: saved here only')).toBeInTheDocument()
+    expect(pressedIn(modeIn(garden, 'Garden Studio'))).toBe('Off')
+
+    expect(within(harbour).getByText('Channex: posted there')).toBeInTheDocument()
+    expect(pressedIn(modeIn(harbour, 'Harbour Loft'))).toBe('Draft')
+
+    expect(within(lighthouse).getByText('No channel connected')).toBeInTheDocument()
+    expect(pressedIn(modeIn(lighthouse, 'Lighthouse Cabin'))).toBe('Auto')
+
+    // One legend under the table instead of a line under every row.
+    expect(within(choice).getByText(/it writes a reply for a person to approve/)).toBeInTheDocument()
+    expect(within(choice).queryByText('The bot does not answer reviews here.')).not.toBeInTheDocument()
+  })
+
+  it('saves only the property whose mode was changed', async () => {
+    const user = userEvent.setup()
+    const server = serveModes(settings())
+
+    renderWithProviders(<ReviewsPage />, { route: '/reviews' })
+    const choice = await openChoice(user)
+
+    await user.click(within(modeIn(choice, 'Garden Studio')).getByRole('button', { name: 'Draft' }))
+
+    await waitFor(() => expect(pressedIn(modeIn(choice, 'Garden Studio'))).toBe('Draft'))
+    expect(server.callsTo('PUT', 'review-settings/properties/prp_2').map((call) => call.body)).toEqual([
+      { mode: 'draft' },
+    ])
+    expect(server.callsTo('PUT', 'review-settings/properties/prp_1')).toHaveLength(0)
+    expect(server.callsTo('PUT', 'review-settings/properties')).toHaveLength(0)
+    expect(pressedIn(modeIn(choice, 'Harbour Loft'))).toBe('Off')
+
+    // Choosing the mode already in force sends nothing.
+    await user.click(within(modeIn(choice, 'Garden Studio')).getByRole('button', { name: 'Draft' }))
+    expect(server.callsTo('PUT', 'review-settings/properties/prp_2')).toHaveLength(1)
+  })
+
+  it('applies Draft to every included property, leaves the rest, and says so once', async () => {
+    const user = userEvent.setup()
+    const server = serveModes(twoOfThree())
+
+    renderWithProviders(
+      <>
+        <Toaster />
+        <ReviewsPage />
+      </>,
+      { route: '/reviews' },
+    )
+    const choice = await openChoice(user)
+
+    // Nothing is picked until somebody picks it.
+    expect(within(choice).getByLabelText('Apply to all')).toHaveValue('')
+    expect(within(choice).getByRole('button', { name: 'Apply' })).toBeDisabled()
+
+    await applyToAll(user, choice, 'draft')
+
+    expect(await screen.findByText('Bot replies: Draft for approval on 2 properties')).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(server.callsTo('PUT', 'review-settings/properties/prp_2').map((call) => call.body)).toEqual([
+      { mode: 'draft' },
+    ])
+    expect(server.callsTo('PUT', 'review-settings/properties/prp_1').map((call) => call.body)).toEqual([
+      { mode: 'draft' },
+    ])
+    // Left out of the selection, so left alone.
+    expect(server.callsTo('PUT', 'review-settings/properties/prp_3')).toHaveLength(0)
+
+    expect(pressedIn(modeIn(choice, 'Garden Studio'))).toBe('Draft')
+    expect(pressedIn(modeIn(choice, 'Harbour Loft'))).toBe('Draft')
+    expect(pressedIn(modeIn(choice, 'Lighthouse Cabin'))).toBe('Off')
+    expect(within(choice).getByLabelText('Apply to all')).toHaveValue('')
+  })
+
+  it('asks before turning Automatic on for several properties, and changes nothing if cancelled', async () => {
+    const user = userEvent.setup()
+    const server = serveModes(settings())
+
+    renderWithProviders(<ReviewsPage />, { route: '/reviews' })
+    const choice = await openChoice(user)
+
+    await applyToAll(user, choice, 'automatic')
+
+    const confirm = await within(choice).findByRole('alertdialog', { name: 'Turn on automatic replies' })
+    expect(confirm).toHaveTextContent('Turn on Automatic bot replies for 2 properties?')
+    expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+
+    expect(within(choice).queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(server.callsTo('PUT', 'review-settings/properties/prp_1')).toHaveLength(0)
+    expect(server.callsTo('PUT', 'review-settings/properties/prp_2')).toHaveLength(0)
+    expect(pressedIn(modeIn(choice, 'Garden Studio'))).toBe('Off')
+    expect(pressedIn(modeIn(choice, 'Harbour Loft'))).toBe('Off')
+
+    // Asked again and agreed to, it goes ahead.
+    await user.click(within(choice).getByRole('button', { name: 'Apply' }))
+    await user.click(
+      within(await within(choice).findByRole('alertdialog')).getByRole('button', { name: 'Turn on for 2 properties' }),
+    )
+
+    await waitFor(() => expect(pressedIn(modeIn(choice, 'Harbour Loft'))).toBe('Auto'))
+    expect(pressedIn(modeIn(choice, 'Garden Studio'))).toBe('Auto')
+    expect(server.callsTo('PUT', 'review-settings/properties/prp_1').map((call) => call.body)).toEqual([
+      { mode: 'automatic' },
+    ])
+  })
+
+  it('names a property that could not be changed, and keeps the ones that were', async () => {
+    const user = userEvent.setup()
+    const server = serveModes(settings(), ['prp_1'])
+
+    renderWithProviders(
+      <>
+        <Toaster />
+        <ReviewsPage />
+      </>,
+      { route: '/reviews' },
+    )
+    const choice = await openChoice(user)
+
+    await applyToAll(user, choice, 'draft')
+
+    expect(await screen.findByText('Bot replies: Draft for approval on 1 of 2 properties')).toBeInTheDocument()
+    expect(within(choice).getByRole('alert')).toHaveTextContent('Not changed: Harbour Loft (Server error).')
+    await waitFor(() => expect(pressedIn(modeIn(choice, 'Garden Studio'))).toBe('Draft'))
+    expect(pressedIn(modeIn(choice, 'Harbour Loft'))).toBe('Off')
+    // What saved is read back from the server rather than assumed.
+    await waitFor(() => expect(server.callsTo('GET', 'review-settings').length).toBeGreaterThan(1))
+  })
+
+  it('folds the choice into one line once it is made, saying what is chosen', async () => {
+    const user = userEvent.setup()
+    serve(
+      () => [review()],
+      settings({
+        property_ids: ['prp_1', 'prp_2', 'prp_3'],
+        properties: [
+          property('prp_2', 'Garden Studio', { reply_mode: 'draft' }),
+          property('prp_1', 'Harbour Loft'),
+          property('prp_3', 'Lighthouse Cabin'),
+          // Left out, so its mode answers nothing and is not counted.
+          property('prp_4', 'Mill House', { selected: false, reply_mode: 'automatic' }),
+          property('prp_5', 'Orchard Barn', { selected: false }),
+        ],
+      }),
+    )
+
+    renderWithProviders(<ReviewsPage />, { route: '/reviews' })
+
+    const choice = await screen.findByRole('region', { name: 'Which properties' })
+    const toggle = within(choice).getByRole('button', { name: /^Which properties/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent('Which properties · 3 of 5 · bot replies: 1 draft')
+    // The reviews come first.
+    expect(within(choice).queryByRole('table')).not.toBeInTheDocument()
+    expect(await screen.findByText('Bright flat with a lovely view of the harbour.')).toBeInTheDocument()
+
+    await user.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(within(choice).getAllByRole('row')).toHaveLength(6)
+    expect(within(choice).getByRole('checkbox', { name: 'Mill House' })).not.toBeChecked()
+
+    await user.click(toggle)
+    expect(within(choice).queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('includes every property again from the box at the head of the table', async () => {
+    const user = userEvent.setup()
+    const server = serve(
+      () => [],
+      settings({
+        property_ids: ['prp_1'],
+        properties: [property('prp_2', 'Garden Studio', { selected: false }), property('prp_1', 'Harbour Loft')],
+      }),
+    )
+    server.on('PUT review-settings/properties', () => ({ body: { data: settings() } }))
+
+    renderWithProviders(<ReviewsPage />, { route: '/reviews' })
+    const choice = await openChoice(user)
+
+    const all = within(choice).getByRole('checkbox', { name: 'All properties' })
+    expect(all).toBePartiallyChecked()
+
+    await user.click(all)
+
+    await waitFor(() => expect(all).toBeChecked())
+    expect(server.callsTo('PUT', 'review-settings/properties')[0]?.body).toEqual({ property_ids: [] })
+    expect(within(choice).getByRole('button', { name: /^Which properties/ })).toHaveTextContent('Every property')
+    // None chosen would read as every one, so it cannot be unticked to none.
+    expect(all).toBeDisabled()
   })
 
   it('shows Posting… while the channel is asked, then Posted once it accepted', async () => {
