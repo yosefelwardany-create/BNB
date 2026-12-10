@@ -322,11 +322,11 @@ describe('suggested replies', () => {
       vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(list.height),
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         // A message moves up as the list scrolls, as on a real screen.
-        const scrolled = (document.querySelector('.inbox__messages') as HTMLElement | null)?.scrollTop ?? 0
+        const scrolled = document.querySelector<HTMLElement>('.inbox__messages')?.scrollTop ?? 0
         const top = this.classList.contains('inbox__messages') ? list.top : this.classList.contains('bubble') ? 500 - scrolled : 0
         const height = this.classList.contains('inbox__messages') ? list.height : this.classList.contains('bubble') ? 60 : 0
 
-        return { top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) } as DOMRect
+        return { top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }
       }),
     ]
 
