@@ -9,6 +9,7 @@ use App\Domain\Agents\Enums\AgentCapability;
 use App\Domain\Agents\Support\BotAvatar;
 use App\Domain\Agents\Support\BotEndpoint;
 use App\Domain\Integrations\Registries\AIProviderRegistry;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -102,7 +103,11 @@ class UpdatePropertyAgentRequest extends FormRequest
              * unknown key is a 422 here and is dropped again when the brief is
              * read, so neither a typo nor an old import can put one on a card.
              */
-            'bot_avatar' => ['sometimes', 'nullable', 'string', Rule::in(BotAvatar::keys())],
+            'bot_avatar' => ['sometimes', 'nullable', 'string', 'max:40', static function (string $attribute, mixed $value, Closure $fail): void {
+                if (! BotAvatar::exists((string) $value)) {
+                    $fail('The selected bot avatar is invalid.');
+                }
+            }],
             'knowledge_base_url' => ['sometimes', 'nullable', 'string', 'max:500'],
 
             /*

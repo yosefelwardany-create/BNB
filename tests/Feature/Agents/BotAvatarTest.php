@@ -86,6 +86,54 @@ class BotAvatarTest extends TestCase
         ])->assertStatus(422);
     }
 
+    public function test_the_settings_screen_is_offered_styles_and_colours_to_build_a_face(): void
+    {
+        $property = $this->property();
+
+        $capabilities = $this->getJson("/api/v1/properties/{$property->getKey()}/agent")
+            ->assertOk()
+            ->json('data.capabilities');
+
+        $styles = collect($capabilities['avatar_styles']);
+        $colours = collect($capabilities['avatar_colours']);
+
+        // Many more than the twenty ready-made faces: every style in every colour.
+        $this->assertGreaterThanOrEqual(24, $styles->count());
+        $this->assertGreaterThanOrEqual(24, $colours->count());
+        $this->assertSame('Visor', $styles->firstWhere('key', 'visor')['name']);
+        $this->assertSame('Teal', $colours->firstWhere('key', 'teal')['name']);
+        // Keys never contain the separator, or a built key could not be read back.
+        $this->assertTrue($styles->concat($colours)->every(fn (array $item): bool => ! str_contains($item['key'], '-')));
+    }
+
+    public function test_a_face_built_from_a_style_and_a_colour_is_stored_by_key(): void
+    {
+        $property = $this->property();
+
+        $this->patchJson("/api/v1/properties/{$property->getKey()}/agent", ['bot_avatar' => 'visor-teal'])
+            ->assertOk()
+            ->assertJsonPath('data.brief.bot_avatar', 'visor-teal');
+
+        $this->assertSame('visor-teal', AgentBrief::fromSettings($property->fresh()->settings)->botAvatar);
+        $this->assertSame('Teal visor', BotAvatar::name('visor-teal'));
+        $this->assertSame('Nova', BotAvatar::name('nova'));
+    }
+
+    public function test_a_built_face_with_an_unknown_part_is_refused(): void
+    {
+        $property = $this->property();
+
+        foreach (['visor-chartreuse', 'laser-teal', 'visor-teal-teal', '-teal', 'visor-'] as $key) {
+            $this->patchJson("/api/v1/properties/{$property->getKey()}/agent", ['bot_avatar' => $key])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors(['bot_avatar']);
+        }
+
+        $property->forceFill(['settings' => ['agent' => ['bot_avatar' => 'laser-teal']]])->save();
+
+        $this->assertNull(AgentBrief::fromSettings($property->fresh()->settings)->botAvatar);
+    }
+
     public function test_a_face_that_no_longer_exists_is_dropped_when_the_brief_is_read(): void
     {
         $property = $this->property();

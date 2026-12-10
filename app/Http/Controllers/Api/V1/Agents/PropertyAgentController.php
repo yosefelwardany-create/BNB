@@ -712,6 +712,8 @@ class PropertyAgentController extends Controller
              * cannot blank a card on a frontend that has not caught up.
              */
             'avatars' => BotAvatar::all(),
+            'avatar_styles' => BotAvatar::styles(),
+            'avatar_colours' => BotAvatar::colours(),
             'audiences' => array_map(
                 static fn (AgentAudience $audience): array => [
                     'key' => $audience->value,

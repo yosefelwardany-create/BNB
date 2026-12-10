@@ -1666,6 +1666,9 @@ export interface AgentCapabilities {
    * frontend that has not caught up.
    */
   avatars: { key: string; name: string }[]
+  /** Parts to build a face from: `{style}-{colour}`. Absent on an older server. */
+  avatar_styles?: { key: string; name: string }[]
+  avatar_colours?: { key: string; name: string }[]
   /**
    * What the agent may be asked to *do*, with the stakes attached.
    *

@@ -59,34 +59,149 @@ final class BotAvatar
     /**
      * @return list<string>
      */
+    /**
+     * The devices a face can be built from, as `key => name`.
+     *
+     * A ready-made face is a device on a colour chosen for it. With these and
+     * {@see self::COLOURS} somebody running twenty flats can give every agent a
+     * face of its own instead of the same twenty faces going round again: the
+     * key is `{style}-{colour}`, `visor-teal`, and like a ready-made key it is
+     * only ever a word from these lists, never a path or an address.
+     *
+     * @var array<string, string>
+     */
+    public const STYLES = [
+        'dots' => 'Dots',
+        'visor' => 'Visor',
+        'cyclops' => 'Cyclops',
+        'square' => 'Square eyes',
+        'arc' => 'Smiling eyes',
+        'antenna' => 'Antenna',
+        'headphones' => 'Headphones',
+        'oval' => 'Oval eyes',
+        'bolt' => 'Bolt',
+        'grid' => 'Grid',
+        'smile' => 'Smile',
+        'wink' => 'Wink',
+        'glasses' => 'Glasses',
+        'cat' => 'Cat',
+        'bear' => 'Bear',
+        'star' => 'Star',
+        'heart' => 'Heart',
+        'leaf' => 'Leaf',
+        'moon' => 'Moon',
+        'sun' => 'Sun',
+        'crown' => 'Crown',
+        'chat' => 'Speech bubble',
+        'key' => 'Key',
+        'house' => 'House',
+    ];
+
+    /**
+     * The colours a built face can wear, as `key => name`.
+     *
+     * Spread round the whole wheel and down into the dark and earthy shades, so
+     * two flats side by side on a card can always be told apart.
+     *
+     * @var array<string, string>
+     */
+    public const COLOURS = [
+        'red' => 'Red',
+        'coral' => 'Coral',
+        'orange' => 'Orange',
+        'amber' => 'Amber',
+        'gold' => 'Gold',
+        'olive' => 'Olive',
+        'lime' => 'Lime',
+        'green' => 'Green',
+        'emerald' => 'Emerald',
+        'teal' => 'Teal',
+        'cyan' => 'Cyan',
+        'sky' => 'Sky',
+        'blue' => 'Blue',
+        'navy' => 'Navy',
+        'indigo' => 'Indigo',
+        'violet' => 'Violet',
+        'purple' => 'Purple',
+        'fuchsia' => 'Fuchsia',
+        'pink' => 'Pink',
+        'rose' => 'Rose',
+        'brown' => 'Brown',
+        'sand' => 'Sand',
+        'slate' => 'Slate',
+        'graphite' => 'Graphite',
+    ];
+
+    /** The ready-made keys. A built face is checked by {@see self::exists()}. */
     public static function keys(): array
     {
         return array_keys(self::CATALOGUE);
     }
 
+    /** A ready-made face, or a style and a colour from the lists above. */
     public static function exists(?string $key): bool
     {
-        return $key !== null && array_key_exists($key, self::CATALOGUE);
+        return self::name($key) !== null;
     }
 
     /**
-     * The catalogue as the picker needs it.
+     * The name the picker prints for a key, or null for a key that is not a face.
      *
-     * Sent from here rather than listed again in the frontend so there is one
-     * place that decides which faces exist. The frontend draws the ones it has
-     * and falls back to the bot's initial for anything it does not recognise,
-     * which keeps a newly added face from blanking a card on a stale build.
+     * "Teal visor" for a built face: colour first, the way somebody says it.
+     */
+    public static function name(?string $key): ?string
+    {
+        if ($key === null || $key === '') {
+            return null;
+        }
+
+        if (array_key_exists($key, self::CATALOGUE)) {
+            return self::CATALOGUE[$key];
+        }
+
+        $parts = explode('-', $key);
+
+        if (count($parts) !== 2 || ! isset(self::STYLES[$parts[0]], self::COLOURS[$parts[1]])) {
+            return null;
+        }
+
+        return self::COLOURS[$parts[1]].' '.mb_strtolower(self::STYLES[$parts[0]]);
+    }
+
+    /**
+     * Every ready-made face, for the picker.
      *
      * @return list<array{key: string, name: string}>
      */
     public static function all(): array
     {
-        $avatars = [];
+        return self::listed(self::CATALOGUE);
+    }
 
-        foreach (self::CATALOGUE as $key => $name) {
-            $avatars[] = ['key' => $key, 'name' => $name];
+    /** @return list<array{key: string, name: string}> */
+    public static function styles(): array
+    {
+        return self::listed(self::STYLES);
+    }
+
+    /** @return list<array{key: string, name: string}> */
+    public static function colours(): array
+    {
+        return self::listed(self::COLOURS);
+    }
+
+    /**
+     * @param  array<string, string>  $names
+     * @return list<array{key: string, name: string}>
+     */
+    private static function listed(array $names): array
+    {
+        $listed = [];
+
+        foreach ($names as $key => $name) {
+            $listed[] = ['key' => $key, 'name' => $name];
         }
 
-        return $avatars;
+        return $listed;
     }
 }
