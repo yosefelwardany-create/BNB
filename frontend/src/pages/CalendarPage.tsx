@@ -51,7 +51,8 @@ export function CalendarPage() {
    *
    * For the screen only. Each listing keeps its own currency, which is what a
    * price is typed in, saved in and sent to channels; a converted figure is
-   * drawn with "≈", the rate and the rate's date, and goes nowhere. The
+   * drawn in whole units, with the exact amount, the rate and the rate's date
+   * in its tooltip, and goes nowhere. The
    * default is each listing's own currency, so nothing changes until somebody
    * picks, and the choice is kept per person in this browser.
    */
@@ -424,8 +425,8 @@ export function CalendarPage() {
 
       {displayCurrency !== null && (
         <p className="small muted mb-3" data-testid="calendar-currency-note">
-          Prices shown in {displayCurrency} for reading only (≈), at the stored rate and its date. Each listing’s own
-          currency is what prices are typed, saved and sent to channels in.
+          Prices shown in {displayCurrency}, rounded to whole units, for reading only, at the stored rate and its
+          date. Each listing’s own currency is what prices are typed, saved and sent to channels in.
         </p>
       )}
 
@@ -637,7 +638,7 @@ const ListingRow = memo(function ListingRow({
         {converting && (
           <div className="small faint" data-testid="calendar-row-currency">
             {rowRate?.known === true
-              ? `${row.currency} shown ≈ ${displayCurrency} ${rateBasis(rowRate)}`
+              ? `${row.currency} shown in ${displayCurrency} ${rateBasis(rowRate)}`
               : `No ${row.currency}→${displayCurrency} rate yet: shown in ${row.currency}`}
           </div>
         )}

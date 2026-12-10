@@ -152,17 +152,20 @@ export function rateBasis(rate: DisplayRate): string {
   return `at ${formatRate(rate.rate)} (${rate.manual ? 'manual, ' : ''}${when})`
 }
 
-/** "≈ US$91.40 at 0.7312 (8 Dec 2026)". */
+/** "In USD: US$91.40 at 0.7312 (8 Dec 2026)": the exact figure, for a tooltip. */
 export function approxLabel(converted: Converted): string {
-  return `≈ ${formatMoney(moneyFromMinor(converted.minor, converted.currency))} ${rateBasis(converted.rate)}`
+  return `In ${converted.currency}: ${formatMoney(moneyFromMinor(converted.minor, converted.currency))} ${rateBasis(converted.rate)}`
 }
 
-/** A converted figure as a calendar cell shows it: "≈91", or "≈91.40" when it has pennies. */
+/**
+ * A converted figure as a calendar cell shows it: whole units, "91", with no
+ * prefix. The page and the row say the figures are converted, and the tooltip
+ * carries the exact amount and the rate, so the cell only has to be readable.
+ */
 export function approxShort(converted: Converted): string {
-  const exponent = currencyExponent(converted.currency)
-  const units = converted.minor / 10 ** exponent
+  const units = converted.minor / 10 ** currencyExponent(converted.currency)
 
-  return `≈${Number.isInteger(units) ? String(units) : units.toFixed(exponent)}`
+  return String(Math.round(units))
 }
 
 const PREFERENCE_KEY = 'habitat.calendar.display-currency'
