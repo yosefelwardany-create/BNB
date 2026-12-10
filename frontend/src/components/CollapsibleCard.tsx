@@ -18,6 +18,7 @@ export function CollapsibleCard({
   title,
   summary,
   defaultOpen = false,
+  openWhen = false,
   actions,
   className,
   children,
@@ -27,12 +28,24 @@ export function CollapsibleCard({
   /** One line about the current setting, shown while closed. */
   summary?: ReactNode
   defaultOpen?: boolean
+  /**
+   * Opens the card each time this turns true, such as when something in it
+   * starts waiting on the reader. Closing it again is still the reader's call.
+   */
+  openWhen?: boolean
   /** Controls kept in the header whether the card is open or not. */
   actions?: ReactNode
   className?: string
   children: ReactNode
 }) {
-  const [open, setOpen] = useState(defaultOpen)
+  const [open, setOpen] = useState(defaultOpen || openWhen)
+  const [signal, setSignal] = useState(openWhen)
+
+  if (openWhen !== signal) {
+    setSignal(openWhen)
+    if (openWhen) setOpen(true)
+  }
+
   const bodyId = useId()
   const titleId = useId()
   const summaryId = useId()

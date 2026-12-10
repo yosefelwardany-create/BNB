@@ -1488,30 +1488,42 @@ function AskLog({ propertyId, windowMinutes }: { propertyId: string; windowMinut
   })
 
   const rows = asks.data?.data ?? []
+  const waiting = rows.filter((ask) => ask.is_waiting).length
 
   return (
-    <section className="card mb-3">
-      <header className="card__header row row--between">
-        <h2>
-          <Clock size={16} aria-hidden /> Asked and waiting
-        </h2>
-        {rows.some((ask) => ask.is_waiting) && (
-          <span className="small faint">Checking every few seconds…</span>
-        )}
-      </header>
-
-      <div className="card__body stack">
-        {rows.length === 0 ? (
-          <p className="small muted">
-            Nothing asked this way yet. Questions fired at the webhook appear here, answered or
-            still out — they lapse after {windowMinutes} minutes if nothing replies.
-          </p>
-        ) : (
-          rows.map((ask) => <AskRow key={ask.id} ask={ask} />)
-        )}
-      </div>
-    </section>
+    <CollapsibleCard
+      icon={<Clock size={16} aria-hidden />}
+      title="Asked and waiting"
+      summary={askSummary(rows)}
+      openWhen={waiting > 0}
+      actions={waiting > 0 ? <span className="small faint">Checking every few seconds…</span> : undefined}
+    >
+      {rows.length === 0 ? (
+        <p className="small muted">
+          Nothing asked this way yet. Questions fired at the webhook appear here, answered or
+          still out — they lapse after {windowMinutes} minutes if nothing replies.
+        </p>
+      ) : (
+        rows.map((ask) => <AskRow key={ask.id} ask={ask} />)
+      )}
+    </CollapsibleCard>
   )
+}
+
+/** "1 waiting · 2 answered · 1 timed out", or a plain word when the log is empty. */
+function askSummary(rows: AgentAsk[]): string {
+  if (rows.length === 0) return 'Nothing asked yet'
+
+  const counts: [string, number][] = [
+    ['waiting', rows.filter((ask) => ask.is_waiting).length],
+    ['answered', rows.filter((ask) => ask.status === 'answered').length],
+    ['timed out', rows.filter((ask) => ask.status === 'expired').length],
+    ['failed', rows.filter((ask) => ask.status === 'failed').length],
+  ]
+
+  const parts = counts.filter(([, count]) => count > 0).map(([label, count]) => `${count} ${label}`)
+
+  return parts.length > 0 ? parts.join(' · ') : `${rows.length} asked`
 }
 
 function AskRow({ ask }: { ask: AgentAsk }) {

@@ -692,6 +692,26 @@ describe('asking a bot that answers later', () => {
     expect(screen.getByText(/Nothing answered within the time allowed/)).toBeInTheDocument()
   })
 
+  it('keeps the log folded with a count while nothing is out', async () => {
+    withWebhook([
+      ask({ id: 'ask_1', status: 'answered', is_waiting: false, reply: 'Three.' }),
+      ask({ id: 'ask_2', status: 'expired', is_waiting: false }),
+    ])
+
+    const toggle = await screen.findByRole('button', { name: 'Asked and waiting', expanded: false })
+
+    await waitFor(() => expect(toggle).toHaveAccessibleDescription('1 answered · 1 timed out'))
+  })
+
+  it('opens the log by itself while a question is still out', async () => {
+    withWebhook([ask()])
+
+    const toggle = await screen.findByRole('button', { name: 'Asked and waiting' })
+
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
+    expect(screen.getByText('Waiting')).toBeVisible()
+  })
+
   it('offers the slow road only where a webhook is configured', async () => {
     renderAgents()
 
