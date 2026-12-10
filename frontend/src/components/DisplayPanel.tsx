@@ -63,10 +63,10 @@ export function DisplayPanel() {
         )}
         {saved && !save.isPending && <div className="notice notice--info">Saved. Every screen now uses it.</div>}
 
-        <fieldset className="field">
+        <fieldset className="field choice-cards">
           <legend className="field__label">Date</legend>
           {DATE_STYLE_OPTIONS.map((option) => (
-            <label key={option.value} className="row small">
+            <label key={option.value} className="small">
               <input
                 type="radio"
                 name="date-style"
@@ -75,16 +75,17 @@ export function DisplayPanel() {
                 onChange={() => setDateStyle(option.value)}
               />
               <span>
-                {option.label} <span className="muted">· {option.example}</span>
+                <strong>{option.label}</strong>
+                <span className="muted block">{option.example}</span>
               </span>
             </label>
           ))}
         </fieldset>
 
-        <fieldset className="field">
+        <fieldset className="field choice-cards">
           <legend className="field__label">Clock</legend>
           {CLOCK_OPTIONS.map((option) => (
-            <label key={option.value} className="row small">
+            <label key={option.value} className="small">
               <input
                 type="radio"
                 name="clock"
@@ -93,7 +94,8 @@ export function DisplayPanel() {
                 onChange={() => setClock(option.value)}
               />
               <span>
-                {option.label} <span className="muted">· {option.example}</span>
+                <strong>{option.label}</strong>
+                <span className="muted block">{option.example}</span>
               </span>
             </label>
           ))}

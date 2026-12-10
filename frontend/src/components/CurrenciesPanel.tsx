@@ -310,10 +310,10 @@ function RatesSection({
       </header>
 
       <div className="card__body stack">
-        <fieldset className="field">
+        <fieldset className="field choice-cards">
           <legend className="field__label">Rate source</legend>
           {sources.map((option) => (
-            <label key={option.value} className="row small">
+            <label key={option.value} className="small">
               <input
                 type="radio"
                 name="rate-source"
@@ -323,7 +323,8 @@ function RatesSection({
                 onChange={() => setSource(option.value)}
               />
               <span>
-                {option.label} <span className="muted">· {SOURCE_HINTS[option.value]}</span>
+                <strong>{option.label}</strong>
+                <span className="muted block">{SOURCE_HINTS[option.value]}</span>
               </span>
             </label>
           ))}

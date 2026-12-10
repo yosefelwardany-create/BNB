@@ -57,6 +57,11 @@ a:hover { background-size: 100% 1.5px; }
    this, `.field`, `.stack` and the like override the browser's own rule. */
 [hidden] { display: none !important; }
 
+/* A group of fields is a group, not a 1998 picture frame: the browser's
+   grooved border and indent go, and the legend reads as a field label. */
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0; }
+
 /* One focus treatment everywhere: an olive ring in the light theme and a lime
    one in the dark, always offset from the control so it never hides a border. */
 :focus-visible {

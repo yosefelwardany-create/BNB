@@ -219,7 +219,7 @@ function renderAgents({
 describe('the agent bench', () => {
   it('defaults automatic delivery off and saves an explicit opt-in with messaging permission', async () => {
     const server = renderAgents()
-    const toggle = await screen.findByRole('checkbox', { name: 'Automatically reply to new guest messages' })
+    const toggle = await screen.findByRole('switch', { name: 'Automatically reply to new guest messages' })
     expect(toggle).not.toBeChecked()
     await userEvent.click(toggle)
     await userEvent.click(screen.getByRole('button', { name: 'Save brief' }))
@@ -1184,7 +1184,7 @@ describe('the quick actions', () => {
 
     const onOff = await screen.findByRole('switch', { name: 'Agent' })
     expect(onOff).toHaveAttribute('aria-checked', 'true')
-    expect(await screen.findByRole('checkbox', { name: /Turn this agent on/ })).toBeChecked()
+    expect(await screen.findByRole('switch', { name: /Turn this agent on/ })).toBeChecked()
 
     // What the server says once the switch has gone through.
     server.on('GET agents', {
@@ -1202,7 +1202,7 @@ describe('the quick actions', () => {
       value: false,
     })
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Agent' })).toHaveAttribute('aria-checked', 'false'))
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: /Turn this agent on/ })).not.toBeChecked())
+    await waitFor(() => expect(screen.getByRole('switch', { name: /Turn this agent on/ })).not.toBeChecked())
     expect(server.callsTo('PATCH', 'properties/prp_1/agent')).toHaveLength(0)
   })
 

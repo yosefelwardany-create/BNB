@@ -156,7 +156,7 @@ describe('the team', () => {
     await userEvent.type(within(dialog).getByLabelText('Email'), 'maya@example.test')
     await userEvent.type(within(dialog).getByLabelText('First name'), 'Maya')
     await userEvent.selectOptions(within(dialog).getByLabelText('Role'), 'role_cleaner')
-    await userEvent.click(within(dialog).getByLabelText('Only these'))
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Only these' }))
     await userEvent.click(within(dialog).getByLabelText('North Room'))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send invitation' }))
 

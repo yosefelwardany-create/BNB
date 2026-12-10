@@ -197,14 +197,16 @@ function LearningSettings({
 
   return (
     <div className="stack stack--tight">
-      <label className="row gap-1">
+      <label className="toggle-row">
+        <span className="toggle-row__title">Learn from finished conversations</span>
         <input
           type="checkbox"
+          role="switch"
+          className="switch"
           checked={settings.enabled}
           disabled={!settings.may_manage || save.isPending}
           onChange={(event) => save.mutate({ enabled: event.target.checked })}
         />
-        <span>Learn from finished conversations</span>
       </label>
 
       <p className="small faint">
@@ -243,10 +245,10 @@ function LearningSettings({
 
       {settings.may_manage && (
         <div className="row row--wrap gap-2">
-          <fieldset className="row gap-1 small">
-            <legend className="small">Review on</legend>
+          <fieldset className="chip-choices">
+            <legend className="small mb-1">Review on</legend>
             {DAYS.map((day) => (
-              <label key={day.value} className="row gap-1">
+              <label key={day.value} className="chip-choice">
                 <input
                   type="checkbox"
                   checked={days.includes(day.value)}

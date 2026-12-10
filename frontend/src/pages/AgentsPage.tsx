@@ -555,41 +555,53 @@ function BriefForm({
             </header>
 
             <div className="card__body stack">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  disabled={!mayConfigure}
-                  onChange={(event) => setEnabled(event.target.checked)}
-                />
-                <span>
-                  Turn this agent on.{' '}
+              <label className="toggle-row">
+                <span className="toggle-row__text">
+                  <span className="toggle-row__title">Turn this agent on</span>
                   <span className="small faint">
                     Off, it still drafts for a person to read. Automatic replies require the separate
                     option below and a selected subject.
                   </span>
                 </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="switch"
+                  aria-label="Turn this agent on"
+                  checked={enabled}
+                  disabled={!mayConfigure}
+                  onChange={(event) => setEnabled(event.target.checked)}
+                />
               </label>
 
               <fieldset className="field">
                 <legend className="field__label">Automatic guest replies</legend>
-                <label>
-                  <input type="checkbox" checked={automaticReplies} disabled={!mayConfigure || !enabled}
+                <label className="toggle-row">
+                  <span className="toggle-row__text">
+                    <span className="toggle-row__title">Automatically reply to new guest messages</span>
+                    <span className="small faint">
+                      Off by default. When enabled, this property’s agent can send replies without asking
+                      you first, for the subjects selected below. Older messages are not answered
+                      automatically. Replies that need review appear as internal drafts in the inbox.
+                      Replies you request in manager chat still use the approval flow.
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    className="switch"
+                    aria-label="Automatically reply to new guest messages"
+                    checked={automaticReplies}
+                    disabled={!mayConfigure || !enabled}
                     onChange={(event) => {
                       setAutomaticReplies(event.target.checked)
                       if (event.target.checked) setMayDo((current) => current.includes('send_message') ? current : [...current, 'send_message'])
-                    }} />
-                  <span>Automatically reply to new guest messages</span>
+                    }}
+                  />
                 </label>
-                <p className="field__hint small faint">
-                  Off by default. When enabled, this property’s agent can send replies without asking you
-                  first, for the subjects selected below. Older messages are not answered automatically.
-                  Replies that need review appear as internal drafts in the inbox. Replies you request
-                  in manager chat still use the approval flow.
-                </p>
                 {automaticReplies && autoSend.length === 0 && <p className="notice">Choose at least one subject to allow automatic replies.</p>}
-                <p className="field__label">Answer these on its own</p>
-                <div className="checks checks--described">
+                <p className="field__label" id="agent-auto-subjects">Answer these on its own</p>
+                <div className="checks checks--described" role="group" aria-labelledby="agent-auto-subjects">
                   {capabilities.auto_sendable.map((intent) => (
                     <label key={intent}>
                       <input

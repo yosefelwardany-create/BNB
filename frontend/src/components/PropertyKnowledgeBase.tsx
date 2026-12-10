@@ -264,13 +264,15 @@ function EntryForm({
             </div>
 
             <div className="field">
-                <label>
+                <label className="toggle-row">
+                    <span className="toggle-row__title">The agent may tell guests this</span>
                     <input
                         type="checkbox"
+                        role="switch"
+                        className="switch"
                         checked={guestSafe}
                         onChange={(event) => setGuestSafe(event.target.checked)}
-                    />{" "}
-                    <span>The agent may tell guests this</span>
+                    />
                 </label>
                 <p className="field__hint small faint">
                     Off by default. This list also holds what the team keeps for
