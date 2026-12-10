@@ -700,6 +700,8 @@ export interface Message {
    * thread has to say which.
    */
   automatic_reply?: { status: string | null; detail: string | null }
+  /** The reply the agent held for review, on the internal note that keeps it. */
+  held_draft?: HeldDraft
   is_ai_generated: boolean
   template_id: string | null
   automation_rule_id: string | null
@@ -721,6 +723,42 @@ export interface Message {
   } | null
 
   created_at: string
+}
+
+/**
+ * A reply the agent held for review, kept on an internal note.
+ *
+ * `pending` until a person sends or discards it; `sending` while a send is in
+ * flight (somebody else's click, usually). A send the channel refused leaves
+ * it `pending`, with `last_failure`, so it can be tried again.
+ */
+export interface HeldDraft {
+  reply: string
+  reason: string
+  for_message_id: string | null
+  /** Written by the local provider, not a model. */
+  is_simulated: boolean
+  state: 'pending' | 'sending' | 'sent' | 'discarded'
+  sent_message_id: string | null
+  edited: boolean | null
+  /** Sent, but only recorded: no live transport carried it. */
+  delivery_simulated: boolean | null
+  /** Who sent or discarded it, and when. */
+  by: string | null
+  at: string | null
+  last_failure: { reason: string | null; at: string | null } | null
+}
+
+/**
+ * One thing the agent might learn from a reply a person sent: a knowledge
+ * entry to save, or to edit first. `current_content` is what the entry under
+ * that topic says now, when saving would replace it.
+ */
+export interface ReplyLearning {
+  topic: string
+  content: string
+  kind: string
+  current_content: string | null
 }
 
 // ---------------------------------------------------------------------------

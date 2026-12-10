@@ -351,6 +351,9 @@ class ClaudeAIProvider implements AIProviderInterface
                 .'knowledge base should learn so its guest agent can answer next time without handing over to staff.',
                 'Each exchange is a guest question and the reply a member of staff gave. handed_off=true means the agent '
                 .'could not answer and staff stepped in: those matter most.',
+                'An exchange may carry agent_draft, the reply the agent drafted before staff sent theirs: what staff added '
+                .'or corrected is what the agent did not know. If staff sent the draft unchanged, suggest only a fact it '
+                .'states that the knowledge base does not.',
                 'Suggest at most '.max(1, $context->maxSuggestions).' items. Kinds:',
                 '- new_entry: a durable fact about the property that is not in the knowledge base yet.',
                 '- change_entry: an existing entry that staff replies show is wrong or incomplete. Reuse its exact topic and '

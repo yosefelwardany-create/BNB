@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Messaging;
 
 use App\Domain\Agents\Models\ReplySuggestion;
 use App\Domain\Agents\Services\BotReplyDiagnosis;
+use App\Domain\Agents\Services\HeldDrafts;
 use App\Domain\Agents\Services\ReplySuggestions;
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Channels\Support\GoLive;
@@ -371,9 +372,16 @@ class ConversationController extends Controller
             // own). Recorded once the send has an outcome.
             'suggestion_id' => ['sometimes', 'nullable', 'string', 'max:26'],
             'picked_index' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:'.(ReplySuggestion::COUNT - 1)],
+            // The reply the agent held, sent as it stands or as edited. Claimed
+            // before the send so it goes once, and marked with the outcome.
+            'held_draft_id' => ['sometimes', 'nullable', 'string', 'max:26', 'prohibits:template_id'],
         ]);
 
         $suggestion = isset($data['template_id']) ? null : $this->suggestionFor($conversation, $data);
+        $drafts = app(HeldDrafts::class);
+        $held = isset($data['held_draft_id'])
+            ? $drafts->claim($conversation, (string) $data['held_draft_id'], $this->currentUser())
+            : null;
 
         if (isset($data['template_id'])) {
             $template = MessageTemplate::query()->findOrFail($data['template_id']);
@@ -390,8 +398,15 @@ class ConversationController extends Controller
                     'subject' => $data['subject'] ?? null,
                     'transport' => $data['transport'] ?? null,
                     'attachments' => $data['attachments'] ?? null,
+                    // Who approved words a model wrote, and whether they
+                    // changed them. Nothing about how it travels.
+                    ...($held === null ? [] : $drafts->provenance($held, (string) $data['body'], $this->currentUser())),
                 ]);
             } catch (Throwable $exception) {
+                if ($held !== null) {
+                    $drafts->release($held, $exception);
+                }
+
                 if ($suggestion !== null) {
                     app(ReplySuggestions::class)->recordSend($suggestion, $data['picked_index'] ?? null, (string) $data['body'], null, $exception, $this->currentUser());
                 }
@@ -403,6 +418,12 @@ class ConversationController extends Controller
             // says what happened, not what was meant to.
             if ($suggestion !== null) {
                 app(ReplySuggestions::class)->recordSend($suggestion, $data['picked_index'] ?? null, (string) $data['body'], $message->refresh(), null, $this->currentUser());
+            }
+
+            // Sent, or waiting again with the channel's reason: a refused
+            // send does not spend the draft.
+            if ($held !== null) {
+                $held = $drafts->settle($held, $message->refresh(), $this->currentUser());
             }
         }
 
@@ -416,6 +437,9 @@ class ConversationController extends Controller
             'notice' => ($delivery['simulated'] ?? false)
                 ? ($delivery['reason'] ?? 'This message was recorded but not delivered.')
                 : null,
+
+            // What the held draft became, when one was sent.
+            'held_draft' => $held?->toArray(),
         ], 201);
     }
 

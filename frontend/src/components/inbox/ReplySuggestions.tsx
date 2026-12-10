@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CornerDownLeft, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
-import type { ReplySuggestions as Suggestions } from '@/api/types'
+import type { Message, ReplySuggestions as Suggestions } from '@/api/types'
 import { toast } from '@/lib/toast'
 
 /**
@@ -44,7 +44,8 @@ export function ReplySuggestions({
   canSendDirect: boolean
   /** Put this text in the composer, as option `index`. */
   onUse: (index: number, text: string) => void
-  onSent: () => void
+  /** Sent from a card: the reply it became. */
+  onSent: (sent: Message | undefined) => void
 }) {
   const queryClient = useQueryClient()
   const [texts, setTexts] = useState<string[]>(suggestions.options)
@@ -59,7 +60,7 @@ export function ReplySuggestions({
 
   const send = useMutation({
     mutationFn: ({ index, body }: { index: number; body: string }) =>
-      api.post(`conversations/${conversationId}/messages`, {
+      api.post<{ data: Message }>(`conversations/${conversationId}/messages`, {
         body,
         suggestion_id: suggestions.id,
         picked_index: index,
@@ -67,9 +68,9 @@ export function ReplySuggestions({
     onMutate: ({ index }) => setSendingIndex(index),
     // No "sent" toast: the reply appears in the thread with how it really
     // left, which on a local transport is not "sent to the guest".
-    onSuccess: () => {
+    onSuccess: (result) => {
       refresh()
-      onSent()
+      onSent(result?.data)
     },
     onSettled: () => setSendingIndex(null),
   })
