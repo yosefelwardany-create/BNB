@@ -272,11 +272,12 @@ describe('suggested replies', () => {
     expect(region.previousElementSibling).toHaveClass('inbox__handoff')
   })
 
-  // The thread panel has a fixed height and only the conversation scrolls. A
-  // handed-off inquiry stacked the inquiry answer, the hand-off banner and the
-  // three cards above the conversation, outside it, and squeezed the messages
-  // to about two lines. They belong to the conversation and scroll with it.
-  it('keeps the inquiry answer, the hand-off banner and the cards inside the scrolling conversation', async () => {
+  // The thread panel fills the window and the conversation scrolls inside it.
+  // A handed-off inquiry stacks the inquiry answer, the hand-off banner and the
+  // three cards above the conversation: they sit in a block of their own, at
+  // most part of the panel and scrolling by itself, so the messages under it
+  // always have the room that is left.
+  it('keeps the inquiry answer, the hand-off banner and the cards in a block of their own above the conversation', async () => {
     renderThread({
       messages: [{ ...HELD, automatic_reply: undefined }],
       offered: suggestions({ trigger: 'handed_off' }),
@@ -285,16 +286,48 @@ describe('suggested replies', () => {
     })
 
     const region = await cards()
-    const conversationList = region.closest('.inbox__messages')
-    expect(conversationList).not.toBeNull()
+    const body = region.closest('.inbox__notices-body')
+    expect(body).not.toBeNull()
 
     const answer = screen.getByRole('region', { name: 'Answer this inquiry' })
     const handoff = screen.getByText('The agent handed this conversation to you.').closest('.inbox__handoff')
 
-    // In the order they had, ahead of the first message.
-    const children = Array.from(conversationList?.children ?? [])
+    // In the order they had.
+    const children = Array.from(body?.children ?? [])
     expect(children.slice(0, 3)).toEqual([answer, handoff, region])
-    expect(children[3]).toHaveClass('bubble')
+
+    // The conversation follows them and starts with the first message.
+    const conversationList = body?.closest('.inbox__notices')?.nextElementSibling
+    expect(conversationList).toHaveClass('inbox__messages')
+    expect(conversationList?.firstElementChild).toHaveClass('bubble')
+
+    // The composer stays at the bottom of the panel.
+    const panel = region.closest('.inbox__thread')
+    expect(panel?.lastElementChild).toHaveClass('inbox__composer')
+  })
+
+  it('folds the notices away to read the conversation, and back', async () => {
+    renderThread({
+      messages: [{ ...HELD, automatic_reply: undefined }],
+      offered: suggestions({ trigger: 'handed_off' }),
+      needsHuman: { since: '2025-06-01T10:06:00+00:00', reason: 'The guest asked for a person.' },
+      reservation: INQUIRY,
+    })
+    const user = userEvent.setup()
+
+    const region = await cards()
+    const handoff = screen.getByText('The agent handed this conversation to you.')
+    expect(region).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Hide notices' }))
+    expect(handoff).not.toBeVisible()
+    expect(region).not.toBeVisible()
+    // Folded away, not gone: what was typed into a card is still there.
+    expect(screen.getByRole('button', { name: 'Show notices' })).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(screen.getByRole('button', { name: 'Show notices' }))
+    expect(handoff).toBeVisible()
+    expect(region).toBeVisible()
   })
 
   it('goes once somebody has answered the guest', async () => {
