@@ -136,6 +136,11 @@ export function jumpTo(section: AgentSection): boolean {
 
   if (target === null) return false
 
+  // A section whose card starts folded away opens on arrival: landing on a
+  // closed header is landing short of what the link was for.
+  const folded = target.querySelector<HTMLButtonElement>('.collapsible__toggle[aria-expanded="false"]')
+  folded?.click()
+
   const still =
     typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 

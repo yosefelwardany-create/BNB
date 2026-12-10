@@ -201,14 +201,35 @@ tr[style*='cursor'] { cursor: pointer; }
     border-color var(--dur-2) var(--ease-out),
     color var(--dur-2) var(--ease-out);
 }
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-disabled='true']) {
   border-color: var(--lime-600);
+  background-color: var(--surface-2);
   transform: translateY(-1px);
-  box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-sm);
+  box-shadow: var(--shadow-sm);
 }
-.btn:active:not(:disabled) { transform: translateY(0) scale(0.97); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+.btn:active:not(:disabled, [aria-disabled='true']) { transform: translateY(0) scale(0.97); }
+/*
+ * Keyboard focus: the shared ring, offset from the pill and following its
+ * shape, plus a soft halo so it reads on the lime primary as well as on paper.
+ */
+.btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 5px var(--accent-soft);
+}
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+  filter: saturate(0.4);
+}
+.btn[aria-busy='true'] { cursor: progress; }
 .btn svg { flex: 0 0 auto; }
+/* The default button is the secondary one; the class says so where it helps. */
+.btn--secondary { background: var(--surface); }
 
 .btn--primary {
   border-color: transparent;
@@ -244,9 +265,115 @@ tr[style*='cursor'] { cursor: pointer; }
 }
 
 .btn--ghost { border-color: transparent; background: transparent; box-shadow: none; }
-.btn--ghost:hover:not(:disabled) { background: var(--accent-subtle); border-color: transparent; box-shadow: none; }
+.btn--ghost:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--accent-subtle);
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+.btn--ghost:disabled { filter: none; }
 
+/*
+ * Three sizes, and only three: 44 for the one call to action on a page, 38 for
+ * everything else, 30 inside dense rows and headers. Fingers get at least 36.
+ */
+.btn--lg { min-height: 44px; padding: 0 22px; font-size: 14.5px; }
 .btn--sm { min-height: 30px; padding: 0 12px; font-size: 12.5px; gap: 5px; }
+@media (pointer: coarse) {
+  .btn--sm { min-height: 36px; }
+}
+.btn--sm svg { width: 14px; height: 14px; }
+
+/* ---------- Switches ---------- */
+
+/*
+ * A checkbox drawn as a switch: still an <input type="checkbox">, so a form,
+ * a label and a screen reader all treat it as one; `role="switch"` on the
+ * element says on/off rather than ticked.
+ */
+input[type='checkbox'].switch {
+  appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-3);
+  cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+input[type='checkbox'].switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  transition: transform var(--dur-2) var(--ease-spring);
+}
+input[type='checkbox'].switch:checked { background: var(--lime-500); border-color: var(--lime-600); }
+input[type='checkbox'].switch:checked::after { transform: translateX(16px); background: var(--forest-900); }
+input[type='checkbox'].switch:hover:not(:disabled) { border-color: var(--lime-600); }
+input[type='checkbox'].switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-pill); }
+input[type='checkbox'].switch:disabled { opacity: 0.45; cursor: not-allowed; }
+input[type='checkbox'].switch--sm { width: 30px; height: 18px; }
+input[type='checkbox'].switch--sm::after { width: 12px; height: 12px; }
+input[type='checkbox'].switch--sm:checked::after { transform: translateX(12px); }
+
+/* ---------- Fold-away cards ---------- */
+
+.collapsible__header { padding: 0; border-bottom: 0; }
+.collapsible.is-open .collapsible__header { border-bottom: 1px solid var(--border); }
+.collapsible__heading { flex: 1 1 auto; min-width: 0; }
+.card__header .collapsible__heading::before { display: none; }
+.collapsible__toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 20px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.collapsible:not(.is-open) .collapsible__toggle { border-radius: var(--radius); }
+.collapsible__toggle:hover { background: var(--accent-subtle); }
+.collapsible__toggle:focus-visible { outline-offset: -2px; }
+.collapsible__chevron {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.collapsible.is-open .collapsible__chevron { transform: rotate(90deg); }
+.collapsible__title { flex: 0 0 auto; }
+.collapsible__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.collapsible__actions { padding-right: 16px; }
+@media (max-width: 640px) {
+  .collapsible__toggle { flex-wrap: wrap; }
+  .collapsible__summary { flex: 1 0 100%; margin-left: 25px; white-space: normal; }
+}
 
 /* Ripple: a disc of light spawned where the pointer went down. */
 .ripple {

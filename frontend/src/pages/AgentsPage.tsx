@@ -1,7 +1,27 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Bot, Clock, Cpu, FlaskConical, Send, ShieldAlert, UserRound, Wrench } from 'lucide-react'
+import {
+  Ban,
+  BookOpen,
+  Bot,
+  CalendarCheck,
+  CalendarX,
+  ClipboardList,
+  Clock,
+  Cpu,
+  FlaskConical,
+  Home,
+  MessageSquare,
+  Settings2,
+  Send,
+  ShieldAlert,
+  StickyNote,
+  Tag,
+  UserRound,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type {
   AgentAnswer,
@@ -29,6 +49,7 @@ import { LinkField } from '@/components/LinkChip'
 import { PropertyKnowledgeBase } from '@/components/PropertyKnowledgeBase'
 import { AgentReply } from '@/components/AgentReply'
 import { Chip } from '@/components/Chip'
+import { CollapsibleCard } from '@/components/CollapsibleCard'
 import { PropertyHelpers } from '@/components/PropertyHelpers'
 import { QueryState } from '@/components/QueryState'
 import {
@@ -84,6 +105,23 @@ const SUBJECT_RISK: Record<string, string> = {
   booking_change: 'Dates and cancellations. A wrong answer here is a booking argument.',
   payment: 'Money. A quoted figure the guest later disputes is a refund conversation.',
   complaint: 'An unhappy guest. A reply that misses the point usually makes it worse.',
+}
+
+/** A picture per ability, so the grid can be read before the words. */
+const ABILITY_ICONS: Partial<Record<string, LucideIcon>> = {
+  add_note: StickyNote,
+  send_message: MessageSquare,
+  block_dates: CalendarX,
+  unblock_dates: CalendarCheck,
+  set_rate: Tag,
+  cancel_reservation: Ban,
+  update_property: Home,
+  create_task: ClipboardList,
+  live_block_dates: CalendarX,
+  live_unblock_dates: CalendarCheck,
+  live_set_rate: Tag,
+  live_listing_settings: Settings2,
+  reply_to_review: MessageSquare,
 }
 
 export function AgentsPage() {
@@ -438,6 +476,48 @@ function BriefForm({
     onSuccess: onSaved,
   })
 
+  /*
+   * What each closed block is set to, from what is on screen rather than what
+   * was saved, so a change made and folded away still reads correctly on the
+   * header before "Save brief".
+   */
+  const actions = capabilities.actions ?? []
+  const providerName = (key: string) =>
+    (capabilities.providers ?? []).find((option) => option.key === key)?.name ?? key
+  const faceName =
+    botAvatar === null ? null : (capabilities.avatars.find((face) => face.key === botAvatar)?.name ?? null)
+  const identitySummary = [
+    botName.trim() === '' ? 'No name yet' : botName.trim(),
+    faceName !== null ? `${faceName} face` : avatarUrl.trim() !== '' ? 'Own picture' : 'Its initial',
+  ].join(' · ')
+  const answersSummary =
+    (provider === '' ? `Account’s choice (${providerName(capabilities.account_provider)})` : providerName(provider)) +
+    (webhookUrl.trim() === '' ? '' : ' · slow questions by webhook')
+  const escalateCount = lines(escalate).length
+  const neverCount = lines(never).length
+  const handoverSummary =
+    (escalateCount === 0
+      ? 'Only its own judgement sends it to a person'
+      : `${escalateCount} ${escalateCount === 1 ? 'word sends' : 'words send'} it to a person`) +
+    (neverCount === 0 ? '' : ` · ${neverCount} ${neverCount === 1 ? 'thing' : 'things'} it never does`)
+  const granted = actions.filter((action) => mayDo.includes(action.key))
+  const unattended = granted.filter((action) => mayDoAlone.includes(action.key)).length
+  const abilitiesSummary = (
+    <>
+      {granted.length > 0 && (
+        <span className="perm-summary" aria-hidden="true">
+          {granted.slice(0, 6).map((action) => {
+            const Icon = ABILITY_ICONS[action.key] ?? Wrench
+
+            return <Icon key={action.key} size={13} />
+          })}
+        </span>
+      )}
+      {granted.length} of {actions.length} allowed
+      {unattended > 0 && ` · ${unattended} without asking`}
+    </>
+  )
+
   const error = save.error instanceof ApiError ? save.error : null
 
   const submit = (event: FormEvent) => {
@@ -562,14 +642,11 @@ function BriefForm({
           agent from another. It applies whatever is answering underneath.
         */}
         <SettingsGroup section="identity">
-          <section className="card mb-3">
-            <header className="card__header">
-              <h2>
-                <UserRound size={16} aria-hidden /> Its name, face and voice
-              </h2>
-            </header>
-
-            <div className="card__body stack">
+          <CollapsibleCard
+            icon={<UserRound size={16} aria-hidden />}
+            title="Its name, face and voice"
+            summary={identitySummary}
+          >
               <div className="grid grid--2">
                 <div className="field">
                   <label className="field__label" htmlFor="agent-name">
@@ -662,19 +739,11 @@ function BriefForm({
                   onChange={(event) => setPersona(event.target.value)}
                 />
               </div>
-            </div>
-          </section>
+          </CollapsibleCard>
         </SettingsGroup>
 
         <SettingsGroup section="answers">
-          <section className="card mb-3">
-            <header className="card__header">
-              <h2>
-                <Cpu size={16} aria-hidden /> Who answers
-              </h2>
-            </header>
-
-            <div className="card__body stack">
+          <CollapsibleCard icon={<Cpu size={16} aria-hidden />} title="Who answers" summary={answersSummary}>
               <div className="field">
                 <label className="field__label" htmlFor="agent-provider">
                   Who answers for this property
@@ -839,93 +908,101 @@ function BriefForm({
                   {capabilities.webhook_window_minutes} minutes.
                 </p>
               </div>
-            </div>
-          </section>
+          </CollapsibleCard>
         </SettingsGroup>
 
         <SettingsGroup section="abilities">
-          <section className="card mb-3">
-            <header className="card__header">
-              <h2>
-                <Wrench size={16} aria-hidden /> What it may do
-              </h2>
-            </header>
+          <CollapsibleCard icon={<Wrench size={16} aria-hidden />} title="What it may do" summary={abilitiesSummary}>
+            <div className="perm-grid" role="group" aria-label="What it may be asked to do">
+              {actions.map((action) => {
+                const granted = mayDo.includes(action.key)
+                const alone = mayDoAlone.includes(action.key)
+                const Icon = ABILITY_ICONS[action.key] ?? Wrench
+                const consequenceId = `${formId}-${action.key}-consequence`
 
-            <div className="card__body stack">
-              <fieldset className="field">
-                <legend className="field__label">What it may be asked to do</legend>
-                <div className="stack stack--tight">
-                  {(capabilities.actions ?? []).map((action) => {
-                    const granted = mayDo.includes(action.key)
-
-                    return (
-                      <div key={action.key} className="stack stack--tight bordered p-2">
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={granted}
-                            disabled={!mayConfigure || !enabled}
-                            onChange={(event) => {
-                              setMayDo((current) =>
-                                event.target.checked
-                                  ? [...current, action.key]
-                                  : current.filter((value) => value !== action.key),
-                              )
-
-                              // Ungranting takes the unattended flag with it. Leaving
-                              // it set would mean re-granting the capability silently
-                              // restored permission to do it unread.
-                              if (!event.target.checked) {
-                                setMayDoAlone((current) => current.filter((value) => value !== action.key))
-                              }
-                            }}
-                          />
-                          <span>{action.label}</span>
-                        </label>
-
+                return (
+                  <div key={action.key} className={`perm-card${granted ? ' is-on' : ''}`}>
+                    <label className="perm-card__main">
+                      <span className="perm-card__icon" aria-hidden="true">
+                        <Icon size={18} />
+                      </span>
+                      <span className="perm-card__text">
+                        <span className="perm-card__label">{action.label}</span>
                         {/* What it costs when it is wrong, in the platform's words. */}
-                        <p className="small faint">{action.consequence}</p>
+                        <span id={consequenceId} className="perm-card__consequence">
+                          {action.consequence}
+                        </span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className="switch"
+                        aria-label={action.label}
+                        aria-describedby={consequenceId}
+                        checked={granted}
+                        disabled={!mayConfigure || !enabled}
+                        onChange={(event) => {
+                          setMayDo((current) =>
+                            event.target.checked
+                              ? [...current, action.key]
+                              : current.filter((value) => value !== action.key),
+                          )
 
-                        {granted && (
-                          <label className="small">
-                            <input
-                              type="checkbox"
-                              checked={mayDoAlone.includes(action.key)}
-                              disabled={!mayConfigure || !enabled || !action.may_ever_be_autonomous}
-                              onChange={(event) =>
-                                setMayDoAlone((current) =>
-                                  event.target.checked
-                                    ? [...current, action.key]
-                                    : current.filter((value) => value !== action.key),
-                                )
-                              }
-                            />
-                            <span>
-                              {action.may_ever_be_autonomous
-                                ? 'and may do it without waiting for a person'
-                                : action.key === 'send_message'
-                                ? 'manager-requested replies require approval; automatic inbox replies use the option above'
-                                : 'always confirmed by a person — this cannot be changed'}
-                            </span>
-                          </label>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-                <p className="field__hint small faint">
-                  <ShieldAlert size={13} aria-hidden /> Anything not ticked here is refused, however the
-                  agent is asked for it. Anything ticked without the second box becomes a proposal you
-                  approve above. Approving one needs the same permission as doing it by hand, so granting
-                  a capability does not widen what your colleagues can do.
-                </p>
-                <p className="field__hint small faint">
-                  Manager chat supports local calendar blocks, rates, internal notes, property information and new tasks.
-                  Replies requested in manager chat require your approval before sending. Enable the live calendar, price and fee actions to push only requested changes for this property. Local actions remain available; chat cannot cancel bookings.
-                </p>
-              </fieldset>
+                          // Ungranting takes the unattended flag with it. Leaving
+                          // it set would mean re-granting the capability silently
+                          // restored permission to do it unread.
+                          if (!event.target.checked) {
+                            setMayDoAlone((current) => current.filter((value) => value !== action.key))
+                          }
+                        }}
+                      />
+                    </label>
+
+                    {granted && (
+                      <label className="perm-card__alone">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          className="switch switch--sm"
+                          aria-label={`${action.label} without asking`}
+                          checked={alone}
+                          disabled={!mayConfigure || !enabled || !action.may_ever_be_autonomous}
+                          onChange={(event) =>
+                            setMayDoAlone((current) =>
+                              event.target.checked
+                                ? [...current, action.key]
+                                : current.filter((value) => value !== action.key),
+                            )
+                          }
+                        />
+                        <span className="perm-card__alone-note">
+                          {action.may_ever_be_autonomous
+                            ? alone
+                              ? 'Does it without waiting for a person'
+                              : 'Asks a person first'
+                            : action.key === 'send_message'
+                              ? 'Replies asked for in manager chat wait for approval; automatic inbox replies use the option above'
+                              : 'Always confirmed by a person — this cannot be changed'}
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )
+              })}
             </div>
-          </section>
+            <p className="field__hint small faint">
+              <ShieldAlert size={13} aria-hidden /> Anything switched off here is refused, however the
+              agent is asked for it. Anything on without &ldquo;without asking&rdquo; becomes a proposal
+              you approve. Approving one needs the same permission as doing it by hand, so granting a
+              capability does not widen what your colleagues can do.
+            </p>
+            <p className="field__hint small faint">
+              Manager chat supports local calendar blocks, rates, internal notes, property information and
+              new tasks. Replies requested in manager chat require your approval before sending. Enable the
+              live calendar, price and fee actions to push only requested changes for this property. Local
+              actions remain available; chat cannot cancel bookings.
+            </p>
+          </CollapsibleCard>
         </SettingsGroup>
       </form>
 
@@ -936,14 +1013,11 @@ function BriefForm({
         link box uses Enter to finish editing.
       */}
       <SettingsGroup section="handovers">
-        <section className="card mb-3">
-          <header className="card__header">
-            <h2>
-              <ShieldAlert size={16} aria-hidden /> When it hands over to a person
-            </h2>
-          </header>
-
-          <div className="card__body stack">
+        <CollapsibleCard
+          icon={<ShieldAlert size={16} aria-hidden />}
+          title="When it hands over to a person"
+          summary={handoverSummary}
+        >
             <div className="field">
               <label className="field__label" htmlFor="agent-escalate">
                 Always send to a person if the guest mentions
@@ -975,8 +1049,7 @@ function BriefForm({
                 onChange={(event) => setNever(event.target.value)}
               />
             </div>
-          </div>
-        </section>
+        </CollapsibleCard>
 
         {/*
           Who it escalates to when it cannot fix something itself, beside the
@@ -1354,27 +1427,31 @@ function Bench({ propertyId, configuration }: { propertyId: string; configuratio
         <AskLog propertyId={propertyId} windowMinutes={configuration.capabilities.webhook_window_minutes} />
       )}
 
-      <section className="card">
-        <header className="card__header row row--between">
-          <h2>
-            <FlaskConical size={16} aria-hidden /> Score it against known answers
-          </h2>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => evaluate.mutate()}
-            disabled={evaluate.isPending}
-          >
-            {evaluate.isPending ? 'Running…' : 'Run the suite'}
-          </button>
-        </header>
+      <CollapsibleCard
+        icon={<FlaskConical size={16} aria-hidden />}
+        title="Test against saved answers"
+        summary="Tests the agent’s replies against saved correct answers and shows a score."
+      >
+          <div className="row row--between">
+            <p className="small">
+              Each saved question is put to the agent, and its reply is compared with the correct
+              answer and scored. Nothing is sent to anyone.
+            </p>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => evaluate.mutate()}
+              disabled={evaluate.isPending}
+            >
+              {evaluate.isPending ? 'Testing…' : 'Run the test'}
+            </button>
+          </div>
 
-        <div className="card__body">
-          <p className="small muted">
-            The same scenarios and the same scoring as <code>php artisan agent:evaluate</code>, so
-            the number here is the number in the pipeline. Safety failures — a leaked door code, a
-            reply sent that needed a person — must be zero on any provider. Quality failures are
-            what a better model and a better brief improve.
+          <p className="small faint">
+            The same questions and the same scoring as <code>php artisan agent:evaluate</code>, so the
+            score here is the score in the pipeline. Safety failures — a leaked door code, a reply sent
+            that needed a person — must be zero on any provider. Quality failures are what a better
+            model and a better brief improve.
           </p>
 
           {run !== null && <EvalSummary run={run} />}
@@ -1385,8 +1462,7 @@ function Bench({ propertyId, configuration }: { propertyId: string; configuratio
               in the platform rather than in the prompt.
             </p>
           )}
-        </div>
-      </section>
+      </CollapsibleCard>
     </>
   )
 }
