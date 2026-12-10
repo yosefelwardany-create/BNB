@@ -236,33 +236,48 @@ class ClaudeAIProvider implements AIProviderInterface
 
     public function classify(AIMessageContext $context): AIClassification
     {
+        $properties = [
+            'intent' => ['type' => 'string', 'enum' => AgentBrief::intents()],
+            'urgency' => ['type' => 'string', 'enum' => ['low', 'normal', 'high', 'critical']],
+            'sentiment' => ['type' => 'string', 'enum' => ['positive', 'neutral', 'negative']],
+            // Structured outputs rejects `minimum` and `maximum`, so
+            // the range is stated for the model to read and enforced
+            // in code on the way out. That is the right order anyway:
+            // a schema keyword the API happened to accept would still
+            // be a promise made by the thing being checked.
+            'confidence' => [
+                'type' => 'number',
+                'description' => 'Between 0 and 1, where 1 is certain.',
+            ],
+            'topics' => ['type' => 'array', 'items' => ['type' => 'string']],
+            'summary' => ['type' => 'string'],
+        ];
+        $system = 'Classify the guest\'s latest message. Judge only what they are asking for, '
+            .'not how politely they ask. `confidence` is how sure you are of the category: '
+            .'be honest rather than generous, because a low number holds the reply for a '
+            .'person to read, which is the outcome you want when you are unsure.';
+
+        // Only when filing a thread for the inbox, which marks the words that
+        // filed it. The caller keeps the quote only if the guest wrote it.
+        if ($context->quoteEvidence) {
+            $properties['quote'] = [
+                'type' => 'string',
+                'description' => 'The few words in one guest message that most show your judgement, copied exactly, '
+                    .'or an empty string if no words show it.',
+            ];
+            $system .= ' In `quote`, copy the guest\'s own words exactly, character for character, without '
+                .'paraphrasing, correcting or joining words from different messages.';
+        }
+
         $message = $this->call(
-            system: 'Classify the guest\'s latest message. Judge only what they are asking for, '
-                .'not how politely they ask. `confidence` is how sure you are of the category: '
-                .'be honest rather than generous, because a low number holds the reply for a '
-                .'person to read, which is the outcome you want when you are unsure.',
+            system: $system,
             messages: $this->transcript($context),
             outputConfig: ['format' => [
                 'type' => 'json_schema',
                 'schema' => [
                     'type' => 'object',
-                    'properties' => [
-                        'intent' => ['type' => 'string', 'enum' => AgentBrief::intents()],
-                        'urgency' => ['type' => 'string', 'enum' => ['low', 'normal', 'high', 'critical']],
-                        'sentiment' => ['type' => 'string', 'enum' => ['positive', 'neutral', 'negative']],
-                        // Structured outputs rejects `minimum` and `maximum`, so
-                        // the range is stated for the model to read and enforced
-                        // in code on the way out. That is the right order anyway:
-                        // a schema keyword the API happened to accept would still
-                        // be a promise made by the thing being checked.
-                        'confidence' => [
-                            'type' => 'number',
-                            'description' => 'Between 0 and 1, where 1 is certain.',
-                        ],
-                        'topics' => ['type' => 'array', 'items' => ['type' => 'string']],
-                        'summary' => ['type' => 'string'],
-                    ],
-                    'required' => ['intent', 'urgency', 'sentiment', 'confidence', 'topics', 'summary'],
+                    'properties' => $properties,
+                    'required' => array_keys($properties),
                     'additionalProperties' => false,
                 ],
             ]],
@@ -278,6 +293,9 @@ class ClaudeAIProvider implements AIProviderInterface
             topics: array_values(array_map('strval', (array) ($parsed['topics'] ?? []))),
             summary: isset($parsed['summary']) ? (string) $parsed['summary'] : null,
             provider: $this->key(),
+            quote: $context->quoteEvidence && is_string($parsed['quote'] ?? null) && trim($parsed['quote']) !== ''
+                ? $parsed['quote']
+                : null,
         );
     }
 

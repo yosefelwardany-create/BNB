@@ -592,7 +592,12 @@ export interface Conversation {
    * Handed to a person by the agent (a reply it held or could not send) and
    * not yet answered by one. Null otherwise.
    */
-  needs_human?: { since: string; reason: string | null } | null
+  needs_human?: {
+    since: string
+    reason: string | null
+    /** The guest message it was handed over about; with the opened thread only. */
+    evidence?: TagEvidence | null
+  } | null
   /** On its property but on no room yet: a person chooses the room. */
   needs_room?: { since: string | null; reason: string | null } | null
   airbnb_link?: AirbnbLink | null
@@ -672,6 +677,32 @@ export interface ThreadTopic {
   key: 'money_claim' | 'complaint' | 'check_in_issue' | 'change_request' | 'review_risk'
   label: string
   reason: string | null
+  /**
+   * Where the guest's words behind it are. Sent with the opened thread only,
+   * never with the list; null when nothing the guest wrote points at it (a
+   * review rated 3/5, or a quote the AI made up).
+   */
+  evidence?: TagEvidence | null
+}
+
+/**
+ * The guest message behind a tag, and what in it to mark.
+ *
+ * `start` and `length` count characters of the message body as the server
+ * reads them (code points, so an emoji is one), and `text` is what is there,
+ * so a mark can be checked before it is drawn. Null for a whole message.
+ */
+export interface TagEvidence {
+  message_id: string
+  start: number | null
+  length: number | null
+  text: string | null
+  /**
+   * `words`: the words themselves. For a hand-over, the whole message
+   * instead: `unsure` (the agent could not tell, or was below the property's
+   * confidence floor), `held` (held for another reason) or `failed`.
+   */
+  kind: 'words' | 'unsure' | 'held' | 'failed'
 }
 
 export interface Message {

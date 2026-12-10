@@ -27,6 +27,11 @@ final class AIMessageContext
         public readonly ?string $guestName = null,
         public readonly ?string $guestLanguage = null,
         public readonly ?string $organizationVoice = null,
+        // Filing a thread, the inbox marks the words that filed it, so the
+        // model is asked to copy them out. Off everywhere else: the agent's
+        // own classification, which gates what it sends, is asked exactly
+        // what it always was.
+        public readonly bool $quoteEvidence = false,
     ) {}
 
     public function lastGuestMessage(): ?string
