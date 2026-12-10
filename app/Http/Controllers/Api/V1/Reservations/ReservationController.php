@@ -41,9 +41,11 @@ class ReservationController extends Controller
         // than a name. Selecting only some columns made every list that
         // included a stay 500 — a missing attribute outside production, a null
         // enum inside it. A unit resolves its figures through its type and
-        // property, so those come too rather than one query per row.
+        // property, so those come too rather than one query per row. The
+        // card's photo is one more query for the page, at most one photo a
+        // property, however many bookings share it.
         $query = Reservation::query()
-            ->with(['property', 'guest', 'unit.unitType', 'unit.property', 'websiteCheckout'])
+            ->with(['property.coverPhoto', 'guest', 'unit.unitType', 'unit.property', 'websiteCheckout'])
             ->when($restricted !== null, fn ($q) => $q->whereIn('property_id', $restricted));
 
         // --- Filters ----------------------------------------------------

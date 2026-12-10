@@ -335,6 +335,8 @@ export interface Reservation {
   }
   guest?: Guest
   property?: Property
+  /** The property's cover photo for the booking's card; null when it has none. Sent by the list only. */
+  cover_photo_url?: string | null
   booked_at: string | null
   created_at: string | null
   /** Made on a booking website: a request waiting for the host has a deadline. */
