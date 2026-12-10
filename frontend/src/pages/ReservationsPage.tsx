@@ -1,20 +1,23 @@
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { HostexReservationDetails } from '@/components/HostexDetails'
 import { channelLabel } from '@/lib/channelLabel'
-import { Plus } from 'lucide-react'
+import { LayoutGrid, Plus, Rows3 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api/client'
 import { reservationsQuery } from '@/api/queries'
-import type { Reservation } from '@/api/types'
+import type { AgentHubEntry, Reservation } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
+import { ReservationAgentChat } from '@/components/reservations/ReservationAgentChat'
+import { ReservationCards, ReservationCardsSkeleton } from '@/components/reservations/ReservationCards'
+import { BookingReference, BookingRequests, Owed, StayActions } from '@/components/reservations/ReservationParts'
 import { QueryState, TableSkeleton } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
 import { useRecordDialog } from '@/lib/useRecordDialog'
 import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
 import { Segmented } from '@/components/Segmented'
-import { formatDateRange, formatDateTime, formatMoney } from '@/lib/format'
+import { agentHubQuery, agentsByProperty } from '@/lib/agentHub'
+import { formatDateRange, formatMoney } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { useListingOptions } from '@/lib/options'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
@@ -30,11 +33,25 @@ const STATUSES = [
   { value: 'cancelled,no_show', label: 'Cancelled' },
 ]
 
-/** A stay no longer to be moved: gone, never came, or already left. */
-const STAYS_OVER = ['cancelled', 'no_show', 'checked_out']
-
 const NONE: Reservation[] = []
 const COLUMNS = 9
+
+/*
+ * Cards unless somebody chose the table. Cards are what an owner reads at a
+ * glance (whose stay, which place, when); the table is for scanning many
+ * bookings' numbers side by side, and stays one click away.
+ */
+type View = 'cards' | 'table'
+
+const VIEW_KEY = 'habitat.reservations.view'
+
+function readView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'table' ? 'table' : 'cards'
+  } catch {
+    return 'cards'
+  }
+}
 
 export function ReservationsPage() {
   const { can } = useAuth()
@@ -231,12 +248,35 @@ export function ReservationsPage() {
     [resetMove, editDates],
   )
 
-  const tableBody = useRef<HTMLTableSectionElement>(null)
-  const table = useWindowRows(tableBody, {
-    count: reservations.length,
-    estimate: 88,
-    getKey: useCallback((index: number) => reservations[index]?.id ?? index, [reservations]),
-  })
+  const [view, setView] = useState<View>(readView)
+
+  function changeView(next: View) {
+    setView(next)
+    try {
+      localStorage.setItem(VIEW_KEY, next)
+    } catch {
+      // Remembered for this visit only.
+    }
+  }
+
+  /*
+   * Each property's agent, for the face on its bookings' cards.
+   *
+   * The Agents page's own list, so it is one cached request whichever screen
+   * asked first, and it holds only the properties this person may see. Asked
+   * for only by somebody who may put a question to an agent: for anybody else
+   * the face would be a button that does nothing.
+   */
+  const mayAsk = can('properties.view') && can('properties.update')
+  const hub = useQuery({ ...agentHubQuery(), enabled: mayAsk })
+  const agents = useMemo(() => (mayAsk ? agentsByProperty(hub.data?.data) : NO_AGENTS), [mayAsk, hub.data])
+
+  const [asking, setAsking] = useState<{ reservation: Reservation; agent: AgentHubEntry } | null>(null)
+  const ask = useCallback((reservation: Reservation, agent: AgentHubEntry) => setAsking({ reservation, agent }), [])
+  const stopAsking = useCallback(() => setAsking(null), [])
+
+  const canUpdate = can('reservations.update')
+  const canView = can('reservations.view')
 
   return (
     <>
@@ -284,6 +324,10 @@ export function ReservationsPage() {
 
       {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
 
+      {asking !== null && (
+        <ReservationAgentChat reservation={asking.reservation} agent={asking.agent} onClose={stopAsking} />
+      )}
+
       <div className="filters">
         <div className="field">
           <label className="field__label" htmlFor="search">
@@ -313,55 +357,48 @@ export function ReservationsPage() {
             options={STATUSES}
           />
         </div>
+
+        <div className="filters__end">
+          <Segmented
+            label="Layout"
+            value={view}
+            onChange={changeView}
+            options={[
+              { value: 'cards', label: 'Cards', icon: LayoutGrid },
+              { value: 'table', label: 'Table', icon: Rows3 },
+            ]}
+          />
+        </div>
       </div>
 
-      <div className="card">
+      <div className={view === 'cards' ? 'card card--bare' : 'card'}>
         <QueryState
           isLoading={query.isLoading}
           error={query.error}
           isEmpty={reservations.length === 0}
-          skeleton={<TableSkeleton rows={8} columns={COLUMNS} />}
+          skeleton={view === 'cards' ? <ReservationCardsSkeleton /> : <TableSkeleton rows={8} columns={COLUMNS} />}
           emptyTitle="No reservations match"
           emptyBody="Try widening the filters."
         >
-          <div className="table-wrap">
-            <table className="data data--virtual">
-              <thead>
-                <tr>
-                  <th>Reference</th>
-                  <th>Guest</th>
-                  <th>Stay</th>
-                  <th className="numeric">Nights</th>
-                  <th className="numeric">Guests</th>
-                  <th>Source</th>
-                  <th>Status</th>
-                  <th className="numeric">Total</th>
-                  <th className="numeric">Owed</th>
-                </tr>
-              </thead>
-              <tbody ref={tableBody}>
-                {table.before > 0 && <SpacerRow height={table.before} />}
-                {table.rows.map((row) => {
-                  const reservation = reservations[row.index]
-                  if (reservation === undefined) return null
-
-                  return (
-                    <ReservationRow
-                      key={row.key}
-                      index={row.index}
-                      measure={table.measure}
-                      reservation={reservation}
-                      canUpdate={can('reservations.update')}
-                      canView={can('reservations.view')}
-                      onChangeDates={changeDates}
-                      onAdjust={setAdjusting}
-                    />
-                  )
-                })}
-                {table.after > 0 && <SpacerRow height={table.after} />}
-              </tbody>
-            </table>
-          </div>
+          {view === 'cards' ? (
+            <ReservationCards
+              reservations={reservations}
+              agents={agents}
+              canUpdate={canUpdate}
+              canView={canView}
+              onChangeDates={changeDates}
+              onAdjust={setAdjusting}
+              onAsk={ask}
+            />
+          ) : (
+            <ReservationTable
+              reservations={reservations}
+              canUpdate={canUpdate}
+              canView={canView}
+              onChangeDates={changeDates}
+              onAdjust={setAdjusting}
+            />
+          )}
         </QueryState>
 
         {meta !== undefined && meta.last_page > 1 && (
@@ -394,6 +431,71 @@ export function ReservationsPage() {
   )
 }
 
+const NO_AGENTS = new Map<string, AgentHubEntry>()
+
+/** The bookings as a table, drawn a screenful of rows at a time. */
+function ReservationTable({
+  reservations,
+  canUpdate,
+  canView,
+  onChangeDates,
+  onAdjust,
+}: {
+  reservations: Reservation[]
+  canUpdate: boolean
+  canView: boolean
+  onChangeDates: (reservation: Reservation) => void
+  onAdjust: (id: string) => void
+}) {
+  const tableBody = useRef<HTMLTableSectionElement>(null)
+  const table = useWindowRows(tableBody, {
+    count: reservations.length,
+    estimate: 88,
+    getKey: useCallback((index: number) => reservations[index]?.id ?? index, [reservations]),
+  })
+
+  return (
+    <div className="table-wrap">
+      <table className="data data--virtual">
+        <thead>
+          <tr>
+            <th>Reference</th>
+            <th>Guest</th>
+            <th>Stay</th>
+            <th className="numeric">Nights</th>
+            <th className="numeric">Guests</th>
+            <th>Source</th>
+            <th>Status</th>
+            <th className="numeric">Total</th>
+            <th className="numeric">Owed</th>
+          </tr>
+        </thead>
+        <tbody ref={tableBody}>
+          {table.before > 0 && <SpacerRow height={table.before} />}
+          {table.rows.map((row) => {
+            const reservation = reservations[row.index]
+            if (reservation === undefined) return null
+
+            return (
+              <ReservationRow
+                key={row.key}
+                index={row.index}
+                measure={table.measure}
+                reservation={reservation}
+                canUpdate={canUpdate}
+                canView={canView}
+                onChangeDates={onChangeDates}
+                onAdjust={onAdjust}
+              />
+            )
+          })}
+          {table.after > 0 && <SpacerRow height={table.after} />}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 /**
  * One booking's row. Drawn again only when the booking itself, or what the
  * person may do with it, changes.
@@ -417,56 +519,30 @@ const ReservationRow = memo(function ReservationRow({
 }) {
   return (
     <tr ref={measure} data-index={index}>
-      <td><div className="mono">{reservation.display_reference ?? reservation.external_confirmation_code ?? reservation.confirmation_code}</div><div className="small faint">{reservation.reference_label ?? 'Internal reference'}</div>{reservation.hostex && <HostexReservationDetails source={reservation.hostex} />}</td>
+      <td><BookingReference reservation={reservation} /></td>
       <td className="truncate" style={{ maxWidth: 180 }}>
         {reservation.guest?.display_name ?? '—'}
       </td>
       <td className="nowrap">
         {formatDateRange(reservation.stay.check_in_date, reservation.stay.check_out_date)}
-        {canUpdate && !STAYS_OVER.includes(reservation.status ?? '') && (
-          <div>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              aria-label={`Change dates for ${reservation.guest?.display_name ?? reservation.confirmation_code}`}
-              onClick={() => onChangeDates(reservation)}
-            >
-              Change dates
-            </button>
-          </div>
-        )}
-        {canView && (
-          <div>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              aria-label={`Adjust reservation for ${reservation.guest?.display_name ?? reservation.confirmation_code}`}
-              onClick={() => onAdjust(reservation.id)}
-            >
-              Adjust reservation
-            </button>
-          </div>
-        )}
+        <StayActions
+          reservation={reservation}
+          canUpdate={canUpdate}
+          canView={canView}
+          onChangeDates={onChangeDates}
+          onAdjust={onAdjust}
+        />
       </td>
       <td className="numeric">{reservation.stay.nights}</td>
       <td className="numeric">{reservation.guests.total ?? 'Unavailable'}</td>
       <td className="small muted">{channelLabel(reservation.booking_channel ?? reservation.hostex?.channel_type ?? reservation.source)}</td>
       <td>
         <Chip label={reservation.status_label} colour={reservation.status_colour} />
-        {reservation.website_request?.status === 'requested' && reservation.status === 'tentative' && (
-          <WebsiteRequest reservation={reservation} canAnswer={canUpdate} />
-        )}
-        {reservation.website_request?.refund_on_store && (
-          <RefundOnStore refund={reservation.website_request.refund_on_store} />
-        )}
+        <BookingRequests reservation={reservation} canAnswer={canUpdate} />
       </td>
       <td className="numeric">{formatMoney(reservation.financials.grand_total)}{reservation.hostex && <div className="small faint">Stay rate · includes commission</div>}</td>
       <td className="numeric">
-        {reservation.financials.balance_due == null ? <span className="faint">Unavailable</span> : reservation.financials.balance_due.amount > 0 ? (
-          <span className="strong">{formatMoney(reservation.financials.balance_due)}</span>
-        ) : (
-          <span className="faint">Paid</span>
-        )}
+        <Owed reservation={reservation} />
       </td>
     </tr>
   )
@@ -478,113 +554,5 @@ function SpacerRow({ height }: { height: number }) {
     <tr className="virtual-spacer" aria-hidden="true">
       <td colSpan={COLUMNS} style={{ height }} />
     </tr>
-  )
-}
-
-/**
- * A booking paid on the client's own Shopify store, since cancelled: only
- * the store can give the money back, so staff are told what to refund there.
- */
-function RefundOnStore({ refund }: { refund: NonNullable<NonNullable<Reservation['website_request']>['refund_on_store']> }) {
-  return (
-    <div className="small" style={{ marginTop: 6 }}>
-      <div className="strong">Refund on Shopify: {formatMoney(refund.amount)} due under the cancellation policy</div>
-      {refund.order_url ? (
-        <a href={refund.order_url} target="_blank" rel="noreferrer" aria-label={`Open order ${refund.order_name} in Shopify`}>
-          Order {refund.order_name}
-        </a>
-      ) : (
-        <div className="faint">Order {refund.order_name}</div>
-      )}
-    </div>
-  )
-}
-
-/**
- * A request to book from a booking website, waiting for the host. Accepting
- * takes the money the guest's card was authorised for; declining lets it go
- * and reopens the nights, so it is asked twice.
- */
-function WebsiteRequest({ reservation, canAnswer }: { reservation: Reservation; canAnswer: boolean }) {
-  const queryClient = useQueryClient()
-  const [declining, setDeclining] = useState(false)
-  const [reason, setReason] = useState('')
-  const guest = reservation.guest?.display_name ?? reservation.confirmation_code
-
-  const answer = useMutation({
-    mutationFn: (decision: 'accept' | 'decline') =>
-      api.post(
-        `reservations/${reservation.id}/website-request/${decision}`,
-        decision === 'decline' && reason.trim() !== '' ? { reason: reason.trim() } : {},
-      ),
-    onSuccess: () => {
-      setDeclining(false)
-      void queryClient.invalidateQueries({ queryKey: ['reservations'] })
-    },
-  })
-
-  return (
-    <div className="small" style={{ marginTop: 6 }}>
-      <div className="strong">Website request</div>
-      {reservation.website_request?.answer_by && (
-        <div className="faint">Answer by {formatDateTime(reservation.website_request.answer_by)}</div>
-      )}
-
-      {canAnswer && !declining && (
-        <div className="row" style={{ marginTop: 6 }}>
-          <button
-            type="button"
-            className="btn btn--sm btn--primary"
-            aria-label={`Accept request from ${guest}`}
-            disabled={answer.isPending}
-            onClick={() => answer.mutate('accept')}
-          >
-            Accept
-          </button>
-          <button
-            type="button"
-            className="btn btn--sm"
-            aria-label={`Decline request from ${guest}`}
-            disabled={answer.isPending}
-            onClick={() => setDeclining(true)}
-          >
-            Decline
-          </button>
-        </div>
-      )}
-
-      {canAnswer && declining && (
-        <div style={{ marginTop: 6 }}>
-          <label className="field__label" htmlFor={`decline-${reservation.id}`}>
-            Reason for the guest (optional)
-          </label>
-          <input
-            id={`decline-${reservation.id}`}
-            value={reason}
-            maxLength={255}
-            onChange={(event) => setReason(event.target.value)}
-          />
-          <div className="row" style={{ marginTop: 6 }}>
-            <button
-              type="button"
-              className="btn btn--sm btn--danger"
-              disabled={answer.isPending}
-              onClick={() => answer.mutate('decline')}
-            >
-              Yes, decline
-            </button>
-            <button type="button" className="btn btn--sm" onClick={() => setDeclining(false)}>
-              Keep it
-            </button>
-          </div>
-        </div>
-      )}
-
-      {answer.isError && (
-        <div className="small" role="alert" style={{ color: 'var(--rose)' }}>
-          {answer.error instanceof Error ? answer.error.message : 'That did not go through.'}
-        </div>
-      )}
-    </div>
   )
 }

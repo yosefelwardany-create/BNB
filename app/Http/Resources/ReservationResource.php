@@ -129,6 +129,16 @@ class ReservationResource extends JsonResource
             'booking_lead_time_days' => $reservation->bookingLeadTimeDays(),
 
             'property' => new PropertyResource($this->whenLoaded('property')),
+            /*
+             * The picture on the booking's card: the property's cover, as a URL
+             * and nothing else. Only where the list asked for it, which costs
+             * one query for the page; null for a property with no photos, so
+             * the card draws its own placeholder rather than a broken image.
+             */
+            'cover_photo_url' => $this->when(
+                $reservation->relationLoaded('property') && $reservation->property?->relationLoaded('coverPhoto') === true,
+                fn (): ?string => $reservation->property->coverPhoto?->url(),
+            ),
             'guest' => new GuestResource($this->whenLoaded('guest')),
             'unit' => new UnitResource($this->whenLoaded('unit')),
 

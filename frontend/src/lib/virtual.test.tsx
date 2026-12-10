@@ -14,13 +14,15 @@ import { addCalendarDays, toDateInput } from '@/lib/format'
  * Long lists draw only the rows in view.
  *
  * jsdom lays nothing out, so every size here is given: the inbox list is 460px
- * tall, a window 768px, a thread row 92px and a table row 60px. With those, a
- * list of hundreds must draw a screenful (plus a margin), draw others as they
- * are scrolled to, and still find any row by search.
+ * tall, a window 768px, a thread row 92px, a table row 60px and a row of
+ * booking cards 420px. With those, a list of hundreds must draw a screenful
+ * (plus a margin), draw others as they are scrolled to, and still find any row
+ * by search.
  */
 
 const THREAD_ROW = 92
 const TABLE_ROW = 60
+const CARD_ROW = 420
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
@@ -30,6 +32,7 @@ beforeEach(() => {
     if (this.classList.contains('inbox__list')) return 460
     if (this.classList.contains('inbox__row')) return THREAD_ROW
     if (this.tagName === 'TR') return TABLE_ROW
+    if (this.classList.contains('res-grid__row')) return CARD_ROW
 
     return 0
   })
@@ -157,8 +160,14 @@ describe('the reservations table', () => {
     return api
   }
 
+  // Cards are the page's first view; the table is one choice away.
+  async function showTable() {
+    await userEvent.click(await screen.findByRole('radio', { name: 'Table' }))
+  }
+
   it('draws a screenful of rows and keeps the height of the others', async () => {
     renderReservations(200)
+    await showTable()
 
     expect(await screen.findByText('Guest 0')).toBeInTheDocument()
 
@@ -183,6 +192,7 @@ describe('the reservations table', () => {
   it('finds a booking far down the list by search', async () => {
     const api = renderReservations(200)
     const user = userEvent.setup()
+    await showTable()
 
     await screen.findByText('Guest 0')
     await user.type(screen.getByLabelText('Search'), 'Guest 177')
@@ -190,6 +200,26 @@ describe('the reservations table', () => {
     expect(await screen.findByText('Guest 177')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('Guest 0')).not.toBeInTheDocument())
     expect(api.callsTo('GET', 'reservations').at(-1)?.query.get('search')).toBe('Guest 177')
+  })
+
+  it('draws booking cards a row at a time in the same way', async () => {
+    renderReservations(200)
+
+    expect(await screen.findByRole('heading', { name: 'Guest 0' })).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+
+    // jsdom has no width, so a row is one card. A 768px window of 420px rows
+    // is two, plus eight either side at most.
+    expect(document.querySelectorAll('.res-grid__row').length).toBeLessThanOrEqual(2 + 8 + 1)
+    expect(screen.queryByText('Guest 199')).not.toBeInTheDocument()
+
+    const spacer = document.querySelector<HTMLElement>('.res-grid > .virtual-spacer')!
+    expect(parseInt(spacer.style.height, 10)).toBeGreaterThan(170 * CARD_ROW)
+
+    scrollWindowTo(200 * 500)
+
+    expect(await screen.findByRole('heading', { name: 'Guest 199' })).toBeInTheDocument()
+    expect(screen.queryByText('Guest 0')).not.toBeInTheDocument()
   })
 })
 

@@ -47,12 +47,12 @@ interface WindowRowsOptions {
  * header stays the header. Each drawn row is measured, so rows of different
  * heights are fine.
  *
- * `anchor` is the table's `<tbody>`. Where it starts on the page is read when
- * the rows change and whenever the page changes size, since filters and notes
- * above it come and go.
+ * `anchor` is the table's `<tbody>`, or the element holding rows of cards.
+ * Where it starts on the page is read when the rows change and whenever the
+ * page changes size, since filters and notes above it come and go.
  */
 export function useWindowRows(
-  anchor: RefObject<HTMLTableSectionElement | null>,
+  anchor: RefObject<HTMLElement | null>,
   { count, estimate, getKey, overscan = 8 }: WindowRowsOptions,
 ) {
   const [offset, setOffset] = useState(0)

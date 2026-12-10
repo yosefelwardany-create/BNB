@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import { CalendarPage } from '@/pages/CalendarPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { ReservationsPage } from '@/pages/ReservationsPage'
@@ -23,10 +23,21 @@ function stubSignedIn(routes: Parameters<typeof stubApi>[0]) {
 }
 
 describe('first loads', () => {
-  it('draws the reservations table’s shape while it loads', async () => {
+  it('draws the reservations cards’ shape while they load', async () => {
     stubSignedIn({ 'GET reservations': never, 'GET listings': { body: page([]) } })
 
     renderWithProviders(<ReservationsPage />)
+
+    expect(await screen.findByText('Loading…', { selector: '.res-skeleton .sr-only' })).toBeInTheDocument()
+    expect(document.querySelectorAll('.res-skeleton__card').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+  })
+
+  it('draws the reservations table’s shape while it loads, once the table is chosen', async () => {
+    stubSignedIn({ 'GET reservations': never, 'GET listings': { body: page([]) } })
+
+    renderWithProviders(<ReservationsPage />)
+    fireEvent.click(await screen.findByRole('radio', { name: 'Table' }))
 
     expect(await screen.findByText('Loading…', { selector: '.skeleton-table .sr-only' })).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
