@@ -402,6 +402,11 @@ export interface CalendarDay {
   note: string | null
   reservation_ids: string[]
   block_ids: string[]
+  /**
+   * Never sent by the server: set on this screen while a change to the night's
+   * manual price is on its way ('clear' has no price to show until it lands).
+   */
+  pending?: 'set' | 'clear'
 }
 
 export interface CalendarRow {
@@ -413,6 +418,10 @@ export interface CalendarRow {
   property_name: string
   timezone: string
   currency: string
+  /** The property's minimum nightly price in minor units of `currency`, or null when none applies. */
+  floor?: number | null
+  /** Automatic pricing is on for the property. */
+  automatic_pricing?: boolean
   inventory_scope: string
   days: CalendarDay[]
   summary: { nights: number; sold: number; blocked: number; occupancy_rate: number }

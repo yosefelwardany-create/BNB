@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CalendarPage } from '@/pages/CalendarPage'
 import { session } from '@/test/fixtures'
@@ -60,6 +60,8 @@ function renderCalendar({
   sourceBlocked = false,
   night,
   reservation,
+  row,
+  permissions = ['*'],
 }: {
   listingStatus?: string
   listingId?: string
@@ -70,13 +72,16 @@ function renderCalendar({
   night?: (date: string, index: number) => Record<string, unknown>
   /** Anything else the booking carries, such as where it was made. */
   reservation?: Record<string, unknown>
+  /** Anything else the listing's row carries, such as its floor. */
+  row?: Record<string, unknown>
+  permissions?: string[]
 } = {}) {
   const all = dates()
   const soldFrom = all[2]!
   const soldTo = all[5]!
 
   const server = stubApi({
-    'GET auth/me': { body: session({ permissions: ['*'], organization: { ...session().organization!, timezone: organizationTimezone } }) },
+    'GET auth/me': { body: session({ permissions, organization: { ...session().organization!, timezone: organizationTimezone } }) },
     'GET organization/announcements': { body: { data: [], meta: { maintenance_notice: null } } },
     'GET properties': { body: { data: [], meta: { current_page: 1, last_page: 1, per_page: 25, total: 0 } } },
     'GET calendar': {
@@ -100,6 +105,7 @@ function renderCalendar({
               ...(night?.(date, index) ?? {}),
             })),
             summary: { nights: 9, sold: 3, blocked: 0, occupancy_rate: 33 },
+            ...row,
           },
         ],
         reservations: [
@@ -416,5 +422,107 @@ describe('changing nights', () => {
       to: '2026-11-16',
       is_blocked: false,
     })
+  })
+})
+
+/**
+ * A night's manual price, changed or removed from its cell.
+ *
+ * The same endpoint and body as "Change nights" for one night, so the floor,
+ * the permissions and the push to the channels are the calendar's own. The
+ * cell changes at once and goes back, with the server's reason, if refused.
+ */
+describe('a manual price, on the spot', () => {
+  const DAYS = 'calendar/listings/lst_1/days'
+
+  function held(answer: { status?: number; body?: unknown }) {
+    let release = () => {}
+    const handler = () =>
+      new Promise<{ status?: number; body?: unknown }>((resolve) => {
+        release = () => resolve(answer)
+      })
+
+    return { handler, release: () => release() }
+  }
+
+  function withManualPrice(permissions?: string[]) {
+    return renderCalendar({
+      listingStatus: 'published',
+      night: (_date, index) => (index === 7 ? { rate: 15000, rate_override: 15000 } : { rate: 9500 }),
+      row: { floor: 8000, automatic_pricing: true },
+      permissions,
+    })
+  }
+
+  const BUTTON = /^Manual price €150 on .*, Alfama Terrace — Whole flat: change or remove$/
+
+  it('changes it from the cell at once, and puts it back with the reason when refused', async () => {
+    const all = dates()
+    const server = withManualPrice()
+    const patch = held({
+      status: 422,
+      body: {
+        message: 'Below the minimum.',
+        errors: { rate_override: ['That is below this property’s minimum nightly price of 170.00 EUR. Nothing was changed.'] },
+      },
+    })
+    server.on(`PATCH ${DAYS}`, patch.handler)
+
+    const button = await screen.findByRole('button', { name: BUTTON })
+    expect(button).toHaveTextContent('150')
+    await userEvent.click(button)
+
+    const editor = await screen.findByRole('dialog', { name: 'Manual price' })
+    expect(editor).toHaveTextContent('In the listing’s own currency. Not below the minimum nightly price, €80.')
+    const input = within(editor).getByLabelText('Price for the night')
+    await userEvent.clear(input)
+    await userEvent.type(input, '160')
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save price' }))
+
+    const cell = screen.getByTitle(new RegExp(`^${all[7]} · `))
+    await waitFor(() => expect(within(cell).getByText('160')).toHaveClass('calendar__price--pending'))
+    await waitFor(() => expect(server.callsTo('PATCH', DAYS)).toHaveLength(1))
+    expect(server.callsTo('PATCH', DAYS)[0]?.body).toEqual({ from: all[7], to: all[7], rate_override: 16000 })
+
+    patch.release()
+
+    await waitFor(() => expect(within(cell).getByRole('button', { name: BUTTON })).toHaveTextContent('150'))
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /The manual price was not saved for Alfama Terrace — Whole flat on .*: That is below this property’s minimum nightly price of 170\.00 EUR/,
+    )
+  })
+
+  it('removes it after confirming, and asks the calendar again', async () => {
+    const all = dates()
+    const server = withManualPrice()
+    const patch = held({ body: { message: '1 date(s) updated.', updated: 1 } })
+    server.on(`PATCH ${DAYS}`, patch.handler)
+
+    await userEvent.click(await screen.findByRole('button', { name: BUTTON }))
+    const editor = await screen.findByRole('dialog', { name: 'Manual price' })
+    await userEvent.click(within(editor).getByRole('button', { name: 'Remove manual price' }))
+
+    // Automatic is on for the property, so it says when the strategies come back.
+    expect(editor).toHaveTextContent('with Automatic on, the strategies set it again at the next recompute')
+    expect(server.callsTo('PATCH', DAYS)).toHaveLength(0)
+    await userEvent.click(within(editor).getByRole('button', { name: 'Remove manual price' }))
+
+    const cell = screen.getByTitle(new RegExp(`^${all[7]} · `))
+    await waitFor(() => expect(within(cell).getByText('…')).toBeInTheDocument())
+    await waitFor(() => expect(server.callsTo('PATCH', DAYS)).toHaveLength(1))
+    expect(server.callsTo('PATCH', DAYS)[0]?.body).toEqual({ from: all[7], to: all[7], rate_override: null })
+
+    const asked = server.callsTo('GET', 'calendar').length
+    patch.release()
+    await waitFor(() => expect(server.callsTo('GET', 'calendar').length).toBeGreaterThan(asked))
+  })
+
+  it('offers nothing to somebody who may not change listings, as the server would refuse them', async () => {
+    withManualPrice(['calendar.view', 'calendar.update'])
+
+    const all = dates()
+    const cell = await screen.findByTitle(new RegExp(`^${all[7]} · .*set by hand$`))
+    expect(within(cell).getByText('150')).toHaveClass('calendar__price--set')
+    expect(screen.queryByRole('button', { name: /change or remove/ })).not.toBeInTheDocument()
   })
 })
