@@ -16,6 +16,7 @@ use App\Domain\Messaging\Models\MessageTemplate;
 use App\Domain\Messaging\Models\SavedReply;
 use App\Domain\Messaging\Services\ConversationService;
 use App\Domain\Messaging\Services\Handoffs;
+use App\Domain\Messaging\Services\MessageTranslations;
 use App\Domain\Messaging\Services\RoomlessConversations;
 use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Reservations\Models\Reservation;
@@ -317,6 +318,11 @@ class ConversationController extends Controller
         // so the response clock is untouched.
         $this->conversations->markRead($conversation);
 
+        // Its recent guest messages that are in another language and have no
+        // translation yet are queued, not waited for: the thread shows them
+        // as written, says how many are pending, and asks again shortly.
+        app(MessageTranslations::class)->queueForThread($conversation);
+
         return new ConversationResource($conversation->load([
             'guest', 'property', 'reservation', 'assignee', 'messages.user',
         ]));
@@ -375,7 +381,20 @@ class ConversationController extends Controller
             // The reply the agent held, sent as it stands or as edited. Claimed
             // before the send so it goes once, and marked with the outcome.
             'held_draft_id' => ['sometimes', 'nullable', 'string', 'max:26', 'prohibits:template_id'],
+            // Sent in the guest's language: `body` is the translation the
+            // person read (and perhaps edited) before confirming; this keeps
+            // what they wrote. Recorded, never re-translated here.
+            'translation' => ['sometimes', 'nullable', 'array', 'prohibits:template_id'],
+            'translation.original' => ['required_with:translation', 'string', 'max:20000'],
+            'translation.source_language' => ['required_with:translation', 'string', 'max:12'],
+            'translation.target_language' => ['required_with:translation', 'string', 'max:12'],
+            'translation.provider' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'translation.edited' => ['sometimes', 'boolean'],
         ]);
+
+        $translated = isset($data['translation'])
+            ? MessageTranslations::sentRecord($data['translation'], (string) $this->currentUser()->getKey())
+            : null;
 
         $suggestion = isset($data['template_id']) ? null : $this->suggestionFor($conversation, $data);
         $drafts = app(HeldDrafts::class);
@@ -392,15 +411,22 @@ class ConversationController extends Controller
                 SavedReply::query()->find($data['saved_reply_id'])?->recordUse();
             }
 
+            // Who approved words a model wrote, and whether they changed
+            // them. Nothing about how it travels.
+            $provenance = $held === null ? [] : $drafts->provenance($held, (string) $data['body'], $this->currentUser());
+
+            if ($translated !== null) {
+                $provenance['metadata'] = ($provenance['metadata'] ?? []) + ['sent_translation' => $translated];
+                $provenance['language'] = $translated['target_language'] ?? null;
+            }
+
             try {
                 $message = $this->conversations->send($conversation, [
                     'body' => $data['body'],
                     'subject' => $data['subject'] ?? null,
                     'transport' => $data['transport'] ?? null,
                     'attachments' => $data['attachments'] ?? null,
-                    // Who approved words a model wrote, and whether they
-                    // changed them. Nothing about how it travels.
-                    ...($held === null ? [] : $drafts->provenance($held, (string) $data['body'], $this->currentUser())),
+                    ...$provenance,
                 ]);
             } catch (Throwable $exception) {
                 if ($held !== null) {

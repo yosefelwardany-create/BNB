@@ -12,6 +12,7 @@ use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AILearningSuggestion;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\DataObjects\AIReplySuggestions;
+use App\Domain\Integrations\DataObjects\AITranslation;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 
 /**
@@ -59,6 +60,32 @@ class ScriptedAIProvider implements AIProviderInterface
     private ?string $suggestionRefusal = null;
 
     private ?string $learningRefusal = null;
+
+    /**
+     * What a guest message is said to be in, and its translation; null means
+     * "already in the language asked for", which is what an unscripted
+     * provider answers so no other test grows a translation.
+     *
+     * @var array{language: string, text: string}|null
+     */
+    private ?array $translation = null;
+
+    private ?string $translationRefusal = null;
+
+    /**
+     * Every guest message handed over for translation, with the language
+     * asked for, so a test can count the calls and see what left.
+     *
+     * @var list<array{text: string, target: string}>
+     */
+    public array $translationsAsked = [];
+
+    /**
+     * Every reply translated before sending, with the languages named.
+     *
+     * @var list<array{text: string, target: string, source: string|null}>
+     */
+    public array $repliesTranslated = [];
 
     public function __construct(
         private string $reply = 'Scripted reply.',
@@ -122,6 +149,23 @@ class ScriptedAIProvider implements AIProviderInterface
     public function refuseSuggestions(string $message = 'The model could not be reached.'): self
     {
         $this->suggestionRefusal = $message;
+
+        return $this;
+    }
+
+    /** Guest messages are said to be in `$language` and to read as `$text`. */
+    public function translatesAs(string $language, string $text): self
+    {
+        $this->translation = ['language' => $language, 'text' => $text];
+        $this->translationRefusal = null;
+
+        return $this;
+    }
+
+    /** Fail a translation the way an unreachable model does. */
+    public function refuseTranslation(string $message = 'The model could not be reached.'): self
+    {
+        $this->translationRefusal = $message;
 
         return $this;
     }
@@ -222,7 +266,34 @@ class ScriptedAIProvider implements AIProviderInterface
 
     public function translate(string $text, string $targetLanguage, ?string $sourceLanguage = null): AICompletion
     {
-        return new AICompletion(text: $text, provider: $this->key());
+        $this->repliesTranslated[] = ['text' => $text, 'target' => $targetLanguage, 'source' => $sourceLanguage];
+
+        if ($this->translationRefusal !== null) {
+            throw new AIProviderUnavailableException($this->translationRefusal);
+        }
+
+        return new AICompletion(text: sprintf('[%s] %s', $targetLanguage, $text), provider: $this->key(), model: 'scripted-1');
+    }
+
+    public function translateGuestMessage(string $text, string $targetLanguage): AITranslation
+    {
+        $this->translationsAsked[] = ['text' => $text, 'target' => $targetLanguage];
+
+        if ($this->translationRefusal !== null) {
+            throw new AIProviderUnavailableException($this->translationRefusal);
+        }
+
+        if ($this->translation === null || $this->translation['language'] === $targetLanguage) {
+            return new AITranslation(sourceLanguage: $targetLanguage, sameLanguage: true, text: '', provider: $this->key(), model: 'scripted-1');
+        }
+
+        return new AITranslation(
+            sourceLanguage: $this->translation['language'],
+            sameLanguage: false,
+            text: $this->translation['text'],
+            provider: $this->key(),
+            model: 'scripted-1',
+        );
     }
 
     public function classify(AIMessageContext $context): AIClassification

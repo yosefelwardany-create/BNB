@@ -169,6 +169,10 @@ class ConversationService
             // included: classifying sends nothing and flags nobody.
             ClassifyConversation::dispatch($conversation->getKey(), $conversation->organization_id)->afterCommit();
 
+            // Translated into the account's language in the background, when
+            // it is not in it already: read-only, for staff, never sent.
+            app(MessageTranslations::class)->afterInbound($message);
+
             return $message;
         });
     }

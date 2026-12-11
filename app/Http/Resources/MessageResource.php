@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Domain\Agents\Support\HeldDraft;
 use App\Domain\Messaging\Models\Message;
+use App\Domain\Messaging\Support\Languages;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -44,6 +45,42 @@ class MessageResource extends JsonResource
         $person = $message->relationLoaded('user') ? $message->user?->name : null;
 
         return ['kind' => 'staff', 'label' => $message->author_name ?: ($person ?: 'Staff')];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function translation(): array
+    {
+        $stored = $this->metadata['translation'];
+        $status = in_array($stored['status'] ?? null, ['translated', 'same_language', 'failed'], true) ? $stored['status'] : 'failed';
+        $source = is_string($stored['source_language'] ?? null) ? $stored['source_language'] : null;
+
+        return [
+            'status' => $status,
+            'source_language' => $source,
+            'source_language_name' => Languages::name($source, $stored['source_language_name'] ?? null),
+            'target_language' => $stored['target_language'] ?? null,
+            'text' => $status === 'translated' ? (string) ($stored['text'] ?? '') : null,
+            'translated_at' => $stored['translated_at'] ?? $stored['failed_at'] ?? null,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function sentTranslation(): array
+    {
+        $stored = $this->metadata['sent_translation'];
+
+        return [
+            'original' => (string) ($stored['original'] ?? ''),
+            'source_language' => $stored['source_language'] ?? null,
+            'source_language_name' => Languages::name($stored['source_language'] ?? null),
+            'target_language' => $stored['target_language'] ?? null,
+            'target_language_name' => Languages::name($stored['target_language'] ?? null),
+            'edited' => (bool) ($stored['edited'] ?? false),
+        ];
     }
 
     public function toArray(Request $request): array
@@ -122,6 +159,27 @@ class MessageResource extends JsonResource
                 'reason' => $delivery['reason'] ?? null,
                 'fallback_from' => $delivery['fallback_from'] ?? null,
             ],
+
+            /*
+             * A guest's message in the account's language, beside — never in
+             * place of — what they wrote. `translated` carries the text;
+             * `same_language` says there was nothing to translate; `failed`
+             * says the inbox tried and could not, and shows the original.
+             * The screen shows a translation only for the language it reads
+             * in, which is `target_language` here and on the thread.
+             */
+            'translation' => $this->when(
+                $this->direction === Message::INBOUND && is_array($this->metadata['translation'] ?? null),
+                fn (): array => $this->translation(),
+            ),
+
+            // A reply sent in the guest's language: the words the person
+            // wrote before it was translated, kept so anybody reading the
+            // thread later can see what was meant as well as what went.
+            'sent_translation' => $this->when(
+                $this->direction === Message::OUTBOUND && is_array($this->metadata['sent_translation'] ?? null),
+                fn (): array => $this->sentTranslation(),
+            ),
 
             'language' => $this->language,
             'attachments' => $this->attachments ?? [],

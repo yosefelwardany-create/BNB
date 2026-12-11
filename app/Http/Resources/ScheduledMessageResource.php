@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Domain\Messaging\Models\ScheduledMessage;
+use App\Domain\Messaging\Support\Languages;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -13,6 +14,28 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class ScheduledMessageResource extends JsonResource
 {
+    /**
+     * @return array{original: string, source_language: string|null, target_language: string|null, target_language_name: string|null, edited: bool}|null
+     */
+    private function translationSummary(): ?array
+    {
+        // Read only when loaded: a row selected by column, or written before
+        // the column existed, has nothing to say here.
+        $stored = array_key_exists('translation', $this->resource->getAttributes()) ? $this->resource->translation : null;
+
+        if (! is_array($stored)) {
+            return null;
+        }
+
+        return [
+            'original' => (string) ($stored['original'] ?? ''),
+            'source_language' => $stored['source_language'] ?? null,
+            'target_language' => $stored['target_language'] ?? null,
+            'target_language_name' => Languages::name($stored['target_language'] ?? null),
+            'edited' => (bool) ($stored['edited'] ?? false),
+        ];
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -36,6 +59,9 @@ class ScheduledMessageResource extends JsonResource
             'timing' => $this->timing,
             'timing_label' => $this->timingRule()?->describe(),
             'edited_at' => $this->edited_at?->toIso8601String(),
+            // Written in the account's language and going in the guest's:
+            // what the person wrote, and the two languages.
+            'translation' => $this->translationSummary(),
             'message_id' => $this->message_id,
             'failure_reason' => $this->failure_reason,
             'sent_at' => $this->sent_at?->toIso8601String(),

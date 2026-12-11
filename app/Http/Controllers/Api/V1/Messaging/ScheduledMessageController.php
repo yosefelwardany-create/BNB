@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Messaging;
 
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\ScheduledMessage;
+use App\Domain\Messaging\Services\MessageTranslations;
 use App\Domain\Messaging\Support\ScheduleTiming;
 use App\Domain\Reservations\Models\Reservation;
 use App\Http\Controllers\Controller;
@@ -49,6 +50,14 @@ class ScheduledMessageController extends Controller
             'body' => ['required', 'string', 'max:20000'],
             'send_at' => ['required_without:timing', 'nullable', 'date'],
             'timing' => ['required_without:send_at', 'nullable', 'array'],
+            // Written in the account's language and scheduled in the guest's:
+            // `body` is the translation the person read; this keeps theirs.
+            'translation' => ['sometimes', 'nullable', 'array'],
+            'translation.original' => ['required_with:translation', 'string', 'max:20000'],
+            'translation.source_language' => ['required_with:translation', 'string', 'max:12'],
+            'translation.target_language' => ['required_with:translation', 'string', 'max:12'],
+            'translation.provider' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'translation.edited' => ['sometimes', 'boolean'],
         ]);
 
         [$sendAt, $timing] = $this->when($conversation, $data);
@@ -63,6 +72,9 @@ class ScheduledMessageController extends Controller
             // A rule about the stay follows the stay: kept with the booking
             // it was worked out from.
             'reservation_id' => $timing?->needsStay() === true ? $conversation->reservation_id : null,
+            'translation' => isset($data['translation'])
+                ? MessageTranslations::sentRecord($data['translation'], (string) $this->currentUser()->getKey())
+                : null,
         ]);
 
         return (new ScheduledMessageResource($scheduled->load('creator')))->response()->setStatusCode(201);
@@ -149,6 +161,12 @@ class ScheduledMessageController extends Controller
 
         if (array_key_exists('body', $data)) {
             $scheduledMessage->body = $data['body'];
+
+            // Scheduled in translation and then reworded: the words that go
+            // are no longer the translation of what was first written.
+            if (is_array($scheduledMessage->translation) && $scheduledMessage->isDirty('body')) {
+                $scheduledMessage->translation = ['edited' => true] + $scheduledMessage->translation;
+            }
         }
 
         if (array_key_exists('timing', $data) || array_key_exists('send_at', $data)) {

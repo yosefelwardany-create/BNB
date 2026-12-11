@@ -31,7 +31,10 @@ import type {
   Message,
   MessageSender,
   ReplySuggestions as SuggestedReplies,
+  ReplyTranslation,
+  ReplyTranslationRecord,
   ScheduledMessage,
+  ThreadTranslation,
 } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
@@ -55,7 +58,9 @@ import { LearningPrompt } from '@/components/inbox/LearningPrompt'
 import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
 import { ThreadList } from '@/components/inbox/ThreadList'
 import { ENQUIRIES } from '@/components/inbox/topics'
-import { FlagChip, FlaggedText } from '@/components/inbox/FlaggedText'
+import { FlagChip } from '@/components/inbox/FlaggedText'
+import { MessageText } from '@/components/inbox/TranslatedText'
+import { TranslationPreview, type ReplyPreview } from '@/components/inbox/ReplyTranslation'
 import { markedFlags, NEEDS_HELP, threadFlags, type Flag } from '@/components/inbox/flags'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
@@ -168,6 +173,15 @@ export function InboxPage() {
   const [draft, setDraft] = useState('')
   const [isNote, setIsNote] = useState(false)
 
+  /*
+   * "Write in English, send in Portuguese": switched on per conversation, for
+   * this visit. With it on, the composer's button translates instead of
+   * sending, and the translation waits in `replyPreview`, with the thread it
+   * belongs to, until the person sends it or goes back to their own words.
+   */
+  const [sendTranslated, setSendTranslated] = useState<Record<string, boolean>>({})
+  const [replyPreview, setReplyPreview] = useState<ReplyPreview | null>(null)
+
   // Where this conversation is really happening. Until an OTA is connected the
   // guest is on Airbnb and we are not, so a reply leaves through a person's
   // hands and the thread has to record that rather than claim we sent it.
@@ -256,7 +270,27 @@ export function InboxPage() {
     retry: false,
   })
 
-  const thread = useQuery({ ...conversationQuery(activeId ?? ''), enabled: activeId !== null })
+  /*
+   * When each thread started waiting for translations, so it is looked at
+   * again every few seconds while they are written — and then left alone, so
+   * one that never arrives does not poll for ever.
+   */
+  const translationWait = useRef<Record<string, number>>({})
+  const thread = useQuery({
+    ...conversationQuery(activeId ?? ''),
+    enabled: activeId !== null,
+    refetchInterval: (query) => {
+      const opened = query.state.data?.data
+      if (opened === undefined) return false
+      if ((opened.translation?.pending ?? 0) === 0) {
+        delete translationWait.current[opened.id]
+        return false
+      }
+      const since = (translationWait.current[opened.id] ??= Date.now())
+
+      return Date.now() - since < 90_000 ? 3_000 : false
+    },
+  })
 
   function refreshThread() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
@@ -280,23 +314,33 @@ export function InboxPage() {
   })
 
   const schedule = useMutation({
-    mutationFn: (body: string) =>
+    mutationFn: ({ body, translation }: { body: string; translation?: ReplyTranslationRecord }) =>
       api.post(`conversations/${activeId}/scheduled`, {
         body,
         ...(scheduleChoice !== null ? choicePayload(scheduleChoice) : {}),
+        ...(translation !== undefined ? { translation } : {}),
       }),
     onSuccess: () => {
       setDraft('')
       setAgentAnswer(null)
       setScheduling(false)
       setScheduleChoice(null)
+      setReplyPreview(null)
       refreshScheduled()
       toast('Scheduled. It will be sent at the time you chose.')
     },
   })
 
   const send = useMutation({
-    mutationFn: ({ body, suggestion }: { body: string; suggestion?: SuggestionPick }) => {
+    mutationFn: ({
+      body,
+      suggestion,
+      translation,
+    }: {
+      body: string
+      suggestion?: SuggestionPick
+      translation?: ReplyTranslationRecord
+    }) => {
       if (elsewhere && !isNote) {
         // Records history; sends nothing. The person carried it already.
         return api.post<{ data: Message }>(`conversations/${activeId}/delivered`, {
@@ -311,6 +355,7 @@ export function InboxPage() {
       return api.post<{ data: Message }>(`conversations/${activeId}/${isNote ? 'notes' : 'messages'}`, {
         body,
         ...suggestion,
+        ...(translation !== undefined && !isNote ? { translation } : {}),
       })
     },
     onSuccess: (result, { suggestion }) => {
@@ -320,6 +365,7 @@ export function InboxPage() {
       setAgentAnswer(null)
       setCopied(false)
       setPicked(null)
+      setReplyPreview(null)
       refreshThread()
       void queryClient.invalidateQueries({ queryKey: ['reply-suggestions', activeId] })
     },
@@ -372,6 +418,64 @@ export function InboxPage() {
   }
 
   const conversation = thread.data?.data
+  const threadTranslation: ThreadTranslation | null = conversation?.translation ?? null
+
+  /*
+   * The guest's language, when it is not the one the inbox reads in and a
+   * reply can be translated into it. Null otherwise, and the composer offers
+   * nothing.
+   */
+  const replyLanguage =
+    threadTranslation !== null &&
+    threadTranslation.available &&
+    threadTranslation.guest_language !== null &&
+    threadTranslation.target_language !== null &&
+    threadTranslation.guest_language !== threadTranslation.target_language
+      ? {
+          code: threadTranslation.guest_language,
+          name: threadTranslation.guest_language_name ?? threadTranslation.guest_language.toUpperCase(),
+          from: threadTranslation.target_language_name ?? threadTranslation.target_language,
+        }
+      : null
+  const translating =
+    replyLanguage !== null && activeId !== null && sendTranslated[activeId] === true && !isNote && !elsewhere
+  const previewing = translating && replyPreview !== null && replyPreview.conversationId === activeId
+
+  // Translates what the person wrote; sends nothing. The preview does that,
+  // after they have read it.
+  const translateReply = useMutation({
+    mutationFn: (text: string) =>
+      api.post<{ data: ReplyTranslation | null; reason: string | null }>(`conversations/${activeId}/translate-reply`, {
+        text,
+        language: replyLanguage?.code,
+      }),
+    onSuccess: (result, text) => {
+      if (result.data !== null && activeId !== null) {
+        setReplyPreview({ ...result.data, conversationId: activeId, original: text, machine: result.data.text })
+      }
+    },
+  })
+  const translationProblem = !translating
+    ? null
+    : translateReply.error !== null
+      ? 'Translation unavailable. Please try again shortly.'
+      : translateReply.data?.data === null
+        ? (translateReply.data.reason ?? 'Translation unavailable.')
+        : null
+
+  /** Send, or schedule, the translation the person has read, keeping what they wrote. */
+  function sendPreview() {
+    if (replyPreview === null) return
+    const translation: ReplyTranslationRecord = {
+      original: replyPreview.original,
+      source_language: replyPreview.source_language,
+      target_language: replyPreview.target_language,
+      provider: replyPreview.provider,
+      edited: replyPreview.text.trim() !== replyPreview.machine.trim(),
+    }
+    if (scheduling) schedule.mutate({ body: replyPreview.text, translation })
+    else send.mutate({ body: replyPreview.text, suggestion: composerPick(), translation })
+  }
 
   /*
    * Declared after the thread it needs, because it needs the property the
@@ -888,6 +992,7 @@ export function InboxPage() {
                     <MessageBubble
                       message={message}
                       flags={flags}
+                      translation={threadTranslation}
                       propertyId={conversation?.property_id ?? null}
                       timeZone={conversation?.property?.timezone ?? null}
                       agentName={conversation?.property?.agent?.name ?? null}
@@ -1069,8 +1174,10 @@ export function InboxPage() {
                   className="inbox__composer"
                   onSubmit={(event) => {
                     event.preventDefault()
-                    if (draft.trim() === '') return
-                    if (scheduling && !isNote && !elsewhere) schedule.mutate(draft)
+                    if (draft.trim() === '' || previewing) return
+                    // Translated first and shown; never sent from here.
+                    if (translating) translateReply.mutate(draft)
+                    else if (scheduling && !isNote && !elsewhere) schedule.mutate({ body: draft })
                     else send.mutate({ body: draft, suggestion: composerPick() })
                   }}
                 >
@@ -1089,11 +1196,33 @@ export function InboxPage() {
                     </div>
                   )}
 
+                  {/* The translation, to read and send; the person's own words wait behind it. */}
+                  {previewing && replyPreview !== null ? (
+                    <TranslationPreview
+                      preview={replyPreview}
+                      confirmLabel={scheduling ? `Schedule in ${replyPreview.target_language_name}` : `Send in ${replyPreview.target_language_name}`}
+                      pending={send.isPending || schedule.isPending}
+                      canConfirm={!scheduling || scheduleChoice !== null}
+                      onChange={(text) => setReplyPreview({ ...replyPreview, text })}
+                      onBack={() => {
+                        setReplyPreview(null)
+                        composer.current?.focus()
+                      }}
+                      onConfirm={sendPreview}
+                    />
+                  ) : (
+                  <>
                   <textarea
                     ref={composer}
                     rows={2}
                     value={draft}
-                    placeholder={isNote ? 'A note for colleagues…' : 'Reply to the guest…'}
+                    placeholder={
+                      isNote
+                        ? 'A note for colleagues…'
+                        : translating && replyLanguage !== null
+                          ? `Write in ${replyLanguage.from}. You will see it in ${replyLanguage.name} before it goes.`
+                          : 'Reply to the guest…'
+                    }
                     onChange={(event) => {
                       setDraft(event.target.value)
                       // Edited by hand, so it is no longer the agent's words.
@@ -1101,6 +1230,12 @@ export function InboxPage() {
                       setCopied(false)
                     }}
                   />
+
+                  {translationProblem !== null && (
+                    <div className="small faint mt-1 reply-translation__problem" role="status">
+                      {translationProblem}
+                    </div>
+                  )}
 
                   {!isNote && askAgent.data?.data === null && (
                     <div className="small faint mt-1">{askAgent.data.reason}</div>
@@ -1162,22 +1297,29 @@ export function InboxPage() {
                         disabled={
                           send.isPending ||
                           schedule.isPending ||
+                          translateReply.isPending ||
                           draft.trim() === '' ||
-                          (scheduling && !isNote && !elsewhere && scheduleChoice === null)
+                          (scheduling && !isNote && !elsewhere && !translating && scheduleChoice === null)
                         }
                       >
                         {send.isPending || schedule.isPending
                           ? 'Saving…'
-                          : isNote
-                            ? 'Add note'
-                            : elsewhere
-                              ? 'Record as sent'
-                              : scheduling
-                                ? 'Schedule message'
-                                : 'Send'}
+                          : translateReply.isPending
+                            ? 'Translating…'
+                            : isNote
+                              ? 'Add note'
+                              : elsewhere
+                                ? 'Record as sent'
+                                : translating && replyLanguage !== null
+                                  ? `Translate to ${replyLanguage.name}`
+                                  : scheduling
+                                    ? 'Schedule message'
+                                    : 'Send'}
                       </button>
                     </div>
                   </div>
+                  </>
+                  )}
 
                   {scheduling && !isNote && !elsewhere && activeId !== null && (
                     <div className="mt-2">
@@ -1222,6 +1364,29 @@ export function InboxPage() {
                     )}
 
                     {!isNote && elsewhere && <TransportPicker value={transport} onChange={setTransport} />}
+
+                    {/*
+                      Offered only where it would help: a model is there to
+                      translate, and the guest last wrote in another language.
+                      Nothing is sent in translation that nobody read.
+                    */}
+                    {replyLanguage !== null && activeId !== null && !isNote && !elsewhere && (
+                      <label className="row small reply-translation__switch">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          className="switch"
+                          checked={sendTranslated[activeId] === true}
+                          onChange={(event) => {
+                            const on = event.target.checked
+                            setSendTranslated((current) => ({ ...current, [activeId]: on }))
+                            if (!on) setReplyPreview(null)
+                            translateReply.reset()
+                          }}
+                        />
+                        Write in {replyLanguage.from}, send in {replyLanguage.name}
+                      </label>
+                    )}
                   </div>
                 </form>
               )}
@@ -1314,6 +1479,7 @@ const KNOWLEDGE_FIELDS: FieldSpec[] = [
 function MessageBubble({
   message,
   flags,
+  translation,
   propertyId,
   timeZone,
   agentName,
@@ -1323,6 +1489,8 @@ function MessageBubble({
   message: Message
   /** The thread's tags, whose words in this message are marked. */
   flags: Flag[]
+  /** How the thread's guest messages are translated, if at all. */
+  translation: ThreadTranslation | null
   propertyId: string | null
   /** The property's clock, which the thread's times are read on. */
   timeZone: string | null
@@ -1385,9 +1553,7 @@ function MessageBubble({
           onChanged={draftActions.onChanged}
         />
       ) : (
-        <div className="bubble__body">
-          <FlaggedText message={message} flags={flags} />
-        </div>
+        <MessageText message={message} flags={flags} thread={translation} />
       )}
 
       <div className="row mt-1">
