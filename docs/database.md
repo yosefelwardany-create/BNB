@@ -152,6 +152,8 @@ booking moves.
 ```
 conversations       one thread per booking party
 messages            inbound, outbound and internal notes in one thread
+message_attachments photos and files on a message: a channel's (by reference)
+                    or one staff uploaded (on the private `attachments` disk)
 message_templates   with a documented variable vocabulary
 saved_replies
 notifications, notification_preferences

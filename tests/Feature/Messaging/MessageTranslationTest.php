@@ -151,6 +151,22 @@ class MessageTranslationTest extends TestCase
         $this->assertArrayNotHasKey('translation', $message->fresh()->metadata ?? []);
     }
 
+    public function test_only_the_guests_words_are_translated_never_the_lines_naming_their_photos(): void
+    {
+        // A Channex message keeps a line per photo after the words; those
+        // are shown as photos, so they are neither sent to the model nor
+        // shown again inside the translation.
+        $conversation = $this->thread();
+        $conversation->update(['channel' => 'channex']);
+        $link = 'https://app.channex.io/api/v1/attachments/photo-1.jpg';
+
+        $this->conversations->recordInbound($conversation, ['body' => self::PORTUGUESE."\nAttachment: {$link}", 'channel' => 'channex']);
+        $photoOnly = $this->conversations->recordInbound($conversation, ['body' => "Attachment: {$link}", 'channel' => 'channex']);
+
+        $this->assertSame([['text' => self::PORTUGUESE, 'target' => 'en']], $this->provider->translationsAsked);
+        $this->assertArrayNotHasKey('translation', $photoOnly->fresh()->metadata ?? []);
+    }
+
     public function test_notes_and_our_own_replies_are_not_translated(): void
     {
         $conversation = $this->thread();

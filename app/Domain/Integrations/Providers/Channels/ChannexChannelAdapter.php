@@ -10,6 +10,7 @@ use App\Domain\Channels\Models\ChannelListing;
 use App\Domain\Channels\Services\ChannexCalendarSeeder;
 use App\Domain\Channels\Services\ChannexWebhooks;
 use App\Domain\Integrations\Contracts\AcknowledgesReservations;
+use App\Domain\Integrations\Contracts\CarriesMessageFiles;
 use App\Domain\Integrations\Contracts\ImportsConversations;
 use App\Domain\Integrations\Contracts\KeepsStayRulesOnRates;
 use App\Domain\Integrations\Contracts\PushesAriInBatches;
@@ -25,6 +26,8 @@ use App\Domain\Integrations\DataObjects\WebhookEnvelope;
 use App\Domain\Integrations\Exceptions\ChannexRequestException;
 use App\Domain\Integrations\Support\ChannexClient;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Support\AttachmentLines;
+use App\Domain\Messaging\Support\AttachmentTypes;
 use App\Domain\Reservations\Models\Reservation;
 use App\Support\Money\Money;
 use Carbon\CarbonImmutable;
@@ -88,6 +91,13 @@ use Illuminate\Support\Facades\Log;
  * into the same thread ({@see sendMessage()}), so the guest reads it where they
  * wrote.
  *
+ * A message's photos and files come as links under Channex's API, which only
+ * the connection's key opens. They are read through here
+ * ({@see fetchAttachment()}) and served by the inbox, never linked to. A
+ * reply's files go the way Channex documents: each uploaded to
+ * `POST /attachments` (base64), then sent as its own message carrying the
+ * `attachment_id`, because a message with words in it ignores an attachment.
+ *
  * ## Reviews
  *
  * The same app — Channex calls it Messages & Reviews — relays reviews from
@@ -107,7 +117,7 @@ use Illuminate\Support\Facades\Log;
  * review of the guest (`POST /reviews/:id/guest_review`) is not sent from
  * here either.
  */
-class ChannexChannelAdapter extends AbstractChannelAdapter implements AcknowledgesReservations, ImportsConversations, KeepsStayRulesOnRates, PushesAriInBatches, PushesOnlyChanges
+class ChannexChannelAdapter extends AbstractChannelAdapter implements AcknowledgesReservations, CarriesMessageFiles, ImportsConversations, KeepsStayRulesOnRates, PushesAriInBatches, PushesOnlyChanges
 {
     /**
      * Channex's two servers, and the only places a connection may send its
@@ -237,6 +247,9 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             // Through the Messages app's threads; a property without the app
             // is told so rather than shown an empty inbox.
             self::CAPABILITY_MESSAGING,
+            // A reply's photos and PDFs, uploaded to Channex and sent into
+            // the same thread ({@see sendMessage()}).
+            self::CAPABILITY_MESSAGE_ATTACHMENTS,
             // Through the same app (Messages & Reviews): reviews are read
             // hourly and a reply is posted to the review on the OTA.
             self::CAPABILITY_REVIEWS,
@@ -1076,6 +1089,9 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
                     externalReservationId: $anchor['reservation'],
                     senderName: $sender === 'guest' ? $this->str($thread, 'title') : null,
                     sentAt: $sentAt,
+                    // The same links the body's lines carry, as files the
+                    // inbox records and reads through this connection.
+                    files: $this->attachmentLinks($account, $row),
                     attachments: array_filter([
                         'listing_id' => $anchor['room_type'],
                         'channel_property_id' => $placeOnProperty ? $this->str($thread, 'property_id') : null,
@@ -1130,8 +1146,12 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
      * Put a reply into the guest's Channex thread, which relays it to the OTA
      * the guest wrote through.
      *
-     * Words only: an attachment has to be uploaded to Channex before it can be
-     * sent, and nothing here does that yet.
+     * With files, the way Channex documents it: each is uploaded first
+     * (`POST /attachments`, base64), so one Channex will not take stops the
+     * reply before the guest has anything; then the words go as one message
+     * and each file as its own, carrying its `attachment_id` — a message
+     * with words in it ignores an attachment. A file refused after the words
+     * went is reported on that file, and the reply stands as sent.
      */
     public function sendMessage(ChannelListing $listing, ChannelMessagePayload $message): ChannelSyncResult
     {
@@ -1149,30 +1169,117 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             return ChannelSyncResult::permanentFailure('account_missing', 'This mapping has no Channex connection behind it.');
         }
 
-        try {
-            $answer = $this->client($account)->post('message_threads/'.$thread.'/messages', [
-                'message' => ['message' => $message->body],
-            ]);
-        } catch (ChannexRequestException $e) {
-            return match (true) {
-                $e->errorCode === 403 => ChannelSyncResult::permanentFailure('messages_app_missing', self::NO_MESSAGES_APP),
-                $e->errorCode === 404 => ChannelSyncResult::permanentFailure(
-                    'thread_missing',
-                    'Channex no longer has this conversation, so the reply could not be sent.',
-                ),
-                ($e->body['errors']['code'] ?? null) === 'not_supported' => ChannelSyncResult::permanentFailure(
-                    'not_supported',
-                    'The channel this guest booked through does not take messages through Channex. Reply to them another way.',
-                ),
-                default => $this->failure($e),
-            };
+        $client = $this->client($account);
+        $uploaded = [];
+
+        foreach ($message->files as $index => $file) {
+            $name = (string) ($file['name'] ?? 'attachment');
+            $type = mb_strtolower((string) ($file['mime_type'] ?? ''));
+
+            if (! in_array($type, $this->attachmentTypes(), true)) {
+                return ChannelSyncResult::permanentFailure(
+                    'attachment_type',
+                    sprintf('Channex carries photos (JPEG or PNG) and PDFs; %s is neither, so nothing was sent.', $name),
+                );
+            }
+
+            try {
+                $answer = $client->post('attachments', ['attachment' => [
+                    'file' => base64_encode((string) value($file['contents'] ?? '')),
+                    'file_name' => $name,
+                    'file_type' => $type,
+                ]]);
+            } catch (ChannexRequestException $e) {
+                $failure = $this->messageFailure($e);
+
+                return $failure->retryable
+                    ? ChannelSyncResult::transientFailure((string) $failure->errorCode, sprintf('%s could not be uploaded to Channex, so nothing was sent. %s', $name, $failure->errorMessage))
+                    : ChannelSyncResult::permanentFailure((string) $failure->errorCode, sprintf('%s could not be uploaded to Channex, so nothing was sent. %s', $name, $failure->errorMessage));
+            }
+
+            $id = $answer['data']['id'] ?? null;
+
+            if (! is_string($id) || $id === '') {
+                return ChannelSyncResult::permanentFailure('attachment_upload', sprintf('Channex took %s but gave no id for it, so nothing was sent.', $name));
+            }
+
+            $uploaded[] = ['key' => (string) ($file['id'] ?? $index), 'name' => $name, 'channex_id' => $id];
+        }
+
+        $first = null;
+
+        if (trim($message->body) !== '' || $uploaded === []) {
+            try {
+                $answer = $client->post('message_threads/'.$thread.'/messages', [
+                    'message' => ['message' => $message->body],
+                ]);
+            } catch (ChannexRequestException $e) {
+                return $this->messageFailure($e);
+            }
+
+            $id = $answer['data']['id'] ?? null;
+            $first = is_string($id) ? $id : null;
+        }
+
+        $sent = trim($message->body) !== '' || $uploaded === [];
+        $files = [];
+
+        foreach ($uploaded as $file) {
+            try {
+                $answer = $client->post('message_threads/'.$thread.'/messages', [
+                    'message' => ['attachment_id' => $file['channex_id']],
+                ]);
+            } catch (ChannexRequestException $e) {
+                // Nothing reached the guest yet: the reply failed as a whole.
+                if (! $sent) {
+                    return $this->messageFailure($e);
+                }
+
+                $files[$file['key']] = [
+                    'external_id' => $file['channex_id'],
+                    'failure_reason' => 'Channex did not send this file: '.$this->messageFailure($e)->errorMessage,
+                ];
+
+                continue;
+            }
+
+            $id = $answer['data']['id'] ?? null;
+            $first ??= is_string($id) ? $id : null;
+            $sent = true;
+
+            $files[$file['key']] = [
+                'external_id' => $file['channex_id'],
+                // Each file is its own message in the thread, and comes back
+                // on the next pull under this id: known as ours, not new.
+                'external_message_id' => is_string($id) ? $id : null,
+            ];
         }
 
         // The message's own id, so the copy that comes back on the next pull
         // is known as the one sent from here.
-        $id = $answer['data']['id'] ?? null;
+        return ChannelSyncResult::success($first, array_filter([
+            'thread' => $thread,
+            'files' => $files === [] ? null : $files,
+        ]));
+    }
 
-        return ChannelSyncResult::success(is_string($id) ? $id : null, ['thread' => $thread]);
+    /**
+     * Channex's refusal of a message, in an operator's words.
+     */
+    private function messageFailure(ChannexRequestException $e): ChannelSyncResult
+    {
+        return match (true) {
+            $e->errorCode === 403 => ChannelSyncResult::permanentFailure('messages_app_missing', self::NO_MESSAGES_APP),
+            $e->errorCode === 404 => ChannelSyncResult::permanentFailure(
+                'thread_missing',
+                'Channex no longer has this conversation, so the reply could not be sent.',
+            ),
+            ($e->body['errors']['code'] ?? null) === 'not_supported' => ChannelSyncResult::permanentFailure(
+                'not_supported',
+                'The channel this guest booked through does not take messages through Channex. Reply to them another way.',
+            ),
+            default => $this->failure($e),
+        };
     }
 
     /**
@@ -1315,17 +1422,92 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
     {
         $text = is_string($row['message'] ?? null) ? trim($row['message']) : '';
         $lines = $text === '' ? [] : [$text];
-        $base = rtrim((string) ($account->credential('base_url') ?? config('pms.channels.channex.base_url')), '/');
 
-        foreach (is_array($row['attachments'] ?? null) ? $row['attachments'] : [] as $attachment) {
-            $link = is_array($attachment) ? ($attachment['url'] ?? null) : $attachment;
-
-            if (is_string($link) && $link !== '') {
-                $lines[] = 'Attachment: '.(preg_match('#^https?://#i', $link) === 1 ? $link : $base.'/'.ltrim($link, '/'));
-            }
+        // Still written into the words, as they always were: search, the
+        // classifier and the agent read them, and a message that is only a
+        // photo needs words to be imported. The inbox shows them as the
+        // files they stand for ({@see AttachmentLines}).
+        foreach ($this->attachmentLinks($account, $row) as $file) {
+            $lines[] = 'Attachment: '.$file['reference'];
         }
 
         return $lines === [] ? null : implode("\n", $lines);
+    }
+
+    /**
+     * A message's attachments: each as an absolute link under the
+     * connection's server (Channex gives a path relative to its API), with
+     * the name and type when Channex says them.
+     *
+     * @param  array<string, mixed>  $row
+     * @return list<array{reference: string, name: ?string, mime_type: ?string}>
+     */
+    private function attachmentLinks(ChannelAccount $account, array $row): array
+    {
+        $base = $this->baseUrl($account);
+        $files = [];
+
+        foreach (is_array($row['attachments'] ?? null) ? $row['attachments'] : [] as $attachment) {
+            $link = is_array($attachment) ? ($attachment['url'] ?? $attachment['link'] ?? null) : $attachment;
+
+            if (! is_string($link) || $link === '' || preg_match('/\s/', $link) === 1) {
+                continue;
+            }
+
+            $details = is_array($attachment) ? $attachment : [];
+
+            $files[] = [
+                'reference' => preg_match('#^https?://#i', $link) === 1 ? $link : $base.'/'.ltrim($link, '/'),
+                'name' => $this->str($details, 'file_name') ?? $this->str($details, 'name') ?? $this->str($details, 'filename'),
+                'mime_type' => $this->str($details, 'file_type') ?? $this->str($details, 'content_type') ?? $this->str($details, 'mime_type'),
+            ];
+        }
+
+        return $files;
+    }
+
+    /** The connection's server, as the client reaches it. */
+    private function baseUrl(ChannelAccount $account): string
+    {
+        return rtrim((string) ($account->credential('base_url') ?? config('pms.channels.channex.base_url')), '/');
+    }
+
+    // ------------------------------------------------------------------
+    // Photos and files on messages
+    // ------------------------------------------------------------------
+
+    /**
+     * What a reply may carry: photos and PDFs.
+     *
+     * Kept to what the OTAs behind Channex are known to show a guest.
+     * Channex documents the upload (`file`, `file_name`, `file_type`) but not
+     * which types each OTA passes on, and Booking.com's own messaging takes
+     * pictures and PDFs; an office document is refused here, by name, rather
+     * than sent to a guest who may never see it.
+     *
+     * @return list<string>
+     */
+    public function attachmentTypes(): array
+    {
+        return ['image/jpeg', 'image/png', 'application/pdf'];
+    }
+
+    public function opensAttachment(ChannelAccount $account, string $reference): bool
+    {
+        return ChannexClient::isUnder($reference, $this->baseUrl($account).'/');
+    }
+
+    /**
+     * A guest's file, read with the connection's key. The link must be under
+     * the connection's own server; the key goes nowhere else.
+     *
+     * @return array{contents: string, mime_type: ?string, name: ?string}
+     *
+     * @throws ChannexRequestException
+     */
+    public function fetchAttachment(ChannelAccount $account, string $reference): array
+    {
+        return $this->client($account)->file($reference, AttachmentTypes::MAX_FETCH_BYTES);
     }
 
     // ------------------------------------------------------------------

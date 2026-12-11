@@ -10,6 +10,7 @@ use App\Domain\Integrations\Registries\AIProviderRegistry;
 use App\Domain\Messaging\Jobs\TranslateGuestMessages;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
+use App\Domain\Messaging\Support\AttachmentLines;
 use App\Domain\Messaging\Support\LanguageGuess;
 use App\Domain\Messaging\Support\Languages;
 use App\Domain\Organization\Models\Organization;
@@ -173,7 +174,7 @@ final class MessageTranslations
             return false;
         }
 
-        $body = trim((string) $message->body);
+        $body = $this->words($message);
 
         if ($body === '' || LanguageGuess::hasNoWords($body) || LanguageGuess::isPlainly($body, $target)) {
             return false;
@@ -284,7 +285,7 @@ final class MessageTranslations
                 return null;
             }
 
-            $body = trim((string) $message->body);
+            $body = $this->words($message);
             $record = ['target_language' => $target, 'provider' => $provider->key(), 'body_hash' => $this->hash($body)];
 
             try {
@@ -484,7 +485,7 @@ final class MessageTranslations
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->limit(self::THREAD_LIMIT)
-            ->get(['id', 'organization_id', 'conversation_id', 'direction', 'author_type', 'is_internal_note', 'body', 'metadata', 'created_at']);
+            ->get(['id', 'organization_id', 'conversation_id', 'direction', 'author_type', 'is_internal_note', 'channel', 'body', 'metadata', 'created_at']);
     }
 
     /**
@@ -573,6 +574,22 @@ final class MessageTranslations
         ];
         $conversation->metadata = $metadata;
         $conversation->save();
+    }
+
+    /**
+     * The guest's own words: a Channex message's trailing lines naming its
+     * photos and files are shown as files, so they are neither sent to the
+     * model nor repeated in the translation.
+     */
+    private function words(Message $message): string
+    {
+        $body = (string) $message->body;
+
+        if (AttachmentLines::appliesTo($message->channel, (bool) $message->is_internal_note)) {
+            $body = AttachmentLines::split($body)['text'];
+        }
+
+        return trim($body);
     }
 
     private function hash(string $body): string

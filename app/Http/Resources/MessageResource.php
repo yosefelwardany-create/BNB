@@ -6,6 +6,9 @@ namespace App\Http\Resources;
 
 use App\Domain\Agents\Support\HeldDraft;
 use App\Domain\Messaging\Models\Message;
+use App\Domain\Messaging\Services\MessageAttachments;
+use App\Domain\Messaging\Support\AttachmentEntry;
+use App\Domain\Messaging\Support\AttachmentLines;
 use App\Domain\Messaging\Support\Languages;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -88,6 +91,21 @@ class MessageResource extends JsonResource
         $delivery = $this->metadata['delivery'] ?? null;
         $draft = HeldDraft::of($this->resource);
 
+        /*
+         * The words, and the photos and files as files. A Channex message
+         * stores a line per file after the guest's words; those lines are
+         * left out here (and only those, at the very end, so a position into
+         * the words is still right) and listed as attachments instead.
+         * Nothing stored changes.
+         */
+        $words = AttachmentLines::appliesTo($this->channel, (bool) $this->is_internal_note)
+            ? AttachmentLines::split((string) $this->body)['text']
+            : $this->body;
+        $files = array_map(
+            fn (AttachmentEntry $entry): array => $entry->toArray((string) $this->conversation_id),
+            app(MessageAttachments::class)->entries($this->resource),
+        );
+
         return [
             'id' => $this->id,
             'conversation_id' => $this->conversation_id,
@@ -96,7 +114,7 @@ class MessageResource extends JsonResource
             'channel' => $this->channel,
 
             'subject' => $this->subject,
-            'body' => $this->body,
+            'body' => $words,
             'body_html' => $this->body_html,
             'preview' => $this->preview(),
 
@@ -182,7 +200,9 @@ class MessageResource extends JsonResource
             ),
 
             'language' => $this->language,
-            'attachments' => $this->attachments ?? [],
+            // Each with an address under the API, read with the person's
+            // own token; never the channel's link or a storage address.
+            'attachments' => $files,
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

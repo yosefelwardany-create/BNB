@@ -64,6 +64,9 @@ import { ENQUIRIES } from '@/components/inbox/topics'
 import { FlagChip } from '@/components/inbox/FlaggedText'
 import { MessageText } from '@/components/inbox/TranslatedText'
 import { TranslationPreview, type ReplyPreview } from '@/components/inbox/ReplyTranslation'
+import { MessageAttachments } from '@/components/inbox/MessageAttachments'
+import { AttachButton, PendingFiles } from '@/components/inbox/ComposerAttachments'
+import { useComposerFiles } from '@/lib/useComposerFiles'
 import { markedFlags, NEEDS_HELP, threadFlags, type Flag } from '@/components/inbox/flags'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
@@ -295,6 +298,15 @@ export function InboxPage() {
     },
   })
 
+  // Photos and files waiting to go with the next message, and what this kind
+  // of message may carry.
+  const composerFiles = useComposerFiles(
+    activeId,
+    thread.data?.data.attachments_support,
+    isNote ? 'note' : elsewhere ? 'elsewhere' : scheduling ? 'scheduling' : 'reply',
+  )
+  const [dropping, setDropping] = useState(false)
+
   function refreshThread() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
     void queryClient.invalidateQueries({ queryKey: ['conversations'] })
@@ -339,10 +351,12 @@ export function InboxPage() {
       body,
       suggestion,
       translation,
+      attachmentIds = [],
     }: {
       body: string
       suggestion?: SuggestionPick
       translation?: ReplyTranslationRecord
+      attachmentIds?: string[]
     }) => {
       if (elsewhere && !isNote) {
         // Records history; sends nothing. The person carried it already.
@@ -355,15 +369,25 @@ export function InboxPage() {
         })
       }
 
-      return api.post<{ data: Message }>(`conversations/${activeId}/${isNote ? 'notes' : 'messages'}`, {
-        body,
-        ...suggestion,
-        ...(translation !== undefined && !isNote ? { translation } : {}),
-      })
+      return api.post<{ data: Message; notice?: string | null }>(
+        `conversations/${activeId}/${isNote ? 'notes' : 'messages'}`,
+        {
+          body,
+          ...suggestion,
+          ...(translation !== undefined && !isNote ? { translation } : {}),
+          ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
+        },
+      )
     },
     onSuccess: (result, { suggestion }) => {
       // One of the agent's suggestions, sent from the composer after "Use".
       if (suggestion?.picked_index != null) offerLearning(result?.data)
+      // The words went and a file did not: said at once, not only on the file.
+      const notice = result !== undefined && 'notice' in result ? result.notice : null
+      if (typeof notice === 'string' && notice !== '' && result?.data?.attachments?.some((file) => file.failure_reason !== null)) {
+        toast(notice)
+      }
+      composerFiles.clear()
       setDraft('')
       setAgentAnswer(null)
       setCopied(false)
@@ -477,7 +501,7 @@ export function InboxPage() {
       edited: replyPreview.text.trim() !== replyPreview.machine.trim(),
     }
     if (scheduling) schedule.mutate({ body: replyPreview.text, translation })
-    else send.mutate({ body: replyPreview.text, suggestion: composerPick(), translation })
+    else send.mutate({ body: replyPreview.text, suggestion: composerPick(), translation, attachmentIds: composerFiles.ready })
   }
 
   /*
@@ -1205,14 +1229,34 @@ export function InboxPage() {
 
               {can('messages.send') && (
                 <form
-                  className="inbox__composer"
+                  className={`inbox__composer${dropping ? ' inbox__composer--dropping' : ''}`}
                   onSubmit={(event) => {
                     event.preventDefault()
-                    if (draft.trim() === '' || previewing) return
-                    // Translated first and shown; never sent from here.
-                    if (translating) translateReply.mutate(draft)
+                    if (previewing) return
+                    if (composerFiles.blocked !== null || composerFiles.uploading) return
+                    if (draft.trim() === '' && composerFiles.ready.length === 0) return
+                    // Translated first and shown; never sent from here. Files
+                    // alone have no words to translate, so they simply go.
+                    if (translating && draft.trim() !== '') translateReply.mutate(draft)
                     else if (scheduling && !isNote && !elsewhere) schedule.mutate({ body: draft })
-                    else send.mutate({ body: draft, suggestion: composerPick() })
+                    else send.mutate({ body: draft, suggestion: composerPick(), attachmentIds: composerFiles.ready })
+                  }}
+                  // A photo dragged from the desktop onto the composer is attached.
+                  onDragOver={(event) => {
+                    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+                    event.preventDefault()
+                    event.dataTransfer.dropEffect = 'copy'
+                    if (!dropping) setDropping(true)
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false)
+                  }}
+                  onDrop={(event) => {
+                    const dropped = Array.from(event.dataTransfer.files)
+                    setDropping(false)
+                    if (dropped.length === 0) return
+                    event.preventDefault()
+                    composerFiles.add(dropped)
                   }}
                 >
                   {schedule.error !== null && (
@@ -1257,6 +1301,13 @@ export function InboxPage() {
                           ? `Write in ${replyLanguage.from}. You will see it in ${replyLanguage.name} before it goes.`
                           : 'Reply to the guest…'
                     }
+                    // A screenshot pasted in is attached; pasted words stay words.
+                    onPaste={(event) => {
+                      const pasted = Array.from(event.clipboardData.files)
+                      if (pasted.length === 0) return
+                      if (event.clipboardData.getData('text/plain') === '') event.preventDefault()
+                      composerFiles.add(pasted)
+                    }}
                     onChange={(event) => {
                       setDraft(event.target.value)
                       // Edited by hand, so it is no longer the agent's words.
@@ -1291,21 +1342,24 @@ export function InboxPage() {
                     </div>
                   )}
 
+                  <PendingFiles files={composerFiles} />
+
                   {/* Two short rows: what to do with the text, then what kind of message it is. */}
                   <div className="row row--between wrap mt-2">
-                    {!isNote ? (
-                      <button
-                        type="button"
-                        className="btn btn--sm"
-                        onClick={() => askAgent.mutate()}
-                        disabled={askAgent.isPending}
-                      >
-                        <Bot size={14} aria-hidden />
-                        {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
-                      </button>
-                    ) : (
-                      <span />
-                    )}
+                    <div className="row">
+                      {!isNote && (
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          onClick={() => askAgent.mutate()}
+                          disabled={askAgent.isPending}
+                        >
+                          <Bot size={14} aria-hidden />
+                          {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
+                        </button>
+                      )}
+                      <AttachButton files={composerFiles} disabled={thread.data === undefined} />
+                    </div>
 
                     <div className="row">
                       {elsewhere && !isNote && (
@@ -1332,7 +1386,9 @@ export function InboxPage() {
                           send.isPending ||
                           schedule.isPending ||
                           translateReply.isPending ||
-                          draft.trim() === '' ||
+                          (draft.trim() === '' && composerFiles.ready.length === 0) ||
+                          composerFiles.uploading ||
+                          composerFiles.blocked !== null ||
                           (scheduling && !isNote && !elsewhere && !translating && scheduleChoice === null)
                         }
                       >
@@ -1344,7 +1400,7 @@ export function InboxPage() {
                               ? 'Add note'
                               : elsewhere
                                 ? 'Record as sent'
-                                : translating && replyLanguage !== null
+                                : translating && replyLanguage !== null && draft.trim() !== ''
                                   ? `Translate to ${replyLanguage.name}`
                                   : scheduling
                                     ? 'Schedule message'
@@ -1587,8 +1643,13 @@ function MessageBubble({
           onChanged={draftActions.onChanged}
         />
       ) : (
-        <MessageText message={message} flags={flags} thread={translation} />
+        (message.body !== '' || (message.attachments ?? []).length === 0) && (
+          <MessageText message={message} flags={flags} thread={translation} />
+        )
       )}
+
+      {/* Photos and files: as thumbnails and chips, never as the channel's link. */}
+      {(message.attachments ?? []).length > 0 && <MessageAttachments attachments={message.attachments ?? []} />}
 
       <div className="row mt-1">
         {message.is_internal_note && <Chip label="Internal" colour="zinc" />}

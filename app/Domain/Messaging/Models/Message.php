@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Domain\Messaging\Models;
 
+use App\Domain\Messaging\Support\AttachmentLines;
 use App\Domain\Users\Models\User;
 use App\Support\Concerns\BelongsToOrganization;
 use App\Support\Models\BaseModel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 /**
@@ -79,6 +81,17 @@ class Message extends BaseModel
         return $this->belongsTo(User::class, 'approved_by_id');
     }
 
+    /**
+     * The photos and files on this message, in the order they were sent.
+     *
+     * Not the `attachments` column, which is an older free-form list nothing
+     * writes any more and nothing displays.
+     */
+    public function files(): HasMany
+    {
+        return $this->hasMany(MessageAttachment::class)->orderBy('position')->orderBy('id');
+    }
+
     public function scopeDeliverable(Builder $query): Builder
     {
         return $query->where('is_internal_note', false)
@@ -100,8 +113,17 @@ class Message extends BaseModel
         return in_array($this->status, ['failed', 'bounced'], true);
     }
 
+    /**
+     * The message as a line in a list: its words, and "Photo" or "File:
+     * name.pdf" for what came with them — never a channel's link.
+     *
+     * Reads the files only when they are already loaded (an import, a send),
+     * else the `Attachment:` lines a channel message carries.
+     */
     public function preview(int $length = 160): string
     {
-        return Str::limit(trim(strip_tags($this->body)), $length);
+        $files = $this->relationLoaded('files') ? $this->files : null;
+
+        return Str::limit(AttachmentLines::preview(strip_tags($this->body), $this->channel, $files, $this->is_internal_note), $length);
     }
 }

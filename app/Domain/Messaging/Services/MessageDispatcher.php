@@ -27,7 +27,10 @@ use App\Domain\Messaging\Models\Message;
  */
 class MessageDispatcher
 {
-    public function __construct(private readonly MessageTransportRegistry $transports) {}
+    public function __construct(
+        private readonly MessageTransportRegistry $transports,
+        private readonly MessageAttachments $attachments,
+    ) {}
 
     /**
      * Send a persisted message and write the outcome back onto it.
@@ -115,7 +118,10 @@ class MessageDispatcher
             messageId: $message->getKey(),
             organizationId: $message->organization_id,
             language: $message->language,
-            attachments: $message->attachments ?? [],
+            // The files attached here, read from storage only as they are
+            // sent. Never the old free-form `attachments` column: that was
+            // whatever a request said, a path on this server included.
+            attachments: $this->attachments->outbound($message),
             context: [
                 'reservation_id' => $conversation?->reservation_id,
                 'property_id' => $conversation?->property_id,
@@ -144,6 +150,11 @@ class MessageDispatcher
         ?string $fallbackReason,
     ): void {
         $metadata = $message->metadata ?? [];
+
+        // Which files the channel passed on, and why any it did not.
+        if (is_array($result->data['files'] ?? null)) {
+            $this->attachments->recordDelivery($message, $result->data['files']);
+        }
 
         $metadata['delivery'] = array_filter([
             'transport' => $transport->key(),

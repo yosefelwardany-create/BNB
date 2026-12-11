@@ -117,6 +117,17 @@ class ChannelThreadTransport implements MessageTransportInterface
         /** @var ChannelListing $listing */
         $listing = $this->resolve($message);
         $adapter = $this->adapters->make((string) $message->channel);
+        $files = $this->filesFor($message);
+
+        // Files the channel cannot carry are refused here, in its name,
+        // rather than dropped: a reply that arrives without the passport
+        // form it mentions is worse than one that is not sent.
+        if ($files !== [] && ! $adapter->supports(ChannelAdapterInterface::CAPABILITY_MESSAGE_ATTACHMENTS)) {
+            return DeliveryResult::permanentFailure(
+                'attachments_unsupported',
+                sprintf('%s does not carry files in a reply, so nothing was sent. Remove the files, or send them on %s itself.', $adapter->displayName(), $adapter->displayName()),
+            );
+        }
 
         $result = $adapter->sendMessage($listing, new ChannelMessagePayload(
             body: $message->body,
@@ -124,7 +135,7 @@ class ChannelThreadTransport implements MessageTransportInterface
             externalReservationId: $this->reservationReference($message),
             senderName: $message->fromName,
             sentAt: new \DateTimeImmutable,
-            attachments: $this->attachmentsFor($message),
+            files: $files,
         ));
 
         if ($result->failed()) {
@@ -249,25 +260,18 @@ class ChannelThreadTransport implements MessageTransportInterface
     }
 
     /**
-     * @return list<array{url: string, name: string, mime_type?: string}>
+     * The files attached here, as the adapter sends them: each with its id
+     * here and its bytes read only when sent. A bare link or a path on this
+     * server is not one of them and is not passed on.
+     *
+     * @return list<array<string, mixed>>
      */
-    private function attachmentsFor(OutboundMessage $message): array
+    private function filesFor(OutboundMessage $message): array
     {
-        $attachments = [];
-
-        foreach ($message->attachments as $attachment) {
-            // A channel takes a URL it can fetch. A local path is meaningless
-            // to it, so it is dropped rather than sent as a broken link.
-            if (isset($attachment['url'], $attachment['name'])) {
-                $attachments[] = [
-                    'url' => (string) $attachment['url'],
-                    'name' => (string) $attachment['name'],
-                    'mime_type' => (string) ($attachment['mime_type'] ?? 'application/octet-stream'),
-                ];
-            }
-        }
-
-        return $attachments;
+        return array_values(array_filter(
+            $message->attachments,
+            static fn (mixed $file): bool => is_array($file) && isset($file['id'], $file['name'], $file['contents']),
+        ));
     }
 
     /**

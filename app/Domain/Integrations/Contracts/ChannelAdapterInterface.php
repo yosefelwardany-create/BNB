@@ -77,6 +77,16 @@ interface ChannelAdapterInterface
 
     public const CAPABILITY_MESSAGING = 'messaging';
 
+    /**
+     * A reply into the channel's thread can carry photos and files.
+     *
+     * Separate from CAPABILITY_MESSAGING because words and files are
+     * different promises: Hostex relays a reply's words and nothing here
+     * sends it a file. An adapter that claims this implements
+     * {@see CarriesMessageFiles}, which says which types it takes.
+     */
+    public const CAPABILITY_MESSAGE_ATTACHMENTS = 'message_attachments';
+
     public const CAPABILITY_REVIEWS = 'reviews';
 
     /**

@@ -11,11 +11,13 @@ use App\Domain\Messaging\Events\MessageSent;
 use App\Domain\Messaging\Jobs\ClassifyConversation;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
+use App\Domain\Messaging\Models\MessageAttachment;
 use App\Domain\Messaging\Models\MessageTemplate;
 use App\Domain\Reservations\Models\Reservation;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -184,7 +186,12 @@ class ConversationService
      */
     public function send(Conversation $conversation, array $attributes): Message
     {
-        $message = DB::transaction(function () use ($conversation, $attributes): Message {
+        // Photos and files uploaded for this reply, already checked against
+        // what its transport carries ({@see MessageAttachments::waiting()}).
+        $files = $attributes['files'] ?? null;
+        unset($attributes['files']);
+
+        $message = DB::transaction(function () use ($conversation, $attributes, $files): Message {
             $attributes['direction'] ??= Message::OUTBOUND;
             $attributes['author_type'] ??= 'user';
             $attributes['user_id'] ??= auth()->id();
@@ -200,6 +207,10 @@ class ConversationService
                     : 'email';
 
             $message = $this->write($conversation, $attributes);
+
+            if ($files instanceof Collection && $files->isNotEmpty()) {
+                app(MessageAttachments::class)->attach($message, $files);
+            }
 
             $this->recordOutboundOnThread($conversation, $message);
 
@@ -267,10 +278,11 @@ class ConversationService
      * as the draft under a held automatic reply.
      *
      * @param  array<string, mixed>  $metadata
+     * @param  Collection<int, MessageAttachment>|null  $files  photos and files uploaded for the note
      */
-    public function addNote(Conversation $conversation, string $body, array $metadata = []): Message
+    public function addNote(Conversation $conversation, string $body, array $metadata = [], ?Collection $files = null): Message
     {
-        return DB::transaction(function () use ($conversation, $body, $metadata): Message {
+        return DB::transaction(function () use ($conversation, $body, $metadata, $files): Message {
             $message = $this->write($conversation, [
                 'direction' => Message::INTERNAL,
                 'transport' => 'internal',
@@ -281,6 +293,10 @@ class ConversationService
                 'status' => 'sent',
                 'metadata' => $metadata === [] ? null : $metadata,
             ]);
+
+            if ($files !== null && $files->isNotEmpty()) {
+                app(MessageAttachments::class)->attach($message, $files);
+            }
 
             // A note is not a reply: it does not touch the response clock, and
             // a thread with only notes on it is still a waiting guest.

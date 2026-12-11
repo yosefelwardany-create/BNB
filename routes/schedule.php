@@ -184,6 +184,13 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Files attached in the inbox composer and never sent (a guest's
+    // passport, thought better of) are removed after a day.
+    $schedule->command('messages:prune-attachment-uploads')
+        ->dailyAt('03:50')
+        ->withoutOverlapping()
+        ->onOneServer();
+
     $schedule->command('locks:sync-access-codes')->hourly();
     $schedule->command('queue:prune-failed --hours=720')->daily();
     $schedule->command('sanctum:prune-expired --hours=24')->daily();

@@ -39,7 +39,7 @@ final class MessagePayload
             'is_internal_note' => (bool) $message->is_internal_note,
             'is_ai_generated' => (bool) $message->is_ai_generated,
             'language' => $message->language,
-            'attachments_count' => count($message->attachments ?? []),
+            'attachments_count' => $message->relationLoaded('files') ? $message->files->count() : $message->files()->count(),
             'status' => $message->status,
 
             // Thread context: what a rule almost always wants to test against.
