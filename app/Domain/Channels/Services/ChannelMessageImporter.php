@@ -11,6 +11,7 @@ use App\Domain\Integrations\DataObjects\ChannelMessagePayload;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Messaging\Services\ConversationService;
+use App\Domain\Messaging\Services\MessageAttachments;
 use App\Domain\Messaging\Support\AirbnbLink;
 use App\Domain\Reservations\Models\Reservation;
 use Carbon\CarbonImmutable;
@@ -115,6 +116,13 @@ class ChannelMessageImporter
                     // what it already holds. Seven of these is health.
                     return $this->decline('already_known');
                 }
+
+                // A file sent from here travels as its own channel message
+                // and comes back on the next pull. It is already on the reply
+                // that carried it, not a new message from the host.
+                if (app(MessageAttachments::class)->isSentFromHere($account, $payload->externalMessageId)) {
+                    return $this->decline('already_known');
+                }
             }
 
             $conversation = $this->conversationFor($account, $payload);
@@ -142,13 +150,13 @@ class ChannelMessageImporter
                 : CarbonImmutable::instance($payload->sentAt);
 
             if ($fromGuest) {
-                return $this->conversations->recordInbound($conversation, [
+                return $this->withFiles($this->conversations->recordInbound($conversation, [
                     'body' => $payload->body,
                     'channel' => $account->channel,
                     'author_name' => $payload->senderName,
                     'external_message_id' => $payload->externalMessageId,
                     'sent_at' => $sentAt,
-                ], dispatchEvent: $dispatchEvent, allowAutomaticReply: $allowAutomaticReply && $payload->sentAt !== null);
+                ], dispatchEvent: $dispatchEvent, allowAutomaticReply: $allowAutomaticReply && $payload->sentAt !== null), $payload);
             }
 
             /*
@@ -160,7 +168,7 @@ class ChannelMessageImporter
              * reply typed into Airbnb by a colleague and imported as ours would
              * make the agent think it had already answered.
              */
-            return $this->conversations->recordDeliveredElsewhere($conversation, [
+            return $this->withFiles($this->conversations->recordDeliveredElsewhere($conversation, [
                 'body' => $payload->body,
                 'channel' => $account->channel,
                 // `channel`, not the `manual` this method assumes: it did go
@@ -171,8 +179,21 @@ class ChannelMessageImporter
                 'author_name' => $payload->senderName,
                 'external_message_id' => $payload->externalMessageId,
                 'sent_at' => $sentAt,
-            ]);
+            ]), $payload);
         });
+    }
+
+    /**
+     * The message's photos and files, recorded beside it: each the
+     * channel's link, read through the connection when somebody opens it.
+     */
+    private function withFiles(Message $message, ChannelMessagePayload $payload): Message
+    {
+        if ($payload->files !== []) {
+            app(MessageAttachments::class)->recordFromChannel($message, $payload->files);
+        }
+
+        return $message;
     }
 
     /**

@@ -110,6 +110,126 @@ class ChannexClient
     }
 
     /**
+     * A file under Channex's API (a message's attachment), as bytes.
+     *
+     * Only a link under this client's own server is opened, and the key goes
+     * with that request alone. Redirects are followed by hand: one to Channex
+     * itself keeps the key, one elsewhere (a storage bucket's signed link)
+     * goes without it — the HTTP library's own following would carry the
+     * `user-api-key` header to whatever host Channex named. Never more than
+     * three, and only to https.
+     *
+     * @return array{contents: string, mime_type: ?string, name: ?string}
+     *
+     * @throws ChannexRequestException
+     */
+    public function file(string $url, int $maxBytes): array
+    {
+        $base = rtrim($this->baseUrl ?? (string) config('pms.channels.channex.base_url'), '/').'/';
+
+        if (! self::isUnder($url, $base)) {
+            throw new ChannexRequestException('That link is not on this Channex connection\'s server, so it was not opened.', retryable: false);
+        }
+
+        $origin = self::origin($base);
+
+        for ($hop = 0; $hop <= 3; $hop++) {
+            $sameOrigin = self::origin($url) === $origin;
+
+            try {
+                $response = Http::withoutRedirecting()
+                    ->withHeaders($sameOrigin ? ['user-api-key' => $this->apiKey] : [])
+                    ->accept('*/*')
+                    ->timeout((int) config('pms.channels.channex.timeout', 30))
+                    ->get($url);
+            } catch (ConnectionException) {
+                throw new ChannexRequestException('Channex could not be reached for this file. Try again in a moment.', retryable: true);
+            }
+
+            if ($response->redirect()) {
+                $next = (string) $response->header('Location');
+                $url = str_starts_with($next, '/') ? $origin.$next : $next;
+
+                // Back to Channex keeps the key; anywhere else must be https,
+                // and goes without it.
+                if (self::origin($url) !== $origin && ! str_starts_with(mb_strtolower($url), 'https://')) {
+                    break;
+                }
+
+                continue;
+            }
+
+            if ($response->failed()) {
+                throw new ChannexRequestException(
+                    match ($response->status()) {
+                        401 => 'Channex refused the connection\'s key for this file.',
+                        403 => 'Channex would not give this file: the Messages app may no longer be installed on the property.',
+                        404, 410 => 'Channex no longer has this file.',
+                        default => sprintf('Channex answered %d for this file.', $response->status()),
+                    },
+                    errorCode: $response->status(),
+                    retryable: in_array($response->status(), self::RETRYABLE, true),
+                );
+            }
+
+            $contents = $response->body();
+
+            if (strlen($contents) > $maxBytes) {
+                throw new ChannexRequestException(sprintf('This file is larger than %d MB, so it is not shown here. Open it on the channel.', intdiv($maxBytes, 1024 * 1024)), retryable: false);
+            }
+
+            $type = trim(explode(';', (string) $response->header('Content-Type'))[0]);
+
+            /*
+             * A file, never the API's data. A link is only ever read from a
+             * message's words, which a guest writes; one ending in a line
+             * that looks like an attachment but names, say, the bookings
+             * list must not hand other guests' details to whoever opens it.
+             * Every Channex endpoint answers JSON, and no attachment does.
+             */
+            if (preg_match('#^(application/(vnd\.api\+)?json|text/html)$#i', $type) === 1
+                || preg_match('/^\s*\{\s*"(data|errors|meta)"\s*:/', substr($contents, 0, 64)) === 1) {
+                throw new ChannexRequestException('Channex answered this link with data, not a file, so it is not shown.', retryable: false);
+            }
+
+            $name = null;
+
+            if (preg_match('/filename\*?=(?:UTF-8\'\')?"?([^";]+)"?/i', (string) $response->header('Content-Disposition'), $match) === 1) {
+                $name = rawurldecode(trim($match[1]));
+            }
+
+            return [
+                'contents' => $contents,
+                'mime_type' => $type === '' ? null : $type,
+                'name' => $name === null || $name === '' ? null : basename($name),
+            ];
+        }
+
+        throw new ChannexRequestException('Channex sent this file somewhere it could not be followed.', retryable: false);
+    }
+
+    /**
+     * Whether a link is under a server's base: same scheme and host, and the
+     * base's path, with nothing that walks out of it.
+     */
+    public static function isUnder(string $url, string $base): bool
+    {
+        if (! str_starts_with($url, $base) || preg_match('/[\s\\\\]/', $url) === 1 || str_contains($url, '/../')) {
+            return false;
+        }
+
+        return parse_url($url, PHP_URL_HOST) === parse_url($base, PHP_URL_HOST);
+    }
+
+    private static function origin(string $url): string
+    {
+        $parts = parse_url($url);
+        $port = isset($parts['port']) ? ':'.$parts['port'] : '';
+
+        return mb_strtolower(($parts['scheme'] ?? 'https').'://'.($parts['host'] ?? '').$port);
+    }
+
+    /**
      * Every record in a collection, across as many pages as it takes.
      *
      * Ordered by id, because Channex otherwise orders by title and titles

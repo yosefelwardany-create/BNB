@@ -6,7 +6,9 @@ namespace App\Http\Resources;
 
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Services\MessageAttachments;
 use App\Domain\Messaging\Support\AirbnbLink;
+use App\Domain\Messaging\Support\AttachmentLines;
 use App\Domain\Messaging\Support\HandoffEvidence;
 use App\Domain\Messaging\Support\ThreadTopics;
 use Illuminate\Http\Request;
@@ -47,7 +49,9 @@ class ConversationResource extends JsonResource
             'unread_count' => (int) $this->unread_count,
             'messages_count' => (int) $this->messages_count,
             'last_message_at' => $this->last_message_at?->toIso8601String(),
-            'last_message_preview' => $this->last_message_preview,
+            // "Photo" or "File: menu.pdf" where an older preview has a
+            // channel's attachment link.
+            'last_message_preview' => AttachmentLines::storedPreview($this->last_message_preview, $this->channel),
             'last_message_direction' => $this->last_message_direction,
 
             // The inbox's primary sort. Sent as a computed value so the front
@@ -95,6 +99,11 @@ class ConversationResource extends JsonResource
             // the host's inbox, and which of those it is. Null if not Airbnb.
             'airbnb_link' => AirbnbLink::forConversation($this->resource),
             'messages' => MessageResource::collection($this->whenLoaded('messages')),
+
+            // What the composer may attach here, and why not when it may not:
+            // a channel that carries no files says so before anything is
+            // uploaded. With the thread only.
+            'attachments_support' => $this->when($thread, fn (): array => app(MessageAttachments::class)->support($this->resource)),
 
             'created_at' => $this->created_at?->toIso8601String(),
         ];

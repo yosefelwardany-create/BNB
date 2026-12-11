@@ -148,6 +148,24 @@ somebody outside the company.
 dimension bounds; they are stored on a private disk under a tenant-prefixed key
 with a generated name, never the client's filename.
 
+**Message attachments** — a guest's passport or payment screenshot, and what
+staff attach to a reply, live on the private `attachments` disk (never the
+website images' public bucket, which Habitat refuses to use for them) under
+`organizations/{org}/conversations/{conversation}/{40 random characters}`. An
+upload is checked against what its bytes are, not its name or the type the
+browser claimed. They are read only through
+`GET conversations/{id}/attachments/{attachment}`, which applies the
+conversation's own policy (organisation, `messages.view`, property
+restrictions) and answers with the sniffed type, `nosniff`,
+`Cache-Control: private, no-store`, `Content-Security-Policy: sandbox` and a
+download disposition for anything but photos and PDFs. A channel's file is
+fetched server-side with the connection's key, only from a link under that
+connection's own server, never forwarding the key across a redirect, and never
+serving an answer that is the channel's JSON or HTML rather than a file; the
+browser never sees the channel's link or key. The send endpoints take
+attachments only as ids of uploads waiting in the same conversation: no path or
+URL from a request is ever read.
+
 ## Webhook signatures
 
 Deliveries are signed `t=<unix>,v1=<hmac sha256>` over `"<timestamp>.<body>"`.

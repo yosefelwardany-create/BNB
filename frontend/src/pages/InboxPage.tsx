@@ -56,6 +56,9 @@ import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
 import { ThreadList } from '@/components/inbox/ThreadList'
 import { ENQUIRIES } from '@/components/inbox/topics'
 import { FlagChip, FlaggedText } from '@/components/inbox/FlaggedText'
+import { MessageAttachments } from '@/components/inbox/MessageAttachments'
+import { AttachButton, PendingFiles } from '@/components/inbox/ComposerAttachments'
+import { useComposerFiles } from '@/lib/useComposerFiles'
 import { markedFlags, NEEDS_HELP, threadFlags, type Flag } from '@/components/inbox/flags'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
@@ -258,6 +261,15 @@ export function InboxPage() {
 
   const thread = useQuery({ ...conversationQuery(activeId ?? ''), enabled: activeId !== null })
 
+  // Photos and files waiting to go with the next message, and what this kind
+  // of message may carry.
+  const composerFiles = useComposerFiles(
+    activeId,
+    thread.data?.data.attachments_support,
+    isNote ? 'note' : elsewhere ? 'elsewhere' : scheduling ? 'scheduling' : 'reply',
+  )
+  const [dropping, setDropping] = useState(false)
+
   function refreshThread() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
     void queryClient.invalidateQueries({ queryKey: ['conversations'] })
@@ -296,7 +308,15 @@ export function InboxPage() {
   })
 
   const send = useMutation({
-    mutationFn: ({ body, suggestion }: { body: string; suggestion?: SuggestionPick }) => {
+    mutationFn: ({
+      body,
+      suggestion,
+      attachmentIds = [],
+    }: {
+      body: string
+      suggestion?: SuggestionPick
+      attachmentIds?: string[]
+    }) => {
       if (elsewhere && !isNote) {
         // Records history; sends nothing. The person carried it already.
         return api.post<{ data: Message }>(`conversations/${activeId}/delivered`, {
@@ -308,14 +328,24 @@ export function InboxPage() {
         })
       }
 
-      return api.post<{ data: Message }>(`conversations/${activeId}/${isNote ? 'notes' : 'messages'}`, {
-        body,
-        ...suggestion,
-      })
+      return api.post<{ data: Message; notice?: string | null }>(
+        `conversations/${activeId}/${isNote ? 'notes' : 'messages'}`,
+        {
+          body,
+          ...suggestion,
+          ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
+        },
+      )
     },
     onSuccess: (result, { suggestion }) => {
       // One of the agent's suggestions, sent from the composer after "Use".
       if (suggestion?.picked_index != null) offerLearning(result?.data)
+      // The words went and a file did not: said at once, not only on the file.
+      const notice = result !== undefined && 'notice' in result ? result.notice : null
+      if (typeof notice === 'string' && notice !== '' && result?.data?.attachments?.some((file) => file.failure_reason !== null)) {
+        toast(notice)
+      }
+      composerFiles.clear()
       setDraft('')
       setAgentAnswer(null)
       setCopied(false)
@@ -1066,12 +1096,30 @@ export function InboxPage() {
 
               {can('messages.send') && (
                 <form
-                  className="inbox__composer"
+                  className={`inbox__composer${dropping ? ' inbox__composer--dropping' : ''}`}
                   onSubmit={(event) => {
                     event.preventDefault()
-                    if (draft.trim() === '') return
+                    if (composerFiles.blocked !== null || composerFiles.uploading) return
+                    if (draft.trim() === '' && composerFiles.ready.length === 0) return
                     if (scheduling && !isNote && !elsewhere) schedule.mutate(draft)
-                    else send.mutate({ body: draft, suggestion: composerPick() })
+                    else send.mutate({ body: draft, suggestion: composerPick(), attachmentIds: composerFiles.ready })
+                  }}
+                  // A photo dragged from the desktop onto the composer is attached.
+                  onDragOver={(event) => {
+                    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+                    event.preventDefault()
+                    event.dataTransfer.dropEffect = 'copy'
+                    if (!dropping) setDropping(true)
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false)
+                  }}
+                  onDrop={(event) => {
+                    const dropped = Array.from(event.dataTransfer.files)
+                    setDropping(false)
+                    if (dropped.length === 0) return
+                    event.preventDefault()
+                    composerFiles.add(dropped)
                   }}
                 >
                   {schedule.error !== null && (
@@ -1094,6 +1142,13 @@ export function InboxPage() {
                     rows={2}
                     value={draft}
                     placeholder={isNote ? 'A note for colleagues…' : 'Reply to the guest…'}
+                    // A screenshot pasted in is attached; pasted words stay words.
+                    onPaste={(event) => {
+                      const pasted = Array.from(event.clipboardData.files)
+                      if (pasted.length === 0) return
+                      if (event.clipboardData.getData('text/plain') === '') event.preventDefault()
+                      composerFiles.add(pasted)
+                    }}
                     onChange={(event) => {
                       setDraft(event.target.value)
                       // Edited by hand, so it is no longer the agent's words.
@@ -1122,21 +1177,24 @@ export function InboxPage() {
                     </div>
                   )}
 
+                  <PendingFiles files={composerFiles} />
+
                   {/* Two short rows: what to do with the text, then what kind of message it is. */}
                   <div className="row row--between wrap mt-2">
-                    {!isNote ? (
-                      <button
-                        type="button"
-                        className="btn btn--sm"
-                        onClick={() => askAgent.mutate()}
-                        disabled={askAgent.isPending}
-                      >
-                        <Bot size={14} aria-hidden />
-                        {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
-                      </button>
-                    ) : (
-                      <span />
-                    )}
+                    <div className="row">
+                      {!isNote && (
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          onClick={() => askAgent.mutate()}
+                          disabled={askAgent.isPending}
+                        >
+                          <Bot size={14} aria-hidden />
+                          {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
+                        </button>
+                      )}
+                      <AttachButton files={composerFiles} disabled={thread.data === undefined} />
+                    </div>
 
                     <div className="row">
                       {elsewhere && !isNote && (
@@ -1162,7 +1220,9 @@ export function InboxPage() {
                         disabled={
                           send.isPending ||
                           schedule.isPending ||
-                          draft.trim() === '' ||
+                          (draft.trim() === '' && composerFiles.ready.length === 0) ||
+                          composerFiles.uploading ||
+                          composerFiles.blocked !== null ||
                           (scheduling && !isNote && !elsewhere && scheduleChoice === null)
                         }
                       >
@@ -1385,10 +1445,15 @@ function MessageBubble({
           onChanged={draftActions.onChanged}
         />
       ) : (
-        <div className="bubble__body">
-          <FlaggedText message={message} flags={flags} />
-        </div>
+        (message.body !== '' || (message.attachments ?? []).length === 0) && (
+          <div className="bubble__body">
+            <FlaggedText message={message} flags={flags} />
+          </div>
+        )
       )}
+
+      {/* Photos and files: as thumbnails and chips, never as the channel's link. */}
+      {(message.attachments ?? []).length > 0 && <MessageAttachments attachments={message.attachments ?? []} />}
 
       <div className="row mt-1">
         {message.is_internal_note && <Chip label="Internal" colour="zinc" />}

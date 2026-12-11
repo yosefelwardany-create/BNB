@@ -417,6 +417,78 @@ a thread can tell what a guest actually received from what was merely recorded.
 
 Configure with `MESSAGING_DEFAULT_TRANSPORT` and `MAIL_MAILER`.
 
+### Photos and files in messages
+
+Guests send passports and payment screenshots, so a message's file is only
+ever read through Habitat's own endpoint, by somebody who may open the
+conversation (`messages.view`, the organisation, and the member's property
+restrictions, exactly as the thread itself). No file has a link of its own,
+public or signed, and a channel's link and key never reach the browser.
+
+- **Stored as rows.** `message_attachments` holds one row per file: the
+  message it belongs to, kind (`image`, `file`, `unknown` until read), name,
+  type, size, and either a key on the private `attachments` disk or the
+  channel's reference. Keys are
+  `organizations/{org}/conversations/{conversation}/{40 random characters}`.
+- **A guest's file through Channex.** Channex gives a message's
+  `attachments` as links under its API, read with the connection's
+  `user-api-key`. The pull records a row per link (with Channex's name and
+  type when it gives them) and keeps writing the `Attachment: <link>` line
+  after the guest's words, as before: search, the classifier, the agent and
+  the round-five marks read the stored words, and a message that is only a
+  photo needs words to be imported. The API leaves those trailing lines out of
+  `body` and lists them as `attachments` instead (only trailing lines, only on
+  Channex messages that are not notes, so character positions into the words
+  stay right). Messages imported before rows existed are read the same way
+  from their lines; `php artisan messages:backfill-attachments` records rows
+  for them without fetching anything (opt in; `--dry-run` counts).
+- **Opening one.** `GET conversations/{id}/attachments/{attachment}` reads a
+  channel file on first view with the connection's key, only from a link
+  under that connection's own server (a guest cannot type a line that sends
+  the key elsewhere), refuses an answer that is Channex data rather than a
+  file, follows a redirect elsewhere without the key, and keeps a private
+  copy so the next view does not go back to Channex. It answers with the
+  type the bytes are (never the type a name claims), `Content-Disposition`
+  inline only for photos and PDFs, `X-Content-Type-Options: nosniff`,
+  `Cache-Control: private, no-store`, `Content-Security-Policy: sandbox` and
+  no referrer. `?variant=thumb` serves a small JPEG of a large photo;
+  `?download=1` forces a download. `.../details` reads a file whose link said
+  nothing about it and returns what it turned out to be.
+- **Attaching from the composer.** `POST conversations/{id}/attachments`
+  (`messages.send`) takes one file: photos (JPEG, PNG, GIF, WebP, HEIC),
+  PDFs, text/CSV and office documents, up to 10 MB each and five waiting per
+  person per conversation, checked against the bytes rather than the name.
+  It waits unsent; `DELETE` removes it. The send (`POST .../messages` or
+  `.../notes`) names them in `attachment_ids`, and words become optional. A
+  file left unsent is removed after a day
+  (`messages:prune-attachment-uploads`, scheduled daily).
+- **What a reply can carry** is on the conversation as
+  `attachments_support`: a note always takes files; a reply only through a
+  transport that carries them. Email carries any allowed file. A channel
+  thread carries files only when its adapter declares
+  `message_attachments` and implements `CarriesMessageFiles`: today
+  **Channex**, which carries **JPEG, PNG and PDF**. **Hostex** and the
+  simulated OTAs do not, and the composer says so ("Hostex does not carry
+  files in a reply…") instead of offering the button; the API refuses
+  `attachment_ids` there with the same words, and nothing is sent.
+- **Sending through Channex.** Every file is uploaded first with
+  `POST /attachments`
+  `{"attachment":{"file":"<base64>","file_name":"…","file_type":"image/jpeg"}}`
+  (Channex answers `{"data":{"id":…}}`), so a refused upload stops the reply
+  before the guest reads any of it ("menu.pdf could not be uploaded to
+  Channex, so nothing was sent…"; 403 means the Messages app is missing).
+  Then the words go as `{"message":{"message":"…"}}`, then each file as its own
+  `{"message":{"attachment_id":"…"}}`, because Channex ignores a file on a
+  message that has words. Each id Channex returns is kept on the row, so the
+  copies the next pull brings back are known as sent from here. A file that
+  fails after the words went is marked on the file and the send says "The
+  message was sent, but menu.pdf did not reach the guest". Channex documents
+  the upload and `attachment_id` for message threads but not a size limit or
+  which types each OTA passes on; JPEG, PNG and PDF is the set kept to until
+  that is confirmed on staging.
+- Automatic replies and the agent never attach files: only a person pressing
+  send does.
+
 ## Smart locks
 
 `MockLockProvider` keeps real state: locks have battery levels that drain as
@@ -536,6 +608,17 @@ Laravel disk under a tenant-prefixed key. The disk is private; where it cannot p
 the application streams the file after running the authorisation check. Nothing
 is served from a guessable public path.
 
+Messages' photos and files have a disk of their own, `attachments`, separate
+from the website images' `media` disk (whose R2 bucket is public by URL and is
+not changed). Set `ATTACHMENTS_DISK=r2` (or `s3`) and `ATTACHMENTS_BUCKET` to a
+**private** bucket that is not `R2_BUCKET`; the keys default to the `R2_*`
+ones and can be given as `ATTACHMENTS_ACCESS_KEY_ID`,
+`ATTACHMENTS_SECRET_ACCESS_KEY`, `ATTACHMENTS_ENDPOINT` and
+`ATTACHMENTS_REGION`. The disk has no URL at all. Unset, files go to
+`storage/app/private/message-attachments` on the server, which a deploy
+replaces: the composer says so under the attach button. Pointed at the
+website images' bucket, attaching is refused and says why.
+
 ## Summary
 
 | Integration | Real today | Stand-in | Flag surfaced |
@@ -557,6 +640,7 @@ is served from a guessable public path.
 | Webhooks | Yes | — | — |
 | Report webhooks | Yes | — | — |
 | File storage | Yes | — | — |
+| Message photos and files | A guest's through Channex (read with the connection's key); staff's by email, in notes, and through Channex (JPEG, PNG, PDF) | Hostex and simulated OTAs carry none: the composer says so | `attachments_support.reply.allowed`, `.reason`, `attachments[].failure_reason` |
 
 `tests/Feature/Platform/DemoSeederTest.php` asserts that no record in the demo
 portfolio violates any row of this table.

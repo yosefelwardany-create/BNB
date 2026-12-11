@@ -613,6 +613,44 @@ export interface Conversation {
   minutes_waiting: number | null
   first_response_minutes: number | null
   messages?: Message[]
+  /** What the composer may attach here. With the opened thread only. */
+  attachments_support?: AttachmentsSupport
+}
+
+/**
+ * What a conversation's composer may attach, and why not when it may not.
+ *
+ * A note always takes files; a reply only through a transport that carries
+ * them (email, or a channel such as Channex), and only the types it carries.
+ * `notice` is a warning to show beside the button, such as files being lost
+ * at the next deploy.
+ */
+export interface AttachmentsSupport {
+  reply: { allowed: boolean; reason: string | null; types: string[] | null }
+  note: { allowed: boolean; reason: string | null; types: string[] | null }
+  max_files: number
+  max_bytes: number
+  notice: string | null
+}
+
+/**
+ * A photo or file on a message: a guest's from the channel, or one staff
+ * attached. Read only through `href` (an API path that checks who may open
+ * the conversation), never through a link of its own.
+ */
+export interface MessageAttachment {
+  id: string
+  message_id: string | null
+  /** `unknown` until opened: the channel's link said nothing about it. */
+  kind: 'image' | 'file' | 'unknown'
+  name: string
+  mime_type: string | null
+  size: number | null
+  source: 'channel' | 'upload'
+  href: string
+  thumbnail_href: string | null
+  /** The channel did not carry this file, and why. */
+  failure_reason: string | null
 }
 
 /** Who wrote a message: the guest, a person on the team, or the bot. */
@@ -746,6 +784,9 @@ export interface Message {
   delivered_at: string | null
   failed_at: string | null
   failure_reason: string | null
+
+  /** Photos and files, shown as files: never as the channel's link. */
+  attachments?: MessageAttachment[]
 
   /**
    * Whether anything actually left the building. A message recorded by a

@@ -10,7 +10,15 @@ namespace App\Domain\Integrations\DataObjects;
 final class ChannelMessagePayload
 {
     /**
-     * @param  list<array{url: string, name: string, mime_type?: string}>  $attachments
+     * @param  array<string, mixed>  $attachments  despite the name, what an
+     *                                             adapter knows about the message's place: its listing, the OTA,
+     *                                             the guest's name, who sent it
+     * @param  list<array<string, mixed>>  $files  the message's photos and files.
+     *                                             Coming in: `reference` (the channel's link, read with the
+     *                                             connection's key), and `name`, `mime_type`, `size` when the
+     *                                             channel says. Going out: `id` (the attachment here), `name`,
+     *                                             `mime_type`, `size` and `contents`, a callable that reads the
+     *                                             bytes only when the adapter sends them
      */
     public function __construct(
         public readonly string $body,
@@ -20,5 +28,6 @@ final class ChannelMessagePayload
         public readonly ?string $senderName = null,
         public readonly ?\DateTimeImmutable $sentAt = null,
         public readonly array $attachments = [],
+        public readonly array $files = [],
     ) {}
 }

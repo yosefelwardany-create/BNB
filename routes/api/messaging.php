@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Messaging\AutomationRuleController;
 use App\Http\Controllers\Api\V1\Messaging\ConversationController;
 use App\Http\Controllers\Api\V1\Messaging\HeldDraftController;
 use App\Http\Controllers\Api\V1\Messaging\ManualMessageController;
+use App\Http\Controllers\Api\V1\Messaging\MessageAttachmentController;
 use App\Http\Controllers\Api\V1\Messaging\MessageTemplateController;
 use App\Http\Controllers\Api\V1\Messaging\NotificationController;
 use App\Http\Controllers\Api\V1\Messaging\ReplyLearningController;
@@ -51,6 +52,20 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
     // A note never leaves the building, so reading the thread is enough.
     Route::post('{conversation}/notes', [ConversationController::class, 'addNote'])
         ->middleware('permission:messages.view')->name('notes.store');
+
+    /*
+     * Photos and files on the thread's messages. Reading one is reading the
+     * thread, and is the only way to: nothing about a file has a public link.
+     * Attaching one (kept until the send that carries it) is part of sending.
+     */
+    Route::post('{conversation}/attachments', [MessageAttachmentController::class, 'store'])
+        ->middleware(['permission:messages.send', 'throttle:60,1'])->name('attachments.store');
+    Route::delete('{conversation}/attachments/{attachment}', [MessageAttachmentController::class, 'destroy'])
+        ->middleware('permission:messages.send')->name('attachments.destroy');
+    Route::get('{conversation}/attachments/{attachment}/details', [MessageAttachmentController::class, 'details'])
+        ->middleware('permission:messages.view')->name('attachments.details');
+    Route::get('{conversation}/attachments/{attachment}', [MessageAttachmentController::class, 'show'])
+        ->middleware('permission:messages.view')->name('attachments.show');
 
     Route::post('{conversation}/preview', [ConversationController::class, 'previewTemplate'])
         ->middleware('permission:messages.view')->name('preview');

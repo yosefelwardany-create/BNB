@@ -186,6 +186,25 @@ AWS_BUCKET=...
 Any S3-compatible service works; set `AWS_ENDPOINT` and
 `AWS_USE_PATH_STYLE_ENDPOINT=true` for Cloudflare R2, Backblaze or MinIO.
 
+Photos and files on guest messages (passports, payment screenshots, what staff
+attach to a reply) use their own `attachments` disk, never the website images'
+public `media` bucket. Without these they stay on the container's disk and are
+lost at the next deploy (the inbox composer says so):
+
+```
+ATTACHMENTS_DISK=r2                 # or s3
+ATTACHMENTS_BUCKET=habitat-attachments   # a PRIVATE bucket, not R2_BUCKET
+# Optional; each falls back to the R2_* value of the same name:
+ATTACHMENTS_ACCESS_KEY_ID=...
+ATTACHMENTS_SECRET_ACCESS_KEY=...
+ATTACHMENTS_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+ATTACHMENTS_REGION=auto
+```
+
+Create the bucket with no public access and no custom domain: Habitat reads it
+with the keys and streams each file to signed-in staff after checking they may
+open the conversation. The R2 token needs read and write on that bucket.
+
 ### Payment, lock and AI providers
 
 `PAYMENTS_DEFAULT_PROVIDER=mock`, `LOCKS_DEFAULT_PROVIDER=mock` and
