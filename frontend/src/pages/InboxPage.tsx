@@ -71,6 +71,7 @@ import { markedFlags, NEEDS_HELP, threadFlags, type Flag } from '@/components/in
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { AlterationRequests } from '@/components/reservations/AlterationRequests'
+import { NewBadge } from '@/components/NewBadge'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -1017,6 +1018,7 @@ export function InboxPage() {
                         )}
                       </span>
                     ))}
+                    {marked.size > 0 && <NewBadge feature="flag-highlights" />}
                   </div>
                 )}
               </header>

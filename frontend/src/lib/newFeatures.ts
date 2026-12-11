@@ -47,6 +47,8 @@ export const NEW_FEATURES = {
   'inbox-agent-pause': { label: 'Pausing the agent for one guest', since: '2026-12-11' },
   'inquiry-auto-preapprove': { label: 'Agent pre-approval of inquiries', since: '2026-12-11' },
   'inbox-special-offer': { label: 'Special offer in the conversation header', since: '2026-12-11' },
+  'inbox-attachments': { label: 'Photos and files in replies', since: '2026-12-11' },
+  'inbox-row-room-agent': { label: 'Room and agent on each conversation', since: '2026-12-11' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

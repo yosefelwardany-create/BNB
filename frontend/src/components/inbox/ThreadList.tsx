@@ -9,6 +9,7 @@ import { channelLabel } from '@/lib/channelLabel'
 import { formatCompact } from '@/lib/datetime'
 import { observeRectOrAssume } from '@/lib/virtual'
 import { ENQUIRIES, TOPIC_COLOURS } from './topics'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * A row's height before it is measured: a title, where the guest is and who
@@ -86,7 +87,7 @@ export const ThreadList = memo(function ThreadList({
                 className="inbox__row"
                 style={{ transform: `translateY(${row.start}px)` }}
               >
-                <ThreadRow conversation={item} active={item.id === activeId} onSelect={onSelect} />
+                <ThreadRow conversation={item} active={item.id === activeId} first={row.index === 0} onSelect={onSelect} />
               </div>
             )
           })}
@@ -110,10 +111,13 @@ export const ThreadList = memo(function ThreadList({
 const ThreadRow = memo(function ThreadRow({
   conversation: item,
   active,
+  first = false,
   onSelect,
 }: {
   conversation: Conversation
   active: boolean
+  /** The top row carries the "New" label for the room and agent line; one is enough. */
+  first?: boolean
   onSelect: (id: string) => void
 }) {
   return (
@@ -134,7 +138,7 @@ const ThreadRow = memo(function ThreadRow({
         </span>
       </div>
 
-      <RoomAndAgent conversation={item} />
+      <RoomAndAgent conversation={item} labelled={first} />
 
       {/* The guest's latest words in the account's language, when they were translated. */}
       {item.last_message_translation != null ? (
@@ -180,7 +184,7 @@ const ThreadRow = memo(function ThreadRow({
  * Which room the guest is booked in (else the property) and the property's
  * agent, by face and name: one line, the room giving way first on a phone.
  */
-function RoomAndAgent({ conversation }: { conversation: Conversation }) {
+function RoomAndAgent({ conversation, labelled }: { conversation: Conversation; labelled: boolean }) {
   const { room, agent } = conversation
   if (room == null && agent == null) return null
 
@@ -202,6 +206,7 @@ function RoomAndAgent({ conversation }: { conversation: Conversation }) {
           {!agent.enabled && <span className="sr-only"> (switched off)</span>}
         </span>
       )}
+      {labelled && <NewBadge feature="inbox-row-room-agent" />}
     </div>
   )
 }

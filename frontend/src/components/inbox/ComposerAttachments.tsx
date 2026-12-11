@@ -2,6 +2,7 @@ import { useId, useRef } from 'react'
 import { File, FileImage, LoaderCircle, Paperclip, X } from 'lucide-react'
 import { acceptFor, formatBytes, isPicture } from '@/lib/attachments'
 import type { ComposerFiles } from '@/lib/useComposerFiles'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * The composer's attach button and its file picker.
@@ -38,6 +39,7 @@ export function AttachButton({ files, disabled = false }: { files: ComposerFiles
         }}
       >
         <Paperclip size={14} aria-hidden /> Attach
+        <NewBadge feature="inbox-attachments" />
       </button>
       <input
         ref={input}
