@@ -129,7 +129,17 @@ const ThreadRow = memo(function ThreadRow({
         </span>
       </div>
 
-      <div className="small faint truncate">{item.last_message_preview ?? '—'}</div>
+      {/* The guest's latest words in the account's language, when they were translated. */}
+      {item.last_message_translation != null ? (
+        <div
+          className="small faint truncate"
+          title={`Translated from ${item.last_message_translation.source_language_name ?? 'another language'}`}
+        >
+          {item.last_message_translation.text}
+        </div>
+      ) : (
+        <div className="small faint truncate">{item.last_message_preview ?? '—'}</div>
+      )}
 
       <div className="row mt-1 wrap">
         {item.channel !== null && <Chip label={channelLabel(item.source_channel ?? item.channel)} colour="slate" />}

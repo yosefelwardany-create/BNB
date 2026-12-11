@@ -624,6 +624,96 @@ export interface Conversation {
   minutes_waiting: number | null
   first_response_minutes: number | null
   messages?: Message[]
+  /**
+   * The latest guest message in the account's language, when it was
+   * translated and is still the latest (absent from an older server).
+   */
+  last_message_translation?: {
+    text: string
+    source_language: string | null
+    source_language_name: string | null
+  } | null
+  /** With the opened thread only: how its guest messages are translated. */
+  translation?: ThreadTranslation
+}
+
+/**
+ * Whether an opened thread's guest messages are translated, and into what.
+ *
+ * `target_language` is null when the account switched translation off.
+ * `guest_language` is what the guest last wrote in, which a reply may be sent
+ * in; `pending` counts guest messages still being translated, so the thread
+ * looks again shortly.
+ */
+export interface ThreadTranslation {
+  available: boolean
+  /** Why there are no translations, when there are none. */
+  reason: string | null
+  target_language: string | null
+  target_language_name: string | null
+  guest_language: string | null
+  guest_language_name: string | null
+  pending: number
+}
+
+/**
+ * A guest message in the account's language, beside what they wrote.
+ *
+ * `translated` carries the text; `same_language` means there was nothing to
+ * translate; `failed` means it could not be translated and the original is
+ * shown. Shown only when `target_language` is the thread's.
+ */
+export interface MessageTranslation {
+  status: 'translated' | 'same_language' | 'failed'
+  source_language: string | null
+  source_language_name: string | null
+  target_language: string | null
+  text: string | null
+  translated_at: string | null
+}
+
+/** A reply sent in the guest's language: what the person wrote before it was translated. */
+export interface SentTranslation {
+  original: string
+  source_language: string | null
+  source_language_name: string | null
+  target_language: string | null
+  target_language_name: string | null
+  /** The person changed the translation before sending it. */
+  edited: boolean
+}
+
+/** A reply in the guest's language, for the person who wrote it to read before it goes. */
+export interface ReplyTranslation {
+  text: string
+  source_language: string
+  source_language_name: string
+  target_language: string
+  target_language_name: string
+  provider: string
+}
+
+/** What a reply sent in translation tells the server about itself. */
+export interface ReplyTranslationRecord {
+  original: string
+  source_language: string
+  target_language: string
+  provider?: string
+  edited: boolean
+}
+
+/** Settings > Translation. */
+export interface TranslationSettings {
+  /** The language chosen, or `off`. The account's own language until somebody picks another. */
+  translate_into: string
+  account_language: string
+  account_language_name: string
+  target_language: string | null
+  target_language_name: string | null
+  available: boolean
+  provider: string
+  reason: string | null
+  languages: { code: string; name: string }[]
 }
 
 /** Who wrote a message: the guest, a person on the team, or the bot. */
@@ -648,6 +738,14 @@ export interface ScheduledMessage {
   /** The rule its time follows, in words, while it follows one. */
   timing_label?: string | null
   edited_at?: string | null
+  /** Written in the account's language and going in the guest's. */
+  translation?: {
+    original: string
+    source_language: string | null
+    target_language: string | null
+    target_language_name: string | null
+    edited: boolean
+  } | null
   message_id: string | null
   failure_reason: string | null
   sent_at: string | null
@@ -749,6 +847,12 @@ export interface Message {
   automatic_reply?: { status: string | null; detail: string | null }
   /** The reply the agent held for review, on the internal note that keeps it. */
   held_draft?: HeldDraft
+  /** A guest message's translation into the account's language. */
+  translation?: MessageTranslation
+  /** A reply sent in the guest's language: what the person wrote. */
+  sent_translation?: SentTranslation
+  /** The message's language, where known (the guest's, from the channel, or the one a reply was sent in). */
+  language?: string | null
   is_ai_generated: boolean
   template_id: string | null
   automation_rule_id: string | null

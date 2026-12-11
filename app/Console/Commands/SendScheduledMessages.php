@@ -79,7 +79,11 @@ class SendScheduledMessages extends Command
                         'body' => $scheduled->body,
                         'author_type' => 'user',
                         'user_id' => $author->getKey(),
-                        'metadata' => ['scheduled_message_id' => $scheduled->getKey()],
+                        'metadata' => ['scheduled_message_id' => $scheduled->getKey()]
+                            // Scheduled in the guest's language: what the person wrote.
+                            + (is_array($scheduled->translation) ? ['sent_translation' => $scheduled->translation] : []),
+                        ...(is_array($scheduled->translation) && is_string($scheduled->translation['target_language'] ?? null)
+                            ? ['language' => $scheduled->translation['target_language']] : []),
                     ]);
 
                     $scheduled->forceFill([

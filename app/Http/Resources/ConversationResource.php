@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Services\MessageTranslations;
 use App\Domain\Messaging\Support\AirbnbLink;
 use App\Domain\Messaging\Support\HandoffEvidence;
 use App\Domain\Messaging\Support\ThreadTopics;
@@ -48,6 +49,9 @@ class ConversationResource extends JsonResource
             'messages_count' => (int) $this->messages_count,
             'last_message_at' => $this->last_message_at?->toIso8601String(),
             'last_message_preview' => $this->last_message_preview,
+            // The latest guest message in the account's language, when it was
+            // translated: kept on the thread, so the list reads no messages.
+            'last_message_translation' => app(MessageTranslations::class)->listPreview($this->resource),
             'last_message_direction' => $this->last_message_direction,
 
             // The inbox's primary sort. Sent as a computed value so the front
@@ -95,6 +99,11 @@ class ConversationResource extends JsonResource
             // the host's inbox, and which of those it is. Null if not Airbnb.
             'airbnb_link' => AirbnbLink::forConversation($this->resource),
             'messages' => MessageResource::collection($this->whenLoaded('messages')),
+
+            // With the thread: whether guest messages are translated and into
+            // what, the language the guest writes in (which a reply may be
+            // sent in), and how many translations it is still waiting for.
+            'translation' => $this->when($thread, fn (): array => app(MessageTranslations::class)->threadState($this->resource, $this->messages)),
 
             'created_at' => $this->created_at?->toIso8601String(),
         ];

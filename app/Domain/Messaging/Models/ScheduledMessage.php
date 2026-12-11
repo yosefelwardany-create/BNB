@@ -37,7 +37,7 @@ class ScheduledMessage extends BaseModel
 
     protected $fillable = [
         'organization_id', 'conversation_id', 'created_by_id', 'body', 'send_at', 'status',
-        'reservation_id', 'message_template_id', 'timing', 'edited_at',
+        'reservation_id', 'message_template_id', 'timing', 'edited_at', 'translation',
     ];
 
     protected $attributes = [
@@ -52,6 +52,7 @@ class ScheduledMessage extends BaseModel
             'cancelled_at' => 'immutable_datetime',
             'edited_at' => 'immutable_datetime',
             'timing' => 'array',
+            'translation' => 'array',
         ];
     }
 

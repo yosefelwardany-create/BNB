@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\Messaging\ReplySuggestionController;
 use App\Http\Controllers\Api\V1\Messaging\SavedReplyController;
 use App\Http\Controllers\Api\V1\Messaging\ScheduledMessageController;
 use App\Http\Controllers\Api\V1\Messaging\ScheduledTemplateController;
+use App\Http\Controllers\Api\V1\Messaging\TranslationController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -117,6 +118,15 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
     Route::post('{conversation}/messages/{message}/learning', [ReplyLearningController::class, 'suggest'])
         ->middleware(['permission:properties.update', 'throttle:20,1'])->name('messages.learning');
 
+    /*
+     * A reply, in the guest's language, for the person who wrote it to read
+     * and edit. Sends nothing — the send endpoint above does, after they
+     * confirm — but it is the first half of answering a guest, so it takes
+     * that permission, and it spends a model call, so it is throttled.
+     */
+    Route::post('{conversation}/translate-reply', [TranslationController::class, 'translateReply'])
+        ->middleware(['permission:messages.send', 'throttle:30,1'])->name('translate-reply');
+
     // Why the bot did or did not answer the latest guest message. Read-only.
     Route::get('{conversation}/bot-status', [ConversationController::class, 'botStatus'])
         ->middleware('permission:messages.view')->name('bot-status');
@@ -133,6 +143,16 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
         ->whereIn('action', ['snooze', 'archive', 'close', 'reopen', 'read', 'handled'])
         ->middleware('permission:messages.view')->name('transition');
 });
+
+/*
+ * Which language the inbox translates guest messages into, or none. Read by
+ * whoever reads the inbox or the account's settings; an account setting to
+ * change. Translations themselves come with the thread (`messages.view`).
+ */
+Route::get('translation', [TranslationController::class, 'show'])
+    ->middleware('permission:organization.view,messages.view')->name('translation.show');
+Route::patch('translation', [TranslationController::class, 'update'])
+    ->middleware('permission:organization.update')->name('translation.update');
 
 Route::prefix('scheduled-messages')->name('scheduled-messages.')->group(function (): void {
     Route::patch('{scheduledMessage}', [ScheduledMessageController::class, 'update'])
