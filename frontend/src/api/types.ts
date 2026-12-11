@@ -33,6 +33,8 @@ export interface SessionUser {
   display?: DisplayPreferences & {
     /** Sidebar paths pinned to the top, in the person's order. */
     pinned_nav?: string[]
+    /** The "New" labels this person has put away or whose feature they used. */
+    seen_features?: string[]
   }
   status: string
   email_verified: boolean
@@ -289,10 +291,17 @@ export interface InquiryAnswerState {
     currency?: string
     answered_at: string
     answered_by?: string
+    /** The property's agent sent it, on the switch a person turned on. */
+    by_agent?: boolean
   } | null
   can_preapprove: boolean
   can_offer: boolean
   reason: string | null
+  /**
+   * What the agent made of it where it may pre-approve: left for a person,
+   * and why. Null when it never looked or it pre-approved.
+   */
+  auto?: { status: 'skipped' | 'failed'; reasons: string[]; at: string | null } | null
 }
 
 export interface Reservation {
@@ -402,6 +411,11 @@ export interface CalendarDay {
   note: string | null
   reservation_ids: string[]
   block_ids: string[]
+  /**
+   * Never sent by the server: set on this screen while a change to the night's
+   * manual price is on its way ('clear' has no price to show until it lands).
+   */
+  pending?: 'set' | 'clear'
 }
 
 export interface CalendarRow {
@@ -413,6 +427,10 @@ export interface CalendarRow {
   property_name: string
   timezone: string
   currency: string
+  /** The property's minimum nightly price in minor units of `currency`, or null when none applies. */
+  floor?: number | null
+  /** Automatic pricing is on for the property. */
+  automatic_pricing?: boolean
   inventory_scope: string
   days: CalendarDay[]
   summary: { nights: number; sold: number; blocked: number; occupancy_rate: number }
@@ -612,7 +630,182 @@ export interface Conversation {
   is_awaiting_reply: boolean
   minutes_waiting: number | null
   first_response_minutes: number | null
+  /**
+   * List rows only: the room the guest is booked in (its listing), else the
+   * property, so a row says where without opening the thread.
+   */
+  room?: { name: string; kind: 'listing' | 'property' } | null
+  /** List rows only: the property's agent, by face and name. */
+  agent?: ConversationAgent | null
+  /** The opened thread only: whether the agent is paused for this guest. */
+  agent_pause?: AgentPauseState | null
   messages?: Message[]
+  /**
+   * The latest guest message in the account's language, when it was
+   * translated and is still the latest (absent from an older server).
+   */
+  last_message_translation?: {
+    text: string
+    source_language: string | null
+    source_language_name: string | null
+  } | null
+  /** With the opened thread only: how its guest messages are translated. */
+  translation?: ThreadTranslation
+  /** What the composer may attach here. With the opened thread only. */
+  attachments_support?: AttachmentsSupport
+}
+
+/**
+ * Whether an opened thread's guest messages are translated, and into what.
+ *
+ * `target_language` is null when the account switched translation off.
+ * `guest_language` is what the guest last wrote in, which a reply may be sent
+ * in; `pending` counts guest messages still being translated, so the thread
+ * looks again shortly.
+ */
+export interface ThreadTranslation {
+  available: boolean
+  /** Why there are no translations, when there are none. */
+  reason: string | null
+  target_language: string | null
+  target_language_name: string | null
+  guest_language: string | null
+  guest_language_name: string | null
+  pending: number
+}
+
+/**
+ * A guest message in the account's language, beside what they wrote.
+ *
+ * `translated` carries the text; `same_language` means there was nothing to
+ * translate; `failed` means it could not be translated and the original is
+ * shown. Shown only when `target_language` is the thread's.
+ */
+export interface MessageTranslation {
+  status: 'translated' | 'same_language' | 'failed'
+  source_language: string | null
+  source_language_name: string | null
+  target_language: string | null
+  text: string | null
+  translated_at: string | null
+}
+
+/** A reply sent in the guest's language: what the person wrote before it was translated. */
+export interface SentTranslation {
+  original: string
+  source_language: string | null
+  source_language_name: string | null
+  target_language: string | null
+  target_language_name: string | null
+  /** The person changed the translation before sending it. */
+  edited: boolean
+}
+
+/** A reply in the guest's language, for the person who wrote it to read before it goes. */
+export interface ReplyTranslation {
+  text: string
+  source_language: string
+  source_language_name: string
+  target_language: string
+  target_language_name: string
+  provider: string
+}
+
+/** What a reply sent in translation tells the server about itself. */
+export interface ReplyTranslationRecord {
+  original: string
+  source_language: string
+  target_language: string
+  provider?: string
+  edited: boolean
+}
+
+/** Settings > Translation. */
+export interface TranslationSettings {
+  /** The language chosen, or `off`. The account's own language until somebody picks another. */
+  translate_into: string
+  account_language: string
+  account_language_name: string
+  target_language: string | null
+  target_language_name: string | null
+  available: boolean
+  provider: string
+  reason: string | null
+  languages: { code: string; name: string }[]
+}
+
+/** The agent that answers a conversation's guest, as a list row shows it. */
+export interface ConversationAgent {
+  name: string
+  initial: string
+  avatar: string | null
+  avatar_url: string | null
+  /** Whether the property's agent is switched on at all. */
+  enabled: boolean
+}
+
+/** One reason the agent is not answering this guest on its own. */
+export interface AgentPauseReason {
+  kind: 'manual' | 'topic' | 'handoff'
+  /** The topic key (`review_risk`...), `manual` or `handoff`. */
+  key: string
+  label: string
+  detail: string | null
+  /** The whole reason in words, as the bar and the diagnostic show it. */
+  text: string
+  since: string | null
+}
+
+/**
+ * The agent's pause for one guest. Derived: paused while a hand-off is open,
+ * while the thread is flagged Review risk, Complaint or Money claim, or while
+ * a person paused it; a person can let it answer again, until something new
+ * happens.
+ */
+export interface AgentPauseState {
+  paused: boolean
+  reasons: AgentPauseReason[]
+  since: string | null
+  /** The last time a person let it answer again, and who. */
+  resumed: { at: string; by: string | null } | null
+  /** Whether the agent would otherwise answer this guest on its own. */
+  answers_on_its_own: boolean
+}
+
+/**
+ * What a conversation's composer may attach, and why not when it may not.
+ *
+ * A note always takes files; a reply only through a transport that carries
+ * them (email, or a channel such as Channex), and only the types it carries.
+ * `notice` is a warning to show beside the button, such as files being lost
+ * at the next deploy.
+ */
+export interface AttachmentsSupport {
+  reply: { allowed: boolean; reason: string | null; types: string[] | null }
+  note: { allowed: boolean; reason: string | null; types: string[] | null }
+  max_files: number
+  max_bytes: number
+  notice: string | null
+}
+
+/**
+ * A photo or file on a message: a guest's from the channel, or one staff
+ * attached. Read only through `href` (an API path that checks who may open
+ * the conversation), never through a link of its own.
+ */
+export interface MessageAttachment {
+  id: string
+  message_id: string | null
+  /** `unknown` until opened: the channel's link said nothing about it. */
+  kind: 'image' | 'file' | 'unknown'
+  name: string
+  mime_type: string | null
+  size: number | null
+  source: 'channel' | 'upload'
+  href: string
+  thumbnail_href: string | null
+  /** The channel did not carry this file, and why. */
+  failure_reason: string | null
 }
 
 /** Who wrote a message: the guest, a person on the team, or the bot. */
@@ -637,6 +830,14 @@ export interface ScheduledMessage {
   /** The rule its time follows, in words, while it follows one. */
   timing_label?: string | null
   edited_at?: string | null
+  /** Written in the account's language and going in the guest's. */
+  translation?: {
+    original: string
+    source_language: string | null
+    target_language: string | null
+    target_language_name: string | null
+    edited: boolean
+  } | null
   message_id: string | null
   failure_reason: string | null
   sent_at: string | null
@@ -738,6 +939,12 @@ export interface Message {
   automatic_reply?: { status: string | null; detail: string | null }
   /** The reply the agent held for review, on the internal note that keeps it. */
   held_draft?: HeldDraft
+  /** A guest message's translation into the account's language. */
+  translation?: MessageTranslation
+  /** A reply sent in the guest's language: what the person wrote. */
+  sent_translation?: SentTranslation
+  /** The message's language, where known (the guest's, from the channel, or the one a reply was sent in). */
+  language?: string | null
   is_ai_generated: boolean
   template_id: string | null
   automation_rule_id: string | null
@@ -746,6 +953,9 @@ export interface Message {
   delivered_at: string | null
   failed_at: string | null
   failure_reason: string | null
+
+  /** Photos and files, shown as files: never as the channel's link. */
+  attachments?: MessageAttachment[]
 
   /**
    * Whether anything actually left the building. A message recorded by a
@@ -1251,12 +1461,64 @@ export interface ReportColumn {
   type: string
 }
 
+/**
+ * What clicking a report's row drills into: the request filter (`param`), the
+ * row value it takes (`field`), the row field that names it (`label`), and
+ * what one and several of them are called.
+ */
+export interface ReportDrill {
+  param: string
+  field: string
+  label: string
+  noun: string
+  plural: string
+}
+
 export interface ReportDefinition {
   key: string
   name: string
   description: string
   category: string
   columns: ReportColumn[]
+  /** The fields that match a row to the same row in another period; empty when only totals compare. */
+  row_key?: string[]
+  /** Which way is good per column. A column left out is neither. */
+  directions?: Record<string, 'up' | 'down'>
+  drill?: ReportDrill | null
+  /** Whether the report can be filtered to one property. */
+  by_property?: boolean
+}
+
+export type ReportComparisonMode = 'previous_period' | 'same_period_last_year'
+
+export interface ReportSeriesPoint {
+  start: string
+  end: string
+  values: Record<string, unknown>
+}
+
+/** A report's period over time: one point per day, week or month, empty ones included. */
+export interface ReportSeries {
+  bucket: 'day' | 'week' | 'month'
+  columns: ReportColumn[]
+  points: ReportSeriesPoint[]
+}
+
+/**
+ * The same report over the comparison period. `error` (with no rows) when
+ * that period could not be added up — said, rather than shown as zeros.
+ */
+export interface ReportComparison {
+  mode: ReportComparisonMode
+  label: string
+  from: string
+  to: string
+  rows: Record<string, unknown>[] | null
+  totals: Record<string, unknown> | null
+  notes?: string[]
+  meta?: Record<string, unknown>
+  series?: ReportSeries
+  error?: string
 }
 
 export interface ReportRun {
@@ -1266,6 +1528,9 @@ export interface ReportRun {
   /** Caveats the reader needs. Shown, never hidden behind a tooltip. */
   notes: string[]
   meta: Record<string, unknown>
+  parameters?: { from: string; to: string; filters: Record<string, unknown> }
+  series?: ReportSeries
+  comparison?: ReportComparison
 }
 
 /**
@@ -1931,6 +2196,19 @@ export interface AgentConfiguration {
   property_id: string
   brief: AgentBrief
   capabilities: AgentCapabilities
+  inquiry_preapproval?: InquiryPreapprovalSetting
+}
+
+/**
+ * Whether the property's agent pre-approves Airbnb inquiries on its own. Off
+ * until a person switches it on; only inquiries that come through Channex.
+ */
+export interface InquiryPreapprovalSetting {
+  enabled: boolean
+  since: string | null
+  authorized_by: { id: string; name: string } | null
+  supported: boolean
+  unsupported_reason: string | null
 }
 
 /**

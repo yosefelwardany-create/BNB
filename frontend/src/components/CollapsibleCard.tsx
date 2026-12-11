@@ -16,6 +16,7 @@ import { ChevronRight } from 'lucide-react'
 export function CollapsibleCard({
   icon,
   title,
+  badge,
   summary,
   defaultOpen = false,
   openWhen = false,
@@ -25,6 +26,8 @@ export function CollapsibleCard({
 }: {
   icon?: ReactNode
   title: string
+  /** Beside the title, such as a "New" label; opening the card is using it. */
+  badge?: ReactNode
   /** One line about the current setting, shown while closed. */
   summary?: ReactNode
   defaultOpen?: boolean
@@ -71,6 +74,7 @@ export function CollapsibleCard({
             <span id={titleId} className="collapsible__title">
               {title}
             </span>
+            {badge}
             {summarised && (
               <span id={summaryId} className="collapsible__summary">
                 {summary}

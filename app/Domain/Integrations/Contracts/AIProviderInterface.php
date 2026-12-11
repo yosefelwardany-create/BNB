@@ -10,6 +10,7 @@ use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\DataObjects\AIReplySuggestions;
+use App\Domain\Integrations\DataObjects\AITranslation;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 
 /**
@@ -66,8 +67,25 @@ interface AIProviderInterface
 
     /**
      * Translate text into the target language.
+     *
+     * Languages are named in English ("Portuguese"), which every model reads
+     * unambiguously; a bare code like "pt" leaves Brazilian and European to
+     * guesswork. Used for a reply a person wrote and will read again before
+     * it is sent.
      */
     public function translate(string $text, string $targetLanguage, ?string $sourceLanguage = null): AICompletion;
+
+    /**
+     * Say what language a guest's message is in and, unless it is already in
+     * the target language, translate it — in one request.
+     *
+     * For reading only: the translation is shown to staff beside the guest's
+     * own words and is never sent anywhere. `$targetLanguage` is an ISO 639-1
+     * code. One that cannot do this throws
+     * {@see AIProviderUnavailableException}; nothing may return the original
+     * text dressed up as a translation.
+     */
+    public function translateGuestMessage(string $text, string $targetLanguage): AITranslation;
 
     /**
      * Classify an inbound message: intent, urgency, sentiment and whether it

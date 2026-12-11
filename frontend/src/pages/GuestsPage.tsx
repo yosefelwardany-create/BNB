@@ -4,6 +4,7 @@ import { Pencil, Plus } from 'lucide-react'
 import { api } from '@/api/client'
 import { guestsQuery } from '@/api/queries'
 import type { AgentHubEntry, Guest } from '@/api/types'
+import { NewBadge } from '@/components/NewBadge'
 import { AgentChip } from '@/components/AgentChip'
 import { GuestAgentChat } from '@/components/GuestAgentChat'
 import { MessageGuest, OpenOnAirbnb } from '@/components/GuestLinks'
@@ -149,7 +150,11 @@ export function GuestsPage() {
               <thead>
                 <tr>
                   <th>Guest</th>
-                  {agents.size > 0 && <th>Agent</th>}
+                  {agents.size > 0 && (
+                    <th>
+                      Agent <NewBadge feature="guest-agents" />
+                    </th>
+                  )}
                   <th>Contact</th>
                   <th className="numeric">Stays</th>
                   <th className="numeric">Nights</th>

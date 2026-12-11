@@ -12,11 +12,15 @@ use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Channels\Support\GoLive;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
+use App\Domain\Messaging\Models\MessageAttachment;
 use App\Domain\Messaging\Models\MessageTemplate;
 use App\Domain\Messaging\Models\SavedReply;
 use App\Domain\Messaging\Services\ConversationService;
 use App\Domain\Messaging\Services\Handoffs;
+use App\Domain\Messaging\Services\MessageAttachments;
+use App\Domain\Messaging\Services\MessageTranslations;
 use App\Domain\Messaging\Services\RoomlessConversations;
+use App\Domain\Messaging\Support\AttachmentTypes;
 use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Services\AccessControl;
@@ -29,6 +33,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -54,11 +59,23 @@ class ConversationController extends Controller
 
         // Only the columns a row shows: the list used to carry each
         // property's whole description and agent set-up, fifty times over.
+        // The agent's face and name are read out of the settings column in
+        // the query, so the rest of it (a Hostex calendar, the brief) never
+        // leaves the database. One query per relation, whatever the page
+        // size.
         $query = $this->visible()->with([
             'guest:id,organization_id,first_name,last_name,display_name,email,phone,language',
             'owner',
-            'property:id,organization_id,name,internal_name,timezone',
-            'reservation:id,organization_id,confirmation_code,source,external_reservation_id,external_confirmation_code,status,check_in_date,check_out_date',
+            'property' => fn ($property) => $property
+                ->select(['id', 'organization_id', 'name', 'internal_name', 'timezone'])
+                ->selectRaw("settings->'agent'->>'bot_name' AS agent_bot_name")
+                ->selectRaw("settings->'agent'->>'bot_avatar' AS agent_bot_avatar")
+                ->selectRaw("settings->'agent'->>'bot_avatar_url' AS agent_bot_avatar_url")
+                ->selectRaw("settings->'agent'->>'enabled' AS agent_enabled"),
+            // The room: the booking's, else the one the thread is on.
+            'listing:id,organization_id,name',
+            'reservation:id,organization_id,listing_id,confirmation_code,source,external_reservation_id,external_confirmation_code,status,check_in_date,check_out_date',
+            'reservation.listing:id,organization_id,name',
             'assignee',
         ]);
 
@@ -317,8 +334,15 @@ class ConversationController extends Controller
         // so the response clock is untouched.
         $this->conversations->markRead($conversation);
 
+        // Its recent guest messages that are in another language and have no
+        // translation yet are queued, not waited for: the thread shows them
+        // as written, says how many are pending, and asks again shortly.
+        app(MessageTranslations::class)->queueForThread($conversation);
+
         return new ConversationResource($conversation->load([
-            'guest', 'property', 'reservation', 'assignee', 'messages.user',
+            'guest', 'property', 'reservation', 'assignee', 'messages.user', 'messages.files',
+            // Who paused the agent for this guest, and who let it back in.
+            'agentPausedBy', 'agentResumedBy',
         ]));
     }
 
@@ -361,12 +385,16 @@ class ConversationController extends Controller
         $this->authorize('send', $conversation);
 
         $data = $request->validate([
-            'body' => ['required_without:template_id', 'nullable', 'string', 'max:20000'],
+            'body' => ['required_without_all:template_id,attachment_ids', 'nullable', 'string', 'max:20000'],
             'subject' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'template_id' => ['sometimes', 'nullable', 'string', 'exists:message_templates,id'],
+            'template_id' => ['sometimes', 'nullable', 'string', 'exists:message_templates,id', 'prohibits:attachment_ids'],
             'saved_reply_id' => ['sometimes', 'nullable', 'string', 'exists:saved_replies,id'],
             'transport' => ['sometimes', 'nullable', 'string', 'max:24'],
-            'attachments' => ['sometimes', 'array'],
+            // Files uploaded for this reply ({@see MessageAttachmentController::store()}),
+            // by id. Never a link or a path: those were once accepted here
+            // and handed to the transports as they were.
+            'attachment_ids' => ['sometimes', 'array', 'max:'.AttachmentTypes::MAX_FILES],
+            'attachment_ids.*' => ['string', 'max:26'],
             // Sent with the agent's suggestions on screen: which ones, and
             // which of the three was picked (none, if the person wrote their
             // own). Recorded once the send has an outcome.
@@ -375,8 +403,22 @@ class ConversationController extends Controller
             // The reply the agent held, sent as it stands or as edited. Claimed
             // before the send so it goes once, and marked with the outcome.
             'held_draft_id' => ['sometimes', 'nullable', 'string', 'max:26', 'prohibits:template_id'],
+            // Sent in the guest's language: `body` is the translation the
+            // person read (and perhaps edited) before confirming; this keeps
+            // what they wrote. Recorded, never re-translated here.
+            'translation' => ['sometimes', 'nullable', 'array', 'prohibits:template_id'],
+            'translation.original' => ['required_with:translation', 'string', 'max:20000'],
+            'translation.source_language' => ['required_with:translation', 'string', 'max:12'],
+            'translation.target_language' => ['required_with:translation', 'string', 'max:12'],
+            'translation.provider' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'translation.edited' => ['sometimes', 'boolean'],
         ]);
 
+        $translated = isset($data['translation'])
+            ? MessageTranslations::sentRecord($data['translation'], (string) $this->currentUser()->getKey())
+            : null;
+
+        $files = $this->filesFor($conversation, $data['attachment_ids'] ?? [], 'reply');
         $suggestion = isset($data['template_id']) ? null : $this->suggestionFor($conversation, $data);
         $drafts = app(HeldDrafts::class);
         $held = isset($data['held_draft_id'])
@@ -392,15 +434,22 @@ class ConversationController extends Controller
                 SavedReply::query()->find($data['saved_reply_id'])?->recordUse();
             }
 
+            // Who approved words a model wrote, and whether they changed
+            // them. Nothing about how it travels.
+            $provenance = $held === null ? [] : $drafts->provenance($held, (string) ($data['body'] ?? ''), $this->currentUser());
+
+            if ($translated !== null) {
+                $provenance['metadata'] = ($provenance['metadata'] ?? []) + ['sent_translation' => $translated];
+                $provenance['language'] = $translated['target_language'] ?? null;
+            }
+
             try {
                 $message = $this->conversations->send($conversation, [
-                    'body' => $data['body'],
+                    'body' => (string) ($data['body'] ?? ''),
                     'subject' => $data['subject'] ?? null,
                     'transport' => $data['transport'] ?? null,
-                    'attachments' => $data['attachments'] ?? null,
-                    // Who approved words a model wrote, and whether they
-                    // changed them. Nothing about how it travels.
-                    ...($held === null ? [] : $drafts->provenance($held, (string) $data['body'], $this->currentUser())),
+                    'files' => $files,
+                    ...$provenance,
                 ]);
             } catch (Throwable $exception) {
                 if ($held !== null) {
@@ -408,7 +457,7 @@ class ConversationController extends Controller
                 }
 
                 if ($suggestion !== null) {
-                    app(ReplySuggestions::class)->recordSend($suggestion, $data['picked_index'] ?? null, (string) $data['body'], null, $exception, $this->currentUser());
+                    app(ReplySuggestions::class)->recordSend($suggestion, $data['picked_index'] ?? null, (string) ($data['body'] ?? ''), null, $exception, $this->currentUser());
                 }
 
                 throw $exception;
@@ -417,7 +466,7 @@ class ConversationController extends Controller
             // After the outcome is on the message, never before: the record
             // says what happened, not what was meant to.
             if ($suggestion !== null) {
-                app(ReplySuggestions::class)->recordSend($suggestion, $data['picked_index'] ?? null, (string) $data['body'], $message->refresh(), null, $this->currentUser());
+                app(ReplySuggestions::class)->recordSend($suggestion, $data['picked_index'] ?? null, (string) ($data['body'] ?? ''), $message->refresh(), null, $this->currentUser());
             }
 
             // Sent, or waiting again with the channel's reason: a refused
@@ -428,15 +477,20 @@ class ConversationController extends Controller
         }
 
         $delivery = $message->metadata['delivery'] ?? [];
+        $message->load('files');
+        $unsent = $message->files->filter(fn (MessageAttachment $file): bool => $file->failure_reason !== null);
 
         return response()->json([
             'data' => (new MessageResource($message))->resolve(),
 
             // Said plainly rather than buried in metadata: an operator pressing
-            // send deserves to know at once if nothing actually left.
+            // send deserves to know at once if nothing actually left — or if
+            // the words went and a file did not.
             'notice' => ($delivery['simulated'] ?? false)
                 ? ($delivery['reason'] ?? 'This message was recorded but not delivered.')
-                : null,
+                : ($unsent->isNotEmpty() && $message->status !== 'failed'
+                    ? sprintf('The message was sent, but %s did not reach the guest: %s', $unsent->pluck('name')->join(', ', ' and '), $unsent->first()->failure_reason)
+                    : null),
 
             // What the held draft became, when one was sent.
             'held_draft' => $held?->toArray(),
@@ -487,12 +541,77 @@ class ConversationController extends Controller
         $this->authorize('note', $conversation);
 
         $data = $request->validate([
-            'body' => ['required', 'string', 'max:10000'],
+            'body' => ['required_without:attachment_ids', 'nullable', 'string', 'max:10000'],
+            'attachment_ids' => ['sometimes', 'array', 'max:'.AttachmentTypes::MAX_FILES],
+            'attachment_ids.*' => ['string', 'max:26'],
         ]);
 
-        $message = $this->conversations->addNote($conversation, $data['body']);
+        $files = $this->filesFor($conversation, $data['attachment_ids'] ?? [], 'note');
+
+        $message = $this->conversations->addNote($conversation, (string) ($data['body'] ?? ''), [], $files);
 
         return (new MessageResource($message))->response()->setStatusCode(201);
+    }
+
+    /**
+     * The uploads a reply or note names, checked against what it can carry:
+     * a reply only through a transport that takes files, and only its types,
+     * refused in the channel's own name otherwise — never sent without them.
+     *
+     * @param  list<string>  $ids
+     * @return Collection<int, MessageAttachment>
+     *
+     * @throws ValidationException
+     */
+    private function filesFor(Conversation $conversation, array $ids, string $kind): Collection
+    {
+        if ($ids === []) {
+            return new Collection;
+        }
+
+        $attachments = app(MessageAttachments::class);
+        $support = $attachments->support($conversation)[$kind];
+
+        if (! $support['allowed']) {
+            throw ValidationException::withMessages(['attachment_ids' => (string) $support['reason']]);
+        }
+
+        $files = $attachments->waiting($conversation, $ids);
+        $refused = $files->reject(fn (MessageAttachment $file): bool => in_array($file->mime_type, $support['types'], true));
+
+        if ($refused->isNotEmpty()) {
+            throw ValidationException::withMessages(['attachment_ids' => sprintf(
+                'This conversation\'s channel carries %s only, so %s cannot be sent to the guest. Remove it, or attach it to an internal note.',
+                $this->typeNames($support['types']),
+                $refused->pluck('name')->join(', ', ' and '),
+            )]);
+        }
+
+        return $files;
+    }
+
+    /**
+     * "photos (JPEG or PNG) and PDFs", from a list of types.
+     *
+     * @param  list<string>  $types
+     */
+    private function typeNames(array $types): string
+    {
+        $images = array_map(
+            fn (string $type): string => mb_strtoupper(mb_substr($type, 6)),
+            array_values(array_filter($types, fn (string $type): bool => str_starts_with($type, 'image/'))),
+        );
+        $parts = [];
+
+        if ($images !== []) {
+            $parts[] = 'photos ('.collect($images)->join(', ', ' or ').')';
+        }
+
+        if (in_array('application/pdf', $types, true)) {
+            $parts[] = 'PDFs';
+        }
+
+        return $parts === [] ? 'no files' : implode(' and ', $parts);
     }
 
     /**

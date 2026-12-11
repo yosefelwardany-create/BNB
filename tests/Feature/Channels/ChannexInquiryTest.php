@@ -6,9 +6,11 @@ namespace Tests\Feature\Channels;
 
 use App\Domain\Agents\Jobs\ReplyToGuestAutomatically;
 use App\Domain\Agents\Services\AgentBriefStore;
+use App\Domain\Channels\Jobs\PreapproveInquiryAutomatically;
 use App\Domain\Channels\Models\ChannelAccount;
 use App\Domain\Channels\Models\ChannelListing;
 use App\Domain\Channels\Services\ChannelPuller;
+use App\Domain\Channels\Services\InquiryAutoApproval;
 use App\Domain\Listings\Models\Listing;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
@@ -192,6 +194,26 @@ class ChannexInquiryTest extends TestCase
 
         $this->assertSame(1, Reservation::query()->count());
         $this->assertSame(ReservationStatus::PreApproved, Reservation::query()->firstOrFail()->status);
+    }
+
+    public function test_a_new_inquiry_is_offered_to_the_agent_only_where_a_person_let_it_pre_approve(): void
+    {
+        Queue::fake([PreapproveInquiryAutomatically::class]);
+        $this->fakeChannex();
+        $this->app->make(ChannelPuller::class)->pull($this->account);
+
+        Queue::assertNotPushed(PreapproveInquiryAutomatically::class);
+
+        Reservation::query()->delete();
+        $property = $this->grey->property;
+        $property->forceFill(['settings' => [...($property->settings ?? []), 'agent' => [
+            InquiryAutoApproval::ENABLED => true,
+            InquiryAutoApproval::SINCE => now()->subDay()->toIso8601String(),
+        ]]])->save();
+        $this->app->make(ChannelPuller::class)->pull($this->account->fresh(), full: true);
+
+        $inquiry = Reservation::query()->where('external_reservation_id', 'inquiry:'.self::EVENT)->firstOrFail();
+        Queue::assertPushed(PreapproveInquiryAutomatically::class, fn (PreapproveInquiryAutomatically $job): bool => $job->reservationId === $inquiry->getKey());
     }
 
     public function test_an_inquiry_that_becomes_a_booking_stays_one_reservation(): void

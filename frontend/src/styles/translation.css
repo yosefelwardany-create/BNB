@@ -1,0 +1,108 @@
+/*
+ * Guests in the account's language, replies in theirs.
+ *
+ * Under a translated message, one quiet line says so and turns it back to
+ * what the guest wrote: small, faint, never louder than the message. On a
+ * reply bubble (lime) the line takes the bubble's own muted ink, as the
+ * bubble's other small text does.
+ *
+ * In the composer, the translation waits in its own panel, edged in sky like
+ * a thing to check, with the person's own words beneath it.
+ */
+
+.translation-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin-top: 4px;
+  color: var(--text-faint);
+}
+.bubble--out .translation-note { color: var(--forest-700); }
+:root[data-theme='dark'] .bubble--out .translation-note { color: var(--text-muted); }
+
+/* A link-weight button: the line is a note, the button only its last word. */
+.translation-note__toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.translation-note__toggle:hover { color: var(--text); }
+.bubble--out .translation-note__toggle:hover { color: var(--forest-900); }
+:root[data-theme='dark'] .bubble--out .translation-note__toggle:hover { color: var(--text); }
+.translation-note__toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Where the tags' marked words went: they are drawn on the original. A
+   header chip brings this line into view, so it can pulse like a mark. */
+.translation-note__marks {
+  flex-basis: 100%;
+  border-radius: 3px;
+  font-style: italic;
+}
+.translation-note--unavailable { font-style: italic; }
+
+/* The composer's offer, and the translation waiting to be read. */
+.reply-translation__switch { gap: 8px; }
+
+.reply-translation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--sky);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-2);
+}
+
+.reply-translation__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+textarea.reply-translation__text {
+  width: 100%;
+  min-height: 72px;
+  max-height: 30vh;
+  resize: vertical;
+}
+
+.reply-translation__original p {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reply-translation__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.reply-translation__actions .row { margin-left: auto; }
+
+/* Settings > Translation. */
+.translation-settings { max-width: 640px; }
+.translation-settings select { max-width: 100%; }

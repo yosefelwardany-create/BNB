@@ -1,7 +1,9 @@
 import { useId, type ComponentType } from 'react'
 import { CalendarDays, Check, Gauge, Plus, Puzzle, SunSnow, Telescope, Timer, Trash2 } from 'lucide-react'
-import type { StrategyDescription, StrategyExample, StrategyKey, StrategySettings } from '@/api/pricing'
+import type { StrategyDescription, StrategyExample, StrategyKey, StrategySettings, StrategyStrip } from '@/api/pricing'
 import { formatPrice, minorDigits, moneyOf, nightLabel, numberFrom, percent, WEEKDAYS } from './format'
+import type { PreviewStatus } from './PreviewStrip'
+import { StrategyNights } from './StrategyNights'
 
 /**
  * One pricing strategy as a card: an icon, its name, one plain line on what
@@ -13,6 +15,10 @@ import { formatPrice, minorDigits, moneyOf, nightLabel, numberFrom, percent, WEE
  * strategy is on so a person can see what switching it on would do. When the
  * calendar has no such night (no gap between bookings yet) it is a generic
  * example on a round amount, and says so.
+ *
+ * Under the example, the next 14 nights with this strategy alone
+ * ({@link StrategyNights}), on or off, redrawn from the live preview as the
+ * card's values are typed.
  *
  * The settings show only while the strategy is on. Every field and range is
  * the server's (`StrategyCatalogue::rules()`), which checks them again.
@@ -45,6 +51,8 @@ export function StrategyCard({
   settings,
   currency,
   example,
+  strip,
+  status,
   disabled,
   onChange,
 }: {
@@ -53,6 +61,9 @@ export function StrategyCard({
   currency: string
   /** Undefined while the preview is still being worked out. */
   example: { night: StrategyExample | null; notes: string[] } | undefined
+  /** This strategy's own 14 nights from the live preview; undefined until it arrives. */
+  strip: StrategyStrip | undefined
+  status: PreviewStatus
   disabled: boolean
   onChange: OnChange
 }) {
@@ -89,6 +100,10 @@ export function StrategyCard({
 
       <div id={`${id}-example`} className="strategy-card__example" data-testid={`strategy-example-${key}`}>
         <Example strategy={key} settings={settings} currency={currency} example={example} />
+      </div>
+
+      <div data-testid={`strategy-nights-${key}`}>
+        <StrategyNights strip={strip} enabled={enabled} status={status} />
       </div>
 
       {enabled && (

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Messaging\Services;
 
 use App\Domain\Agents\Models\ReplySuggestion;
+use App\Domain\Agents\Services\ConversationPause;
 use App\Domain\Agents\Services\ReplySuggestions;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
@@ -19,8 +20,8 @@ use Illuminate\Support\Str;
  * a bell notification that scrolls away. The flag puts it on the
  * conversation, where the inbox can filter and count it.
  *
- * It is a record of what happened, never a gate: nothing here changes what
- * the agent sends or holds.
+ * It is a record of what happened, never a gate by itself: what it does to
+ * the agent's next reply is {@see ConversationPause}'s to say.
  */
 class Handoffs
 {
@@ -35,7 +36,12 @@ class Handoffs
         $conversation->forceFill([
             'needs_human_at' => $conversation->needs_human_at ?? now(),
             'needs_human_reason' => Str::limit(trim($reason), 490),
-        ])->save();
+        ]);
+
+        // A hand-off made after a person let the agent answer this guest
+        // again is a new one, and pauses the agent for the guest again.
+        app(ConversationPause::class)->forgetLiftedHandoff($conversation);
+        $conversation->save();
 
         // Whoever picks it up gets three replies to start from, prepared in
         // the background. Queuing them changes nothing the agent sends: they

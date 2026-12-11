@@ -7,6 +7,9 @@ namespace App\Domain\Reports\Reports;
 use App\Domain\OwnerAccounting\Models\OwnerStatement;
 use App\Domain\Reports\DataObjects\ReportParameters;
 use App\Domain\Reports\DataObjects\ReportResult;
+use App\Domain\Reports\DataObjects\ReportSeries;
+use App\Domain\Reports\Support\ReportBuckets;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * What each owner earned, and what it cost them.
@@ -64,18 +67,16 @@ class OwnerProfitAndLossReport extends AbstractReport
         ];
     }
 
+    public function parameterRules(): array
+    {
+        return [
+            'owner_id' => ['sometimes', 'string', 'size:26'],
+        ];
+    }
+
     public function run(ReportParameters $parameters): ReportResult
     {
-        $statements = OwnerStatement::query()
-            ->with('owner:id,display_name')
-            ->issued()
-            ->where('period_start', '<=', $parameters->to->toDateString())
-            ->where('period_end', '>=', $parameters->from->toDateString())
-            ->when(
-                $parameters->filter('owner_id') !== null,
-                fn ($q) => $q->where('owner_id', $parameters->filter('owner_id')),
-            )
-            ->get();
+        $statements = $this->statements($parameters);
 
         $byOwner = [];
 
@@ -121,10 +122,13 @@ class OwnerProfitAndLossReport extends AbstractReport
             'expenses_total', 'net_due', 'paid_out',
         ], 0);
 
-        foreach ($byOwner as $owner) {
+        foreach ($byOwner as $ownerId => $owner) {
             $currency = $owner['currency'];
 
             $rows[] = [
+                // Not a column, so not in the export: what a click on the row
+                // drills into, and what matches it to another period.
+                'owner_id' => (string) $ownerId,
                 'owner_name' => $owner['owner_name'],
                 'statements' => $owner['statements'],
                 'nights_sold' => $owner['nights_sold'],
@@ -172,5 +176,105 @@ class OwnerProfitAndLossReport extends AbstractReport
             ],
             meta: ['currency' => $currency],
         );
+    }
+
+    public function rowKey(): array
+    {
+        return ['owner_id'];
+    }
+
+    public function directions(): array
+    {
+        // From the owner's side of the statement: what they earned is good,
+        // what was taken off it before it reached them is not.
+        return [
+            'nights_sold' => 'up',
+            'gross_revenue' => 'up',
+            'channel_commission' => 'down',
+            'payment_fees' => 'down',
+            'management_fee' => 'down',
+            'expenses_total' => 'down',
+            'net_due' => 'up',
+        ];
+    }
+
+    public function drill(): ?array
+    {
+        return [
+            'param' => 'owner_id',
+            'field' => 'owner_id',
+            'label' => 'owner_name',
+            'noun' => 'owner',
+            'plural' => 'owners',
+        ];
+    }
+
+    /**
+     * Not by property: a statement can cover every property an owner holds,
+     * and filtering those out would hide money the owner was shown.
+     */
+    public function byProperty(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Gross, net and paid out per statement month.
+     *
+     * Always by the month whatever the period, because a statement is a
+     * month's figure: drawn by the day it would put a month's earnings on its
+     * first day and nothing on the other thirty. A statement that began before
+     * the period counts in its first month, as it counts whole in the totals.
+     */
+    public function series(ReportParameters $parameters, ReportResult $result): ReportSeries
+    {
+        $buckets = ReportBuckets::monthly($parameters);
+        $currency = $this->currency();
+
+        $sums = [];
+
+        foreach ($this->statements($parameters) as $statement) {
+            $start = $buckets->startOf($statement->period_start);
+
+            $sums[$start]['gross_revenue'] = ($sums[$start]['gross_revenue'] ?? 0) + (int) $statement->gross_revenue;
+            $sums[$start]['net_due'] = ($sums[$start]['net_due'] ?? 0) + (int) $statement->net_due;
+
+            if ($statement->status === OwnerStatement::STATUS_PAID) {
+                $sums[$start]['paid_out'] = ($sums[$start]['paid_out'] ?? 0) + (int) $statement->payout_amount;
+            }
+        }
+
+        return new ReportSeries(
+            bucket: $buckets->size,
+            columns: [
+                $this->column('gross_revenue', 'Gross revenue', 'money'),
+                $this->column('net_due', 'Net due to owner', 'money'),
+                $this->column('paid_out', 'Paid out', 'money'),
+            ],
+            points: $buckets->points($sums, fn (array $sum): array => [
+                'gross_revenue' => $this->money($sum['gross_revenue'] ?? 0, $currency),
+                'net_due' => $this->money($sum['net_due'] ?? 0, $currency),
+                'paid_out' => $this->money($sum['paid_out'] ?? 0, $currency),
+            ]),
+        );
+    }
+
+    /**
+     * The issued statements the period touches.
+     *
+     * @return Collection<int, OwnerStatement>
+     */
+    private function statements(ReportParameters $parameters): Collection
+    {
+        return OwnerStatement::query()
+            ->with('owner:id,display_name')
+            ->issued()
+            ->where('period_start', '<=', $parameters->to->toDateString())
+            ->where('period_end', '>=', $parameters->from->toDateString())
+            ->when(
+                $parameters->filter('owner_id') !== null,
+                fn ($q) => $q->where('owner_id', $parameters->filter('owner_id')),
+            )
+            ->get();
     }
 }

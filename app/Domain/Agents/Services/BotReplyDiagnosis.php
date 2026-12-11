@@ -27,16 +27,31 @@ use Throwable;
  */
 class BotReplyDiagnosis
 {
+    public function __construct(private readonly ConversationPause $pauses) {}
+
     /**
+     * What stopped the bot, with whether it is paused for this guest beside
+     * it: a pause is said even when something else stopped it first, so the
+     * person reading knows it would hold the next reply too.
+     *
      * @return array{
      *     state: 'answered'|'answering'|'held'|'failed'|'blocked'|'waiting'|'nothing_to_answer',
      *     code: string,
      *     reason: string,
      *     message_id: ?string,
      *     message_at: ?string,
+     *     pause: array<string, mixed>|null,
      * }
      */
     public function explain(Conversation $conversation): array
+    {
+        return $this->gates($conversation) + ['pause' => $this->pauses->state($conversation)];
+    }
+
+    /**
+     * @return array{state: string, code: string, reason: string, message_id: ?string, message_at: ?string}
+     */
+    private function gates(Conversation $conversation): array
     {
         $conversation->loadMissing('property');
         $property = $conversation->property;
@@ -149,6 +164,17 @@ class BotReplyDiagnosis
 
         if (! $live) {
             return $this->blocked('channel_not_live', 'This conversation\'s channel is not connected for sending.', $guest);
+        }
+
+        // Last, as the reply job reads it: after drafting, once every gate
+        // above has let the reply through.
+        $paused = $this->pauses->reasons($conversation);
+
+        if ($paused !== []) {
+            return $this->blocked('paused', sprintf(
+                'The agent is paused for this guest — %s. It drafts a reply for a person to check and sends nothing until someone lets it answer again.',
+                rtrim($paused[0]['text'], '.'),
+            ), $guest);
         }
 
         return $this->result('waiting', 'waiting', 'Nothing stops the bot. It has not looked at this message yet; replies are picked up within a few minutes.', $guest);

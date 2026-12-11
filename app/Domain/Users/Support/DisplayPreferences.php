@@ -19,6 +19,10 @@ namespace App\Domain\Users\Support;
  *    order. Kept on the account rather than in the browser, so the pages
  *    somebody reaches for follow them to another device. Paths from the
  *    sidebar only; a pinned page the person may not open is simply not drawn.
+ *  - `seen_features`: the "New" labels this person has put away or whose
+ *    feature they have used. Only ever added to (see {@see seen()}), so two
+ *    tabs each putting a different label away never undo each other; the
+ *    labels themselves, and when they lapse, live in the browser.
  */
 final class DisplayPreferences
 {
@@ -40,14 +44,20 @@ final class DisplayPreferences
     /** More than this and "pinned" stops meaning "the few I use most". */
     public const MAX_PINNED = 20;
 
-    public const DEFAULTS = ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => []];
+    /** Far more labels than are ever showing; the oldest drop off first. */
+    public const MAX_SEEN = 200;
+
+    /** A label's key: a short plain name such as "inbox-translation". */
+    public const FEATURE_KEY = '/^[a-z0-9][a-z0-9-]{0,59}$/';
+
+    public const DEFAULTS = ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => [], 'seen_features' => []];
 
     /**
      * The stored choices with anything missing or unknown filled from the
      * defaults, so a client always receives every key.
      *
      * @param  array<string, mixed>|null  $stored
-     * @return array{date_style: string, clock: string, pinned_nav: list<string>}
+     * @return array{date_style: string, clock: string, pinned_nav: list<string>, seen_features: list<string>}
      */
     public static function resolve(?array $stored): array
     {
@@ -59,7 +69,26 @@ final class DisplayPreferences
             'clock' => in_array($stored['clock'] ?? null, self::CLOCKS, true)
                 ? $stored['clock'] : self::DEFAULTS['clock'],
             'pinned_nav' => self::pinned($stored['pinned_nav'] ?? []),
+            'seen_features' => self::seen($stored['seen_features'] ?? []),
         ];
+    }
+
+    /**
+     * What was seen before with the newly seen keys after it: each key once,
+     * well-formed ones only, the most recent {@see MAX_SEEN}.
+     *
+     * @return list<string>
+     */
+    public static function seen(mixed $before, mixed $added = []): array
+    {
+        $keys = array_merge(is_array($before) ? $before : [], is_array($added) ? $added : []);
+
+        $valid = array_values(array_unique(array_filter(
+            $keys,
+            static fn (mixed $key): bool => is_string($key) && preg_match(self::FEATURE_KEY, $key) === 1,
+        )));
+
+        return array_slice($valid, -self::MAX_SEEN);
     }
 
     /**

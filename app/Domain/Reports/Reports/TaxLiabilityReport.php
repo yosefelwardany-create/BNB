@@ -6,7 +6,10 @@ namespace App\Domain\Reports\Reports;
 
 use App\Domain\Reports\DataObjects\ReportParameters;
 use App\Domain\Reports\DataObjects\ReportResult;
+use App\Domain\Reports\DataObjects\ReportSeries;
+use App\Domain\Reports\Support\ReportBuckets;
 use App\Domain\Reservations\Enums\ReservationStatus;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -23,6 +26,18 @@ use Illuminate\Support\Facades\DB;
  */
 class TaxLiabilityReport extends AbstractReport
 {
+    /**
+     * Who collected the tax, added up.
+     *
+     * A channel that collects the guest's money and remits the tax itself.
+     * `collects_payment` is the fact that decides it. Shared by the report and
+     * its series, so the chart splits the money exactly as the table does.
+     */
+    private const SPLIT = 'count(distinct r.id) as bookings, '
+        .'sum(rc.amount) as total_charged, '
+        .'sum(case when ca.collects_payment then rc.amount else 0 end) as by_channel, '
+        .'sum(case when ca.collects_payment then 0 else rc.amount end) as by_us';
+
     public function key(): string
     {
         return 'tax_liability';
@@ -66,33 +81,12 @@ class TaxLiabilityReport extends AbstractReport
     {
         $currency = $this->currency();
 
-        // By stay date rather than booking date: a tax return covers nights
-        // that happened, not deposits that were taken.
-        $rows = DB::table('reservation_charges as rc')
-            ->join('reservations as r', 'r.id', '=', 'rc.reservation_id')
-            ->leftJoin('tax_rules as t', 't.id', '=', 'rc.tax_rule_id')
-            ->leftJoin('channel_accounts as ca', 'ca.id', '=', 'r.channel_account_id')
-            ->where('rc.organization_id', $this->organizationId())
-            ->where('rc.kind', 'tax')
-            ->whereIn('r.status', ReservationStatus::revenueValues())
-            ->whereBetween('r.check_in_date', [
-                $parameters->from->toDateString(),
-                $parameters->to->toDateString(),
-            ])
-            ->when(
-                $parameters->propertyIds() !== [],
-                fn ($q) => $q->whereIn('r.property_id', $parameters->propertyIds()),
-            )
+        $rows = $this->charges($parameters)
             ->groupBy('t.id', 't.name', 't.code', 't.country_code', 't.region', 't.city', 't.remittance_reference')
             ->selectRaw(
                 't.name as tax_name, t.code as tax_code, '
                 .'t.country_code, t.region, t.city, t.remittance_reference, '
-                .'count(distinct r.id) as bookings, '
-                .'sum(rc.amount) as total_charged, '
-                // A channel that collects the guest's money and remits the tax
-                // itself. `collects_payment` is the fact that decides it.
-                .'sum(case when ca.collects_payment then rc.amount else 0 end) as by_channel, '
-                .'sum(case when ca.collects_payment then 0 else rc.amount end) as by_us'
+                .self::SPLIT
             )
             ->orderByDesc('total_charged')
             ->get();
@@ -144,5 +138,69 @@ class TaxLiabilityReport extends AbstractReport
             ],
             meta: ['currency' => $currency],
         );
+    }
+
+    public function rowKey(): array
+    {
+        return ['tax_name', 'tax_code', 'jurisdiction'];
+    }
+
+    /**
+     * Tax charged per day, week or month of arrival, split by who collected it.
+     */
+    public function series(ReportParameters $parameters, ReportResult $result): ReportSeries
+    {
+        $buckets = ReportBuckets::for($parameters);
+        $currency = (string) ($result->meta['currency'] ?? $this->currency());
+        $bucket = $buckets->sql('r.check_in_date');
+
+        $sums = $this->charges($parameters)
+            ->selectRaw("{$bucket} as bucket_start, ".self::SPLIT)
+            ->groupByRaw($bucket)
+            ->get()
+            ->keyBy(fn (object $row): string => (string) $row->bucket_start)
+            ->map(fn (object $row): array => (array) $row)
+            ->all();
+
+        return new ReportSeries(
+            bucket: $buckets->size,
+            columns: [
+                $this->column('collected_by_us', 'We collected', 'money'),
+                $this->column('collected_by_channel', 'Channel collected', 'money'),
+                $this->column('total_charged', 'Total charged', 'money'),
+                $this->column('bookings', 'Bookings', 'integer'),
+            ],
+            points: $buckets->points($sums, fn (array $sum): array => [
+                'collected_by_us' => $this->money($sum['by_us'] ?? 0, $currency),
+                'collected_by_channel' => $this->money($sum['by_channel'] ?? 0, $currency),
+                'total_charged' => $this->money($sum['total_charged'] ?? 0, $currency),
+                'bookings' => (int) ($sum['bookings'] ?? 0),
+            ]),
+        );
+    }
+
+    /**
+     * The tax charges the report covers, before they are grouped.
+     *
+     * By stay date rather than booking date: a tax return covers nights that
+     * happened, not deposits that were taken.
+     */
+    private function charges(ReportParameters $parameters): Builder
+    {
+        return DB::table('reservation_charges as rc')
+            ->join('reservations as r', 'r.id', '=', 'rc.reservation_id')
+            ->leftJoin('tax_rules as t', 't.id', '=', 'rc.tax_rule_id')
+            ->leftJoin('channel_accounts as ca', 'ca.id', '=', 'r.channel_account_id')
+            ->where('rc.organization_id', $this->organizationId())
+            ->where('rc.kind', 'tax')
+            ->whereIn('r.status', ReservationStatus::revenueValues())
+            ->whereBetween('r.check_in_date', [
+                $parameters->from->toDateString(),
+                $parameters->to->toDateString(),
+            ])
+            ->when(
+                $parameters->propertyIds() !== [],
+                fn ($q) => $q->whereIn('r.property_id', $parameters->propertyIds()),
+            );
     }
 }

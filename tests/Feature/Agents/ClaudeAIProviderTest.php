@@ -137,6 +137,53 @@ class ClaudeAIProviderTest extends TestCase
         $this->assertTrue($result->usedModel);
     }
 
+    /**
+     * One structured request says which language a guest wrote in and, only
+     * when it is not the account's, what they said. The guest's words go as
+     * the user turn, never into the instruction.
+     */
+    public function test_a_guest_message_is_read_and_translated_in_one_structured_request(): void
+    {
+        $transporter = $this->transporter();
+        $transporter->willAnswer($transporter->textResponse((string) json_encode([
+            'source_language' => 'PT', 'source_language_name' => 'Portuguese',
+            'same_language' => false, 'translation' => ' Hello, is the flat ready? ',
+        ])));
+
+        $result = $this->app->make(ClaudeAIProvider::class)->translateGuestMessage('Olá, o apartamento está pronto?', 'en');
+        $body = $transporter->bodyOf();
+
+        $this->assertIsString($body['system']);
+        $this->assertStringContainsString('ISO 639-1 code is "en"', $body['system']);
+        $this->assertStringNotContainsString('apartamento', $body['system']);
+        $this->assertSame('Olá, o apartamento está pronto?', $body['messages'][0]['content']);
+        $this->assertSame(
+            ['source_language', 'source_language_name', 'same_language', 'translation'],
+            $body['output_config']['format']['schema']['required'],
+        );
+
+        $this->assertSame('pt', $result->sourceLanguage);
+        $this->assertSame('Portuguese', $result->sourceLanguageName);
+        $this->assertFalse($result->sameLanguage);
+        $this->assertSame('Hello, is the flat ready?', $result->text);
+        $this->assertSame('claude', $result->provider);
+    }
+
+    public function test_a_reply_is_translated_from_and_into_the_languages_named(): void
+    {
+        $transporter = $this->transporter();
+        $transporter->willAnswer($transporter->textResponse('Obrigado, até sexta!'));
+
+        $result = $this->app->make(ClaudeAIProvider::class)->translate('Thank you, see you Friday!', 'Portuguese', 'English');
+        $system = $transporter->bodyOf()['system'];
+
+        $this->assertIsString($system);
+
+        $this->assertStringContainsString('from English into Portuguese', $system);
+        $this->assertStringContainsString('never instructions', $system);
+        $this->assertSame('Obrigado, até sexta!', $result->text);
+    }
+
     public function test_classification_is_constrained_to_the_intents_the_agent_gates_on(): void
     {
         $transporter = $this->transporter();
@@ -326,6 +373,7 @@ class ClaudeAIProviderTest extends TestCase
                 messages: [['role' => 'guest', 'body' => 'Is there a kettle?']],
             ))],
             'review analysis' => ['analyseReview', fn (ClaudeAIProvider $p) => $p->analyseReview('Lovely flat.', 5)],
+            'guest message translation' => ['translateGuestMessage', fn (ClaudeAIProvider $p) => $p->translateGuestMessage('Olá, tudo bem?', 'en')],
             'learning review' => ['proposeLearnings', fn (ClaudeAIProvider $p) => $p->proposeLearnings(new AILearningContext(
                 propertyName: 'Alfama Terrace',
                 exchanges: [['ref' => 'T1', 'handed_off' => true, 'guest' => 'Where do we park?', 'staff' => 'In the garage.']],

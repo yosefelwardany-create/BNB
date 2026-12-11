@@ -28,4 +28,10 @@
 @import './drafts.css';
 @import './guests-and-pins.css';
 @import './pricing.css';
+@import './pricing-nights.css';
+@import './translation.css';
+@import './report-viz.css';
+@import './inbox-agent.css';
+@import './attachments.css';
+@import './new-badge.css';
 @import './motion.css';

@@ -12,6 +12,7 @@ use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Users\Support\PermissionRegistry;
 use App\Domain\Users\Support\RoleRegistry;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -105,6 +106,10 @@ class PricingApiTest extends TestCase
 
     public function test_a_manager_saves_settings_but_saving_never_turns_automatic_on(): void
     {
+        // A Tuesday: the first night is then a weeknight, so the weekend
+        // premium below does not add to the decay on a Friday or Saturday run.
+        $this->travelTo(CarbonImmutable::parse('2026-12-15 12:00:00', 'UTC'));
+
         $manager = $this->createUser($this->organization, [RoleRegistry::PROPERTY_MANAGER]);
         $this->actingAsUser($manager, $this->organization);
 

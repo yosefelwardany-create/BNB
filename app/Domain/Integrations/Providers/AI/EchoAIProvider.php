@@ -11,6 +11,8 @@ use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\DataObjects\AIReplySuggestions;
+use App\Domain\Integrations\DataObjects\AITranslation;
+use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 use App\Domain\Integrations\Support\StaffAnswerPatterns;
 use Illuminate\Support\Str;
 
@@ -198,6 +200,18 @@ class EchoAIProvider implements AIProviderInterface
             provider: $this->key(),
             model: 'heuristic-v1',
             finishReason: 'stop',
+        );
+    }
+
+    /**
+     * Declined. Keywords cannot tell Portuguese from Spanish, let alone
+     * translate either, and a guess shown under "Translated from" would be
+     * the one thing the inbox must never do: put words in a guest's mouth.
+     */
+    public function translateGuestMessage(string $text, string $targetLanguage): AITranslation
+    {
+        throw new AIProviderUnavailableException(
+            'No language model is configured, so guest messages are not translated. Set AI_DEFAULT_PROVIDER to use one.',
         );
     }
 

@@ -14,6 +14,8 @@ import { useSlideBetween } from '@/lib/slide'
 import { ChevronRight, GripVertical, Menu, PanelLeftClose, Pin, Search } from 'lucide-react'
 import { arrange, moveBy, pin, unpin } from '@/lib/pinnedNav'
 import { BrandMark } from '@/components/BrandMark'
+import { NewBadge } from '@/components/NewBadge'
+import { useNewFeature, type NewFeatureKey } from '@/lib/newFeatures'
 import { CommandPalette, type Command } from '@/components/CommandPalette'
 import { useCommandPaletteShortcut } from '@/lib/shortcuts'
 import { NotificationBell } from '@/components/NotificationBell'
@@ -35,6 +37,8 @@ export interface ShellNavItem {
   end?: boolean
   /** A count that wants somebody's attention, such as chats the agent handed over. */
   badge?: { count: number; label: string }
+  /** A "New" label beside it, while that feature is new to this person. */
+  isNew?: NewFeatureKey
   /**
    * Get the screen ready before it is opened: its code always, its first
    * request too when `withData` is set. Called on hover and focus.
@@ -134,6 +138,8 @@ export function Shell({
 }) {
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(readCollapsed)
+  // Pinning is new: a line saying how, until the first pin or until put away.
+  const pinHint = useNewFeature('pinned-nav')
   const [folded, setFolded] = useState(readFolded)
 
   /**
@@ -230,6 +236,7 @@ export function Shell({
     } else {
       pins.onChange(pin(pins.paths, item.to))
       setSaid(`${item.label} pinned to the top.`)
+      pinHint.markSeen()
     }
   }
 
@@ -347,6 +354,13 @@ export function Shell({
         </div>
 
         {account}
+
+        {pins !== undefined && pinned.length === 0 && pinHint.show && !collapsed && (
+          <p className="sidebar__hint">
+            <Pin size={12} aria-hidden /> Keep the pages you use most at the top: hover one and press its pin.
+            <NewBadge feature="pinned-nav" />
+          </p>
+        )}
 
         {pinned.length > 0 && (
           <div className="sidebar__pinned">
@@ -559,6 +573,7 @@ function SidebarLink({
           {isActive && <NavPill id={pill} />}
           <Icon size={18} className="nav-link__icon" aria-hidden />
           <span className="nav-link__label">{item.label}</span>
+          {item.isNew !== undefined && <NewBadge feature={item.isNew} className="nav-link__new" />}
           {item.badge !== undefined && item.badge.count > 0 && (
             <span className="nav-link__badge" title={item.badge.label} aria-label={item.badge.label}>
               {item.badge.count > 99 ? '99+' : item.badge.count}

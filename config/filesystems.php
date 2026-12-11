@@ -75,6 +75,37 @@ return [
             'report' => false,
         ],
 
+        /*
+         * Photos and files on guest messages: a guest's passport, a payment
+         * screenshot, the house manual a person attaches to a reply.
+         *
+         * Never the `media` disk above, whose R2 bucket is public by link.
+         * This one is private and has no `url`: a file is read back only
+         * through the inbox's endpoint, after it checks the organisation,
+         * `messages.view` and the person's properties. ATTACHMENTS_DISK=r2
+         * (or s3) with a private ATTACHMENTS_BUCKET keeps them across deploys;
+         * the R2 key, secret and endpoint are reused unless their own are set.
+         * Local otherwise, which a deploy wipes, and the composer says so.
+         */
+        'attachments' => in_array(env('ATTACHMENTS_DISK', 'local'), ['r2', 's3'], true) ? [
+            'driver' => 's3',
+            'key' => env('ATTACHMENTS_ACCESS_KEY_ID') ?: env('R2_ACCESS_KEY_ID'),
+            'secret' => env('ATTACHMENTS_SECRET_ACCESS_KEY') ?: env('R2_SECRET_ACCESS_KEY'),
+            'region' => env('ATTACHMENTS_REGION') ?: 'auto',
+            'bucket' => env('ATTACHMENTS_BUCKET'),
+            'endpoint' => env('ATTACHMENTS_ENDPOINT') ?: env('R2_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            'visibility' => 'private',
+            'throw' => false,
+            'report' => false,
+        ] : [
+            'driver' => 'local',
+            'root' => storage_path('app/private/message-attachments'),
+            'visibility' => 'private',
+            'throw' => false,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

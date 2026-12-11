@@ -141,6 +141,7 @@ class CalendarController extends Controller
             // nights up to the day before its end, so it is given the day
             // after the last one shown.
             $rates = $this->pricing->rateCalendar($listing, $from, $to->addDay(), window: $window);
+            $pricing = $window->pricing($listing);
 
             $rows[] = [
                 'listing_id' => $listing->getKey(),
@@ -154,6 +155,14 @@ class CalendarController extends Controller
                 'property_name' => $listing->property?->displayName(),
                 'timezone' => $listing->property?->timezone,
                 'currency' => $listing->currency,
+                // The property's minimum nightly price in this listing's
+                // currency (null when none, or when the listing is sold in
+                // another currency and so not clamped), and whether automatic
+                // pricing is on: a night's manual price is changed or removed
+                // on the spot from the grid, and the editor says both before
+                // the server has to refuse anything.
+                'floor' => $pricing?->floorIn($listing->currency)?->minorUnits,
+                'automatic_pricing' => $pricing?->isAutomatic() === true,
                 'inventory_scope' => $listing->inventoryScope(),
                 'days' => array_map(fn (DayAvailability $d): array => $d->toArray() + [
                     'rate' => isset($rates[$d->date]) ? $rates[$d->date]->minorUnits : null,

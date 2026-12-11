@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { api } from '@/api/client'
 import { reservationsQuery } from '@/api/queries'
 import type { AgentHubEntry, Reservation } from '@/api/types'
+import { NewBadge } from '@/components/NewBadge'
 import { Chip } from '@/components/Chip'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { ReservationAgentChat } from '@/components/reservations/ReservationAgentChat'
@@ -282,7 +283,9 @@ export function ReservationsPage() {
     <>
       <div className="page-header">
         <div>
-          <h1>Reservations</h1>
+          <h1>
+            Reservations <NewBadge feature="reservation-cards" />
+          </h1>
           <div className="page-header__subtitle">
             {meta ? `${meta.total} booking(s)` : 'Loading…'}
           </div>

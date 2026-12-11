@@ -15,7 +15,10 @@ namespace App\Domain\Integrations\DataObjects;
 final class OutboundMessage
 {
     /**
-     * @param  list<array{url?: string, path?: string, name: string, mime_type?: string}>  $attachments
+     * Each attachment has a `name`, a `mime_type` and its `contents`: a string,
+     * or a callable that reads the bytes when the transport sends them.
+     *
+     * @param  list<array<string, mixed>>  $attachments  files to carry
      * @param  array<string, mixed>  $context  Transport-specific routing hints — a
      *                                         channel thread id, a reservation reference.
      */

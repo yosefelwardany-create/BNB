@@ -5,6 +5,8 @@ import type { Money } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { formatMoney } from '@/lib/format'
 import { formatPrice, moneyOf, nightLabel, percent, PREVIEW_SPANS, weekday, type PreviewSpan } from './format'
+import { ManualPriceButton } from './ManualPriceEditor'
+import { nightKey, type ManualPriceFailure, type ManualPriceTarget } from './manualPrices'
 
 /**
  * The live preview: the coming nights' base rate against what they would be
@@ -20,9 +22,23 @@ import { formatPrice, moneyOf, nightLabel, percent, PREVIEW_SPANS, weekday, type
  * The text alternative is a summary sentence (read out as it changes) and a
  * night-by-night table one click away. The page's 30-night table below shows
  * the saved settings.
+ *
+ * A night with a manual price can be changed or cleared from here for
+ * whoever may edit the calendar: its diamond under the chart and its row in
+ * the table open the manual price editor, and so does clicking its column.
  */
 
 export type PreviewStatus = 'loading' | 'ready' | 'updating' | 'invalid' | 'error'
+
+/** What the preview and the 30-night table need to offer a night's manual price editor. */
+export interface ManualPriceControls {
+  /** The night's editor target, or null when it has no manual price (or one is on its way). */
+  targetFor: (night: PricingNight) => ManualPriceTarget | null
+  open: (target: ManualPriceTarget, anchor: HTMLElement | SVGElement) => void
+  /** The night whose editor is open. */
+  openKey: string | null
+  failureFor: (listingId: string, date: string) => ManualPriceFailure | null
+}
 
 export function PreviewStrip({
   nights,
@@ -32,6 +48,7 @@ export function PreviewStrip({
   message,
   modeNote,
   notes,
+  manual,
   onSpan,
 }: {
   nights: PricingNight[] | undefined
@@ -41,6 +58,8 @@ export function PreviewStrip({
   message: string | null
   modeNote: string
   notes: string[]
+  /** Absent for somebody who may not change the calendar. */
+  manual?: ManualPriceControls
   onSpan: (span: PreviewSpan) => void
 }) {
   const id = useId()
@@ -89,7 +108,7 @@ export function PreviewStrip({
         ) : shown.length === 0 ? (
           <div className="pricing-preview__placeholder faint">No listing to preview for this property.</div>
         ) : (
-          <Chart nights={shown} floor={floor} stale={status === 'invalid' || status === 'error'} />
+          <Chart nights={shown} floor={floor} stale={status === 'invalid' || status === 'error'} manual={manual} />
         )}
 
         {notes.map((note) => (
@@ -98,13 +117,23 @@ export function PreviewStrip({
           </div>
         ))}
 
-        {shown.length > 0 && <NightByNight nights={shown} />}
+        {shown.length > 0 && <NightByNight nights={shown} manual={manual} />}
       </div>
     </section>
   )
 }
 
-function Chart({ nights, floor, stale }: { nights: PricingNight[]; floor: Money | null; stale: boolean }) {
+function Chart({
+  nights,
+  floor,
+  stale,
+  manual,
+}: {
+  nights: PricingNight[]
+  floor: Money | null
+  stale: boolean
+  manual: ManualPriceControls | undefined
+}) {
   const id = useId()
   const currency = nights[0]?.base.currency ?? floor?.currency ?? 'EUR'
   const values = nights.flatMap((night) => [night.base.amount, night.final.amount])
@@ -163,6 +192,9 @@ function Chart({ nights, floor, stale }: { nights: PricingNight[]; floor: Money 
             const to = y(night.final.amount)
             const kind = kindOf(night)
 
+            // A removed manual price has no number until the server answers.
+            if (night.pending === 'clear') return null
+
             return (
               <g key={night.date} className={`pc-night pc-night--${kind}`} data-kind={kind}>
                 {from !== to && <rect className="pc-change" x={index * 10 + 2} width={6} y={Math.min(from, to)} height={Math.abs(to - from)} />}
@@ -171,22 +203,50 @@ function Chart({ nights, floor, stale }: { nights: PricingNight[]; floor: Money 
             )
           })}
           <path className="pc-base" d={base} vectorEffect="non-scaling-stroke" />
-          {nights.map((night, index) => (
-            <rect key={`t${night.date}`} className="pc-hit" x={index * 10} y={0} width={10} height={100}>
-              <title>{describeNight(night)}</title>
-            </rect>
-          ))}
+          {nights.map((night, index) => {
+            const target = manual?.targetFor(night) ?? null
+
+            return (
+              <rect
+                key={`t${night.date}`}
+                className={`pc-hit${target !== null ? ' pc-hit--editable' : ''}`}
+                x={index * 10}
+                y={0}
+                width={10}
+                height={100}
+                // The keyboard's way in is the diamond under the chart.
+                onClick={target === null || manual === undefined ? undefined : (event) => manual.open(target, event.currentTarget)}
+              >
+                <title>{`${describeNight(night)}${target !== null ? ' · click to change or remove the manual price' : ''}`}</title>
+              </rect>
+            )
+          })}
         </svg>
       </div>
 
-      <div className="pricing-chart__row" style={{ gridTemplateColumns: `repeat(${nights.length}, minmax(0, 1fr))` }} aria-hidden="true">
-        {nights.map((night) => (
-          <span key={night.date} className="pricing-chart__marks">
-            {!night.available && <span className="pc-mark pc-mark--booked" />}
-            {night.override !== null && <span className="pc-mark pc-mark--override" />}
-            {night.floor_applied && <span className="pc-mark pc-mark--floor" />}
-          </span>
-        ))}
+      <div className="pricing-chart__row" style={{ gridTemplateColumns: `repeat(${nights.length}, minmax(0, 1fr))` }}>
+        {nights.map((night) => {
+          const target = manual?.targetFor(night) ?? null
+
+          return (
+            <span key={night.date} className="pricing-chart__marks">
+              {!night.available && <span className="pc-mark pc-mark--booked" aria-hidden="true" />}
+              {target !== null && manual !== undefined ? (
+                <ManualPriceButton
+                  target={target}
+                  open={manual.openKey === nightKey(target.listingId, target.date)}
+                  className="pc-mark-button"
+                  onOpen={manual.open}
+                >
+                  <span className="pc-mark pc-mark--override" aria-hidden="true" />
+                </ManualPriceButton>
+              ) : (
+                night.override !== null && <span className="pc-mark pc-mark--override" aria-hidden="true" />
+              )}
+              {night.floor_applied && <span className="pc-mark pc-mark--floor" aria-hidden="true" />}
+            </span>
+          )
+        })}
       </div>
       <div className="pricing-chart__row pricing-chart__dates" style={{ gridTemplateColumns: `repeat(${nights.length}, minmax(0, 1fr))` }} aria-hidden="true">
         {nights.map((night, index) => (
@@ -266,7 +326,7 @@ function summarise(nights: PricingNight[]): string {
   return sentence
 }
 
-function NightByNight({ nights }: { nights: PricingNight[] }) {
+function NightByNight({ nights, manual }: { nights: PricingNight[]; manual: ManualPriceControls | undefined }) {
   return (
     <details className="pricing-preview__details">
       <summary>Night by night</summary>
@@ -281,24 +341,50 @@ function NightByNight({ nights }: { nights: PricingNight[] }) {
             </tr>
           </thead>
           <tbody>
-            {nights.map((night) => (
-              <tr key={night.date}>
-                <td>{nightLabel(night.date)}</td>
-                <td className="numeric">{formatMoney(night.base)}</td>
-                <td className="numeric">
-                  <strong>{formatMoney(night.final)}</strong>
-                  {night.adjustment_basis_points !== 0 && <span className="faint small"> {percent(night.adjustment_basis_points)}</span>}
-                </td>
-                <td className="small">
-                  <span className="row wrap" style={{ gap: 4 }}>
-                    {night.strategies.map((strategy) => `${strategy.label} ${percent(strategy.basis_points)}`).join(' · ')}
-                    {night.override !== null && <Chip label="Manual price" colour="amber" />}
-                    {!night.available && <Chip label="Booked or closed" colour="slate" />}
-                    {night.floor_applied && <Chip label="At floor" colour="rose" />}
-                  </span>
-                </td>
-              </tr>
-            ))}
+            {nights.map((night) => {
+              const target = manual?.targetFor(night) ?? null
+              const failure = manual?.failureFor(night.listing_id, night.date) ?? null
+
+              return (
+                <tr key={night.date}>
+                  <td>{nightLabel(night.date)}</td>
+                  <td className="numeric">{formatMoney(night.base)}</td>
+                  <td className="numeric">
+                    {night.pending === 'clear' ? (
+                      <span className="faint small">Back to the rules…</span>
+                    ) : (
+                      <>
+                        <strong>{formatMoney(night.final)}</strong>
+                        {night.adjustment_basis_points !== 0 && <span className="faint small"> {percent(night.adjustment_basis_points)}</span>}
+                        {night.pending === 'set' && <div className="faint small">Saving…</div>}
+                      </>
+                    )}
+                  </td>
+                  <td className="small">
+                    <span className="row wrap" style={{ gap: 4 }}>
+                      {night.strategies.map((strategy) => `${strategy.label} ${percent(strategy.basis_points)}`).join(' · ')}
+                      {target !== null && manual !== undefined ? (
+                        <ManualPriceButton
+                          target={target}
+                          open={manual.openKey === nightKey(target.listingId, target.date)}
+                          onOpen={manual.open}
+                        />
+                      ) : (
+                        night.override !== null && <Chip label="Manual price" colour="amber" />
+                      )}
+                      {!night.available && <Chip label="Booked or closed" colour="slate" />}
+                      {night.floor_applied && <Chip label="At floor" colour="rose" />}
+                    </span>
+                    {failure !== null && (
+                      <p className="manual-price-failure" role="alert">
+                        {failure.change.amount === null ? 'Not removed: ' : 'Not saved: '}
+                        {failure.message}
+                      </p>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>

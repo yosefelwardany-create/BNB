@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/api/client'
 import type { ApiKey, Paginated, WebhookDelivery, WebhookEndpoint } from '@/api/types'
+import { NewBadge } from '@/components/NewBadge'
 import { Chip } from '@/components/Chip'
 import { CurrenciesPanel } from '@/components/CurrenciesPanel'
 import { QueryState } from '@/components/QueryState'
@@ -9,10 +10,11 @@ import { MfaPanel } from '@/components/MfaPanel'
 import { DisplayPanel } from '@/components/DisplayPanel'
 import { ProfilePanel } from '@/components/ProfilePanel'
 import { TeamPanel } from '@/components/TeamPanel'
+import { TranslationPanel } from '@/components/TranslationPanel'
 import { useAuth } from '@/lib/auth'
 import { formatMoment } from '@/lib/datetime'
 
-export type Tab = 'account' | 'display' | 'currencies' | 'security' | 'team' | 'keys' | 'webhooks'
+export type Tab = 'account' | 'display' | 'currencies' | 'translation' | 'security' | 'team' | 'keys' | 'webhooks'
 
 /**
  * Developer settings.
@@ -36,6 +38,9 @@ export function SettingsPage({ initialTab }: { initialTab?: Tab } = {}) {
     // The account's currencies and exchange rates. An account setting, so
     // gated like the others on the account's own settings permission.
     { key: 'currencies', label: 'Currencies', visible: can('organization.view') },
+    // Which language the inbox reads guests in. An account setting, read by
+    // anybody who reads the inbox as well.
+    { key: 'translation', label: 'Translation', visible: canAny(['organization.view', 'messages.view']) },
     { key: 'security', label: 'Your security', visible: true },
     // Who is in the account and what each of them sees.
     { key: 'team', label: 'Team', visible: can('users.view') },
@@ -72,7 +77,8 @@ export function SettingsPage({ initialTab }: { initialTab?: Tab } = {}) {
           </div>
         </div>
 
-        <div className="row">
+        {/* Wraps: an admin's eight tabs are wider than a phone. */}
+        <div className="row wrap">
           {visible.map((option) => (
             <button
               key={option.key}
@@ -81,6 +87,7 @@ export function SettingsPage({ initialTab }: { initialTab?: Tab } = {}) {
               onClick={() => setTab(option.key)}
             >
               {option.label}
+              {option.key === 'translation' && <NewBadge feature="inbox-translation" />}
             </button>
           ))}
         </div>
@@ -89,6 +96,7 @@ export function SettingsPage({ initialTab }: { initialTab?: Tab } = {}) {
       {tab === 'account' && <ProfilePanel />}
       {tab === 'display' && <DisplayPanel />}
       {tab === 'currencies' && <CurrenciesPanel />}
+      {tab === 'translation' && <TranslationPanel />}
       {tab === 'security' && <MfaPanel />}
       {tab === 'team' && <TeamPanel />}
       {tab === 'keys' && <ApiKeysTab />}

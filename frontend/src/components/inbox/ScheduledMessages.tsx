@@ -155,6 +155,11 @@ export function GhostBubbles({
             ) : (
               <>
                 <div className="bubble__body">{item.body}</div>
+                {item.translation != null && (
+                  <div className="translation-note small" title={item.translation.original}>
+                    Goes in {item.translation.target_language_name ?? 'the guest’s language'}, translated from what you wrote
+                  </div>
+                )}
                 <div className="row row--between mt-1 wrap small">
                   <span className="faint">
                     {failed ? 'Was due' : 'Sends'} <time dateTime={item.send_at}>{formatMoment(item.send_at, { timeZone })}</time>

@@ -14,7 +14,7 @@ import {
   type CurrenciesResponse,
   type DisplayRate,
 } from '@/api/currencies'
-import type { CalendarDay, CalendarRow as CalendarListing } from '@/api/types'
+import type { CalendarDay, CalendarResponse, CalendarRow as CalendarListing } from '@/api/types'
 import { GridSkeleton, QueryState } from '@/components/QueryState'
 import { RecordDialog } from '@/components/RecordDialog'
 import { Segmented } from '@/components/Segmented'
@@ -25,6 +25,9 @@ import { addCalendarDays, dateInTimezone, formatDateRange, toDateInput } from '@
 import { useAuth } from '@/lib/auth'
 import { usePropertyOptions } from '@/lib/options'
 import { useWindowRows } from '@/lib/virtual'
+import { nightLabel } from './pricing/format'
+import { ManualPriceButton, ManualPriceEditor } from './pricing/ManualPriceEditor'
+import { cachePatch, useManualPrices, type ManualPriceTarget } from './pricing/manualPrices'
 
 const NO_LISTINGS: CalendarListing[] = []
 const NO_RATES: DisplayRate[] = []
@@ -210,6 +213,45 @@ export function CalendarPage() {
       rule('is_blocked', 'Closed to sale (stop sell)', 'Nobody may book these nights, whatever is free.'),
     ]
   }, [query.data, displayCurrency])
+
+  /*
+   * A night's manual price, changed or removed on the spot from its cell.
+   *
+   * The same edit as "Change nights" for one night, through the same
+   * endpoint, so the floor, the permissions and the channel push are the
+   * calendar's own. The server also wants `listings.update` for it, so the
+   * control is only offered with both. The cell changes at once and is put
+   * back if the server refuses, with the reason above the grid.
+   */
+  const canSetManual = can('calendar.update') && can('listings.update')
+  const manualPrices = useManualPrices({
+    patches: [
+      cachePatch<CalendarResponse>(['calendar'], (cached, { target, amount }) => ({
+        ...cached,
+        listings: cached.listings.map((row) =>
+          row.listing_id !== target.listingId
+            ? row
+            : {
+                ...row,
+                days: row.days.map((day): CalendarDay => {
+                  if (day.date !== target.date) return day
+                  // A manual price is what the night is sent; a removed one has
+                  // no price until the server says what the rules make it.
+                  return amount === null
+                    ? { ...day, rate_override: null, pending: 'clear' }
+                    : { ...day, rate_override: amount, rate: amount, pending: 'set' }
+                }),
+              },
+        ),
+      })),
+    ],
+    refresh: [['calendar'], ['pricing-property'], ['pricing-draft-preview']],
+  })
+  const [editingPrice, setEditingPrice] = useState<{ target: ManualPriceTarget; anchor: HTMLElement } | null>(null)
+  const editManualPrice = useCallback(
+    (target: ManualPriceTarget, anchor: HTMLElement) => setEditingPrice({ target, anchor }),
+    [],
+  )
 
   const changeNights = useMutation({
     mutationFn: (values: RecordValues) => {
@@ -430,6 +472,32 @@ export function CalendarPage() {
         </p>
       )}
 
+      {manualPrices.failure !== null && (
+        <div className="notice notice--error mb-3 row row--between" role="alert">
+          <span>
+            {manualPrices.failure.change.amount === null ? 'The manual price was not removed' : 'The manual price was not saved'}{' '}
+            for {manualPrices.failure.change.target.listingName ?? 'the listing'} on {nightLabel(manualPrices.failure.change.target.date)}:{' '}
+            {manualPrices.failure.message}
+          </span>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={manualPrices.dismiss}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {editingPrice !== null && (
+        <ManualPriceEditor
+          key={`${editingPrice.target.listingId}|${editingPrice.target.date}`}
+          target={editingPrice.target}
+          anchor={editingPrice.anchor}
+          onClose={() => setEditingPrice(null)}
+          onSubmit={(amount) => {
+            manualPrices.change({ target: editingPrice.target, amount })
+            setEditingPrice(null)
+          }}
+        />
+      )}
+
       <div className="card">
         <QueryState
           isLoading={query.isLoading}
@@ -481,6 +549,8 @@ export function CalendarPage() {
                       occupants={occupants}
                       displayCurrency={displayCurrency}
                       displayRates={displayRates}
+                      onEditManualPrice={canSetManual ? editManualPrice : undefined}
+                      editingDate={editingPrice?.target.listingId === row.listing_id ? editingPrice.target.date : null}
                     />
                   )
                 })}
@@ -611,6 +681,8 @@ const ListingRow = memo(function ListingRow({
   occupants,
   displayCurrency,
   displayRates,
+  onEditManualPrice,
+  editingDate,
 }: {
   index: number
   measure: (element: Element | null) => void
@@ -620,6 +692,10 @@ const ListingRow = memo(function ListingRow({
   occupants: Map<string, Occupant>
   displayCurrency: string | null
   displayRates: DisplayRate[]
+  /** Absent for somebody who may not change the calendar's prices. */
+  onEditManualPrice?: (target: ManualPriceTarget, anchor: HTMLElement) => void
+  /** The night of this listing whose manual price editor is open. */
+  editingDate: string | null
 }) {
   const byDate = new Map(row.days.map((day) => [day.date, day]))
   const converting = displayCurrency !== null && displayCurrency !== row.currency
@@ -714,13 +790,41 @@ const ListingRow = memo(function ListingRow({
                   )
                   : '●'
                 : day?.source_available === false ? '×' : ''}
-            {typeof day?.rate === 'number' && (
+            {day?.pending === 'clear' ? (
+              <span className="calendar__price calendar__price--pending" title="Back to the pricing rules…">…</span>
+            ) : typeof day?.rate === 'number' && day.rate_override !== null && day.pending === undefined && onEditManualPrice !== undefined ? (
+              // A manual price: the price itself opens its editor.
+              <ManualPriceButton
+                target={{
+                  listingId: row.listing_id,
+                  listingName: row.listing_name === row.property_name
+                    ? row.listing_name
+                    : `${row.property_name} — ${row.listing_name}`,
+                  date: key,
+                  amount: day.rate_override,
+                  currency: row.currency,
+                  floor: row.floor ?? null,
+                  automatic: row.automatic_pricing === true,
+                }}
+                open={editingDate === key}
+                className={[
+                  'calendar__price',
+                  'calendar__price--set',
+                  'calendar__price-edit',
+                  converted !== null ? 'calendar__price--approx' : '',
+                ].filter(Boolean).join(' ')}
+                onOpen={onEditManualPrice}
+              >
+                {converted !== null ? approxShort(converted) : shortPrice(day.rate)}
+              </ManualPriceButton>
+            ) : typeof day?.rate === 'number' && (
               <span
                 className={[
                   'calendar__price',
                   day.rate_override !== null ? 'calendar__price--set' : '',
                   day.rate <= 0 ? 'calendar__price--none' : '',
                   converted !== null ? 'calendar__price--approx' : '',
+                  day.pending === 'set' ? 'calendar__price--pending' : '',
                 ].filter(Boolean).join(' ')}
               >
                 {converted !== null ? approxShort(converted) : shortPrice(day.rate)}

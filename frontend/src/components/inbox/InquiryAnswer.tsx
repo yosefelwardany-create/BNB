@@ -1,70 +1,44 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { MailQuestion, X } from 'lucide-react'
-import { api, ApiError } from '@/api/client'
+import { ApiError } from '@/api/client'
 import type { InquiryAnswerState } from '@/api/types'
-import { formatMoment } from '@/lib/datetime'
-import { toast } from '@/lib/toast'
-
-type Choice = { type: 'preapproval' } | { type: 'special_offer'; total: number }
+import { useInquiryAnswer } from './inquiry'
 
 /**
- * Answer an Airbnb inquiry from its thread: pre-approve the guest, or send a
- * special offer for the whole stay. Each asks first, then goes through
- * Channex. There is no decline (an unanswered inquiry lapses), and an offer
- * cannot be withdrawn, so the dialog says so before anything is sent.
+ * Answer an Airbnb inquiry from its thread: pre-approve the guest, after a
+ * confirmation. There is no decline (an unanswered inquiry lapses). A special
+ * offer, which names a price and cannot be withdrawn, is in the thread's
+ * header actions. Where the property's agent looked at the inquiry and left
+ * it for a person, the card says why.
  */
 export function InquiryAnswer({
   reservationId,
   conversationId,
   state,
-  currency,
   canSend,
+  agentName,
 }: {
   reservationId: string
   conversationId: string
   state: InquiryAnswerState
-  currency: string
   canSend: boolean
+  agentName?: string | null
 }) {
-  const queryClient = useQueryClient()
-  const [price, setPrice] = useState('')
-  const [confirming, setConfirming] = useState<Choice | null>(null)
-
-  const answer = useMutation({
-    mutationFn: (choice: Choice) =>
-      api.post(`reservations/${reservationId}/inquiry-answer`, {
-        type: choice.type,
-        total_price: choice.type === 'special_offer' ? choice.total : undefined,
-        confirm: true,
-      }),
-    onSuccess: (_result, choice) => {
-      setConfirming(null)
-      setPrice('')
-      toast(choice.type === 'preapproval' ? 'Guest pre-approved' : 'Special offer sent', {
-        body: 'Channex took it; Airbnb tells the guest.',
-      })
-      void queryClient.invalidateQueries({ queryKey: ['conversation', conversationId] })
-      void queryClient.invalidateQueries({ queryKey: ['conversations'] })
-      void queryClient.invalidateQueries({ queryKey: ['reservations'] })
-    },
-  })
-
-  const total = /^\d+$/.test(price.trim()) ? Number(price.trim()) : null
-  const sent = state.sent
+  const [confirming, setConfirming] = useState(false)
+  const answer = useInquiryAnswer(reservationId, conversationId, () => setConfirming(false))
 
   return (
     <div className="notice notice--info inquiry-answer" role="region" aria-label="Answer this inquiry">
       <MailQuestion size={16} aria-hidden />
       <div className="stack">
         <strong>An Airbnb inquiry</strong>
-        {sent !== null && (
-          <div className="small">
-            {sent.type === 'preapproval'
-              ? 'Pre-approved from Habitat'
-              : `Special offer of ${sent.total_price ?? ''} ${sent.currency ?? currency} sent from Habitat`}
-            {sent.answered_by !== undefined && ` by ${sent.answered_by}`} · {formatMoment(sent.answered_at)}
+        {state.auto != null && (
+          <div className="small inquiry-answer__auto">
+            {state.auto.status === 'skipped'
+              ? `${agentName ?? 'The agent'} left this one for you: `
+              : `${agentName ?? 'The agent'} could not pre-approve it: `}
+            {state.auto.reasons.join(' ')}
           </div>
         )}
         {state.reason !== null ? (
@@ -74,69 +48,40 @@ export function InquiryAnswer({
         ) : (
           <div className="row wrap">
             {state.can_preapprove && (
-              <button type="button" className="btn btn--sm" onClick={() => setConfirming({ type: 'preapproval' })}>
+              <button type="button" className="btn btn--sm" onClick={() => setConfirming(true)}>
                 Pre-approve
               </button>
             )}
-            <label className="row small" htmlFor={`offer-${reservationId}`}>
-              Offer for the whole stay ({currency})
-            </label>
-            <input
-              id={`offer-${reservationId}`}
-              type="text"
-              inputMode="numeric"
-              placeholder="450"
-              value={price}
-              onChange={(event) => setPrice(event.target.value)}
-              style={{ width: 96 }}
-            />
-            <button
-              type="button"
-              className="btn btn--sm"
-              disabled={total === null || total < 1}
-              onClick={() => total !== null && setConfirming({ type: 'special_offer', total })}
-            >
-              Send special offer
-            </button>
+            {state.can_offer && (
+              <span className="small faint">Or send a special offer from the actions above.</span>
+            )}
           </div>
         )}
         <div className="small faint">There is no decline: an inquiry left unanswered lapses on its own.</div>
       </div>
 
-      {confirming !== null &&
+      {confirming &&
         createPortal(
-          <div className="dialog-backdrop" role="presentation" onClick={() => setConfirming(null)}>
+          <div className="dialog-backdrop" role="presentation" onClick={() => setConfirming(false)}>
             <div
               className="dialog"
               role="dialog"
               aria-modal="true"
-              aria-label={confirming.type === 'preapproval' ? 'Pre-approve this guest?' : 'Send this special offer?'}
+              aria-label="Pre-approve this guest?"
               onClick={(event) => event.stopPropagation()}
             >
               <header className="dialog__header row row--between">
-                <h2>{confirming.type === 'preapproval' ? 'Pre-approve this guest?' : 'Send this special offer?'}</h2>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setConfirming(null)} aria-label="Close">
+                <h2>Pre-approve this guest?</h2>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setConfirming(false)} aria-label="Close">
                   <X size={16} aria-hidden />
                 </button>
               </header>
               <div className="dialog__body stack">
-                {confirming.type === 'preapproval' ? (
-                  <p>
-                    The guest can book the dates they asked about at the listed price. Instant Book is blocked for
-                    those dates while the pre-approval is open. Channex tells Airbnb, and Airbnb tells the guest.
-                  </p>
-                ) : (
-                  <p>
-                    The guest is offered the stay they asked about for {confirming.total} {currency} in all: every
-                    night and the cleaning fee, not taxes. Airbnb takes its service fee from it. The guest has 24
-                    hours to accept.
-                  </p>
-                )}
-                <p className="small faint">
-                  {confirming.type === 'preapproval'
-                    ? 'This cannot be undone from Habitat.'
-                    : 'An offer cannot be withdrawn or changed once sent. A newer offer replaces it.'}
+                <p>
+                  The guest can book the dates they asked about at the listed price. Instant Book is blocked for those
+                  dates while the pre-approval is open. Channex tells Airbnb, and Airbnb tells the guest.
                 </p>
+                <p className="small faint">This cannot be undone from Habitat.</p>
                 {answer.error !== null && (
                   <div className="notice notice--error" role="alert">
                     {answer.error instanceof ApiError ? answer.error.message : 'The answer could not be sent.'}
@@ -147,11 +92,11 @@ export function InquiryAnswer({
                     type="button"
                     className="btn btn--primary"
                     disabled={answer.isPending}
-                    onClick={() => answer.mutate(confirming)}
+                    onClick={() => answer.mutate({ type: 'preapproval' })}
                   >
-                    {confirming.type === 'preapproval' ? 'Pre-approve' : 'Send special offer'}
+                    Pre-approve
                   </button>
-                  <button type="button" className="btn" onClick={() => setConfirming(null)}>
+                  <button type="button" className="btn" onClick={() => setConfirming(false)}>
                     Cancel
                   </button>
                 </div>

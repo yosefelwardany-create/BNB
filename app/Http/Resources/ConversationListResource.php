@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Domain\Agents\DataObjects\AgentBrief;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Properties\Models\Property;
 use Illuminate\Http\Request;
 
 /**
@@ -54,8 +56,48 @@ class ConversationListResource extends ConversationResource
             'check_out_date' => $reservation->check_out_date?->toDateString(),
         ];
 
+        // Where the guest is staying and who answers them, for the row: the
+        // booking's room, else the room the thread is on, else the property.
+        $listing = ($reservation !== null && $reservation->relationLoaded('listing') ? $reservation->listing : null)
+            ?? ($this->relationLoaded('listing') ? $this->listing : null);
+
+        $row['room'] = match (true) {
+            $listing !== null && trim((string) $listing->name) !== '' => ['name' => trim((string) $listing->name), 'kind' => 'listing'],
+            $property !== null => ['name' => $property->displayName(), 'kind' => 'property'],
+            default => null,
+        };
+
+        $row['agent'] = $property === null ? null : $this->agentOf($property);
+
         unset($row['messages']);
 
         return $row;
+    }
+
+    /**
+     * The property's agent as a face and a name, from the four fields the
+     * list's query read out of its settings. Read through the brief, so a
+     * face that no longer exists falls back to the initial exactly as it does
+     * on the property card.
+     *
+     * @return array{name: string|null, initial: string|null, avatar: string|null, avatar_url: string|null, enabled: bool}
+     */
+    private function agentOf(Property $property): array
+    {
+        // Loaded whole somewhere else: read it as the card does.
+        $brief = array_key_exists('settings', $property->getAttributes()) ? AgentBrief::fromSettings($property->settings) : AgentBrief::fromSettings(['agent' => [
+            'bot_name' => $property->getAttribute('agent_bot_name'),
+            'bot_avatar' => $property->getAttribute('agent_bot_avatar'),
+            'bot_avatar_url' => $property->getAttribute('agent_bot_avatar_url'),
+            'enabled' => filter_var($property->getAttribute('agent_enabled'), FILTER_VALIDATE_BOOLEAN),
+        ]]);
+
+        return [
+            'name' => $brief->botName,
+            'initial' => $brief->initial(),
+            'avatar' => $brief->botAvatar,
+            'avatar_url' => $brief->botAvatarUrl,
+            'enabled' => $brief->enabled,
+        ];
     }
 }

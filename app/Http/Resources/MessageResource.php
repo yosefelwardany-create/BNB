@@ -6,6 +6,10 @@ namespace App\Http\Resources;
 
 use App\Domain\Agents\Support\HeldDraft;
 use App\Domain\Messaging\Models\Message;
+use App\Domain\Messaging\Services\MessageAttachments;
+use App\Domain\Messaging\Support\AttachmentEntry;
+use App\Domain\Messaging\Support\AttachmentLines;
+use App\Domain\Messaging\Support\Languages;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -46,10 +50,61 @@ class MessageResource extends JsonResource
         return ['kind' => 'staff', 'label' => $message->author_name ?: ($person ?: 'Staff')];
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function translation(): array
+    {
+        $stored = $this->metadata['translation'];
+        $status = in_array($stored['status'] ?? null, ['translated', 'same_language', 'failed'], true) ? $stored['status'] : 'failed';
+        $source = is_string($stored['source_language'] ?? null) ? $stored['source_language'] : null;
+
+        return [
+            'status' => $status,
+            'source_language' => $source,
+            'source_language_name' => Languages::name($source, $stored['source_language_name'] ?? null),
+            'target_language' => $stored['target_language'] ?? null,
+            'text' => $status === 'translated' ? (string) ($stored['text'] ?? '') : null,
+            'translated_at' => $stored['translated_at'] ?? $stored['failed_at'] ?? null,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function sentTranslation(): array
+    {
+        $stored = $this->metadata['sent_translation'];
+
+        return [
+            'original' => (string) ($stored['original'] ?? ''),
+            'source_language' => $stored['source_language'] ?? null,
+            'source_language_name' => Languages::name($stored['source_language'] ?? null),
+            'target_language' => $stored['target_language'] ?? null,
+            'target_language_name' => Languages::name($stored['target_language'] ?? null),
+            'edited' => (bool) ($stored['edited'] ?? false),
+        ];
+    }
+
     public function toArray(Request $request): array
     {
         $delivery = $this->metadata['delivery'] ?? null;
         $draft = HeldDraft::of($this->resource);
+
+        /*
+         * The words, and the photos and files as files. A Channex message
+         * stores a line per file after the guest's words; those lines are
+         * left out here (and only those, at the very end, so a position into
+         * the words is still right) and listed as attachments instead.
+         * Nothing stored changes.
+         */
+        $words = AttachmentLines::appliesTo($this->channel, (bool) $this->is_internal_note)
+            ? AttachmentLines::split((string) $this->body)['text']
+            : $this->body;
+        $files = array_map(
+            fn (AttachmentEntry $entry): array => $entry->toArray((string) $this->conversation_id),
+            app(MessageAttachments::class)->entries($this->resource),
+        );
 
         return [
             'id' => $this->id,
@@ -59,7 +114,7 @@ class MessageResource extends JsonResource
             'channel' => $this->channel,
 
             'subject' => $this->subject,
-            'body' => $this->body,
+            'body' => $words,
             'body_html' => $this->body_html,
             'preview' => $this->preview(),
 
@@ -123,8 +178,31 @@ class MessageResource extends JsonResource
                 'fallback_from' => $delivery['fallback_from'] ?? null,
             ],
 
+            /*
+             * A guest's message in the account's language, beside — never in
+             * place of — what they wrote. `translated` carries the text;
+             * `same_language` says there was nothing to translate; `failed`
+             * says the inbox tried and could not, and shows the original.
+             * The screen shows a translation only for the language it reads
+             * in, which is `target_language` here and on the thread.
+             */
+            'translation' => $this->when(
+                $this->direction === Message::INBOUND && is_array($this->metadata['translation'] ?? null),
+                fn (): array => $this->translation(),
+            ),
+
+            // A reply sent in the guest's language: the words the person
+            // wrote before it was translated, kept so anybody reading the
+            // thread later can see what was meant as well as what went.
+            'sent_translation' => $this->when(
+                $this->direction === Message::OUTBOUND && is_array($this->metadata['sent_translation'] ?? null),
+                fn (): array => $this->sentTranslation(),
+            ),
+
             'language' => $this->language,
-            'attachments' => $this->attachments ?? [],
+            // Each with an address under the API, read with the person's
+            // own token; never the channel's link or a storage address.
+            'attachments' => $files,
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

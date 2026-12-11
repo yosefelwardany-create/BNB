@@ -4,6 +4,7 @@ import { Check, Pencil, Send, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type { HeldDraft, Message } from '@/api/types'
 import { formatMoment } from '@/lib/datetime'
+import { NewBadge } from '@/components/NewBadge'
 
 interface SendResult {
   data: Message
@@ -116,6 +117,7 @@ export function HeldDraftCard({
     <div className={`held-draft held-draft--${draft.state}`}>
       <div className="small">
         <strong>Automatic reply held for review</strong>
+        <NewBadge feature="held-draft-send" />
         {draft.reason !== '' && <div className="faint mt-1">{draft.reason}</div>}
       </div>
 

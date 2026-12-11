@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Agents\ConversationAgentController;
+use App\Http\Controllers\Api\V1\Agents\ConversationAgentPauseController;
 use App\Http\Controllers\Api\V1\Messaging\AutomationRuleController;
 use App\Http\Controllers\Api\V1\Messaging\ConversationController;
 use App\Http\Controllers\Api\V1\Messaging\HeldDraftController;
 use App\Http\Controllers\Api\V1\Messaging\ManualMessageController;
+use App\Http\Controllers\Api\V1\Messaging\MessageAttachmentController;
 use App\Http\Controllers\Api\V1\Messaging\MessageTemplateController;
 use App\Http\Controllers\Api\V1\Messaging\NotificationController;
 use App\Http\Controllers\Api\V1\Messaging\ReplyLearningController;
@@ -14,6 +16,7 @@ use App\Http\Controllers\Api\V1\Messaging\ReplySuggestionController;
 use App\Http\Controllers\Api\V1\Messaging\SavedReplyController;
 use App\Http\Controllers\Api\V1\Messaging\ScheduledMessageController;
 use App\Http\Controllers\Api\V1\Messaging\ScheduledTemplateController;
+use App\Http\Controllers\Api\V1\Messaging\TranslationController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -51,6 +54,20 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
     // A note never leaves the building, so reading the thread is enough.
     Route::post('{conversation}/notes', [ConversationController::class, 'addNote'])
         ->middleware('permission:messages.view')->name('notes.store');
+
+    /*
+     * Photos and files on the thread's messages. Reading one is reading the
+     * thread, and is the only way to: nothing about a file has a public link.
+     * Attaching one (kept until the send that carries it) is part of sending.
+     */
+    Route::post('{conversation}/attachments', [MessageAttachmentController::class, 'store'])
+        ->middleware(['permission:messages.send', 'throttle:60,1'])->name('attachments.store');
+    Route::delete('{conversation}/attachments/{attachment}', [MessageAttachmentController::class, 'destroy'])
+        ->middleware('permission:messages.send')->name('attachments.destroy');
+    Route::get('{conversation}/attachments/{attachment}/details', [MessageAttachmentController::class, 'details'])
+        ->middleware('permission:messages.view')->name('attachments.details');
+    Route::get('{conversation}/attachments/{attachment}', [MessageAttachmentController::class, 'show'])
+        ->middleware('permission:messages.view')->name('attachments.show');
 
     Route::post('{conversation}/preview', [ConversationController::class, 'previewTemplate'])
         ->middleware('permission:messages.view')->name('preview');
@@ -117,9 +134,29 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
     Route::post('{conversation}/messages/{message}/learning', [ReplyLearningController::class, 'suggest'])
         ->middleware(['permission:properties.update', 'throttle:20,1'])->name('messages.learning');
 
+    /*
+     * A reply, in the guest's language, for the person who wrote it to read
+     * and edit. Sends nothing — the send endpoint above does, after they
+     * confirm — but it is the first half of answering a guest, so it takes
+     * that permission, and it spends a model call, so it is throttled.
+     */
+    Route::post('{conversation}/translate-reply', [TranslationController::class, 'translateReply'])
+        ->middleware(['permission:messages.send', 'throttle:30,1'])->name('translate-reply');
+
     // Why the bot did or did not answer the latest guest message. Read-only.
     Route::get('{conversation}/bot-status', [ConversationController::class, 'botStatus'])
         ->middleware('permission:messages.view')->name('bot-status');
+
+    /*
+     * The agent, paused for one guest. Pausing only makes it more careful, so
+     * answering the guest yourself is enough. Letting it answer again sends
+     * messages nobody reads first: it also takes managing this property's
+     * agent, checked against the property in the controller.
+     */
+    Route::post('{conversation}/agent-pause', [ConversationAgentPauseController::class, 'pause'])
+        ->middleware(['permission:messages.send', 'throttle:30,1'])->name('agent-pause');
+    Route::post('{conversation}/agent-resume', [ConversationAgentPauseController::class, 'resume'])
+        ->middleware(['permission:messages.send', 'permission:properties.update', 'throttle:30,1'])->name('agent-resume');
 
     // A conversation the channel could not put on a room is put on one by a
     // person.
@@ -133,6 +170,16 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
         ->whereIn('action', ['snooze', 'archive', 'close', 'reopen', 'read', 'handled'])
         ->middleware('permission:messages.view')->name('transition');
 });
+
+/*
+ * Which language the inbox translates guest messages into, or none. Read by
+ * whoever reads the inbox or the account's settings; an account setting to
+ * change. Translations themselves come with the thread (`messages.view`).
+ */
+Route::get('translation', [TranslationController::class, 'show'])
+    ->middleware('permission:organization.view,messages.view')->name('translation.show');
+Route::patch('translation', [TranslationController::class, 'update'])
+    ->middleware('permission:organization.update')->name('translation.update');
 
 Route::prefix('scheduled-messages')->name('scheduled-messages.')->group(function (): void {
     Route::patch('{scheduledMessage}', [ScheduledMessageController::class, 'update'])

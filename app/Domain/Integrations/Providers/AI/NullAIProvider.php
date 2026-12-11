@@ -11,6 +11,7 @@ use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\DataObjects\AIReplySuggestions;
+use App\Domain\Integrations\DataObjects\AITranslation;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 
 /**
@@ -58,6 +59,11 @@ class NullAIProvider implements AIProviderInterface
     }
 
     public function translate(string $text, string $targetLanguage, ?string $sourceLanguage = null): AICompletion
+    {
+        throw $this->unavailable();
+    }
+
+    public function translateGuestMessage(string $text, string $targetLanguage): AITranslation
     {
         throw $this->unavailable();
     }

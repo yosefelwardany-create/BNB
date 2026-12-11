@@ -8,6 +8,7 @@ use App\Domain\Agents\DataObjects\AgentAnswer;
 use App\Domain\Agents\DataObjects\AgentBrief;
 use App\Domain\Agents\Models\AgentActivity;
 use App\Domain\Agents\Services\AutomaticGuestReplies;
+use App\Domain\Agents\Services\ConversationPause;
 use App\Domain\Agents\Services\GuestAgent;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Messaging\Services\ConversationService;
@@ -82,9 +83,17 @@ class ReplyToGuestAutomatically implements ShouldQueue
 
                     return;
                 }
-                if (! $answer->wouldAutoSend || $answer->isSimulated || trim($answer->reply) === '') {
-                    $reason = $answer->heldBecause ?? 'A live, nonempty reply is required for automatic delivery.';
-                    $this->receipt($message, 'held', $reason, answer: $answer);
+                // Paused for this guest (handed to a person, a review at risk,
+                // a complaint, a claim, or by hand): held like any other
+                // reply the agent will not send, after drafting, so whoever
+                // has the guest gets the draft to send, edit or put away. Read
+                // now rather than before drafting, so a pause or a topic that
+                // arrived meanwhile still holds it. Never sends what the
+                // gates above would hold.
+                $paused = app(ConversationPause::class)->holdReason($message->conversation);
+                if ($paused !== null || ! $answer->wouldAutoSend || $answer->isSimulated || trim($answer->reply) === '') {
+                    $reason = $paused ?? $answer->heldBecause ?? 'A live, nonempty reply is required for automatic delivery.';
+                    $this->receipt($message, 'held', $reason, answer: $answer, paused: $paused !== null);
                     // The same words as always, and the draft as data, so the
                     // thread can offer to send it, edit it or put it away.
                     // Recording it changes nothing about what the agent sends.
@@ -123,7 +132,7 @@ class ReplyToGuestAutomatically implements ShouldQueue
         }
     }
 
-    private function receipt(Message $message, string $status, string $detail, ?string $replyId = null, ?AgentAnswer $answer = null): void
+    private function receipt(Message $message, string $status, string $detail, ?string $replyId = null, ?AgentAnswer $answer = null, bool $paused = false): void
     {
         /*
          * A failure belongs in the thread, not only in a log.
@@ -154,15 +163,20 @@ class ReplyToGuestAutomatically implements ShouldQueue
                 'conversation_id' => $message->conversation_id, 'kind' => $status === 'sent' ? AgentActivity::KIND_ACTED : ($status === 'held' ? AgentActivity::KIND_HELD : AgentActivity::KIND_FAILED),
                 'summary' => $detail, 'detail' => $this->what($message, $status, $replyId, $answer), 'is_autonomous' => true]);
 
-            $this->tell($message, $status, $detail, $answer?->reply);
+            $this->tell($message, $status, $detail, $answer?->reply, $paused);
         }
 
         // Held or failed: a guest is waiting on a person now. Flagged on the
         // conversation so the inbox can show and count it; nothing about what
         // the agent sends changes. After the activity row, because the
         // suggestions this queues read the held draft from it.
+        //
+        // Held because the agent is paused, with a hand-off already open:
+        // the hand-off keeps its own reason, which is what paused it. Said
+        // again here it would read "paused because paused because …".
         if (in_array($status, ['held', 'failed'], true) && $message->conversation !== null) {
-            app(Handoffs::class)->flag($message->conversation, $detail, $message, $status);
+            $open = $paused && $message->conversation->needs_human_at !== null && trim((string) $message->conversation->needs_human_reason) !== '';
+            app(Handoffs::class)->flag($message->conversation, $open ? (string) $message->conversation->needs_human_reason : $detail, $message, $status);
         }
     }
 
@@ -223,7 +237,7 @@ class ReplyToGuestAutomatically implements ShouldQueue
      *    own type, so somebody drowning in them can switch that off without
      *    also losing the two that need a person.
      */
-    private function tell(Message $message, string $status, string $detail, ?string $said = null): void
+    private function tell(Message $message, string $status, string $detail, ?string $said = null, bool $paused = false): void
     {
         $conversation = $message->conversation;
         $property = $conversation->property;
@@ -238,7 +252,9 @@ class ReplyToGuestAutomatically implements ShouldQueue
 
         [$type, $title, $priority, $icon] = match ($status) {
             'sent' => ['agent.replied', "{$agent} replied to {$guest}", 'low', 'bot'],
-            'held' => ['agent.held', "{$agent} was not sure how to answer {$guest}", 'normal', 'help-circle'],
+            'held' => $paused
+                ? ['agent.held', "{$agent} is paused for {$guest}: its reply is waiting for you", 'normal', 'help-circle']
+                : ['agent.held', "{$agent} was not sure how to answer {$guest}", 'normal', 'help-circle'],
             default => ['agent.failed', "{$agent} could not deliver a reply to {$guest}", 'high', 'alert-triangle'],
         };
 

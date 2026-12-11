@@ -306,6 +306,47 @@ export async function download(
   URL.revokeObjectURL(url)
 }
 
+/**
+ * A file's bytes, read with the same credentials and account checks as every
+ * other request.
+ *
+ * For a photo on a message: an `<img>` pointed at the API would send no
+ * Authorization header and no account, so the picture is read here and shown
+ * from a blob. A refusal carries the server's own words ("Channex no longer
+ * has this file") when it sent any.
+ */
+export async function fetchBlob(
+  path: string,
+  options: { query?: Query; failureMessage?: string; signal?: AbortSignal } = {},
+): Promise<Blob> {
+  const response = await send(path, {
+    method: 'GET',
+    query: options.query,
+    accept: '*/*',
+    signal: options.signal,
+  })
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      storeAuth(null)
+      window.dispatchEvent(new CustomEvent('habitat:unauthenticated'))
+    }
+
+    let message = options.failureMessage ?? 'The file could not be opened.'
+
+    try {
+      const payload = (await response.json()) as { message?: unknown }
+      if (typeof payload?.message === 'string' && payload.message !== '') message = payload.message
+    } catch {
+      // Not JSON: the generic words stand.
+    }
+
+    throw new ApiError(response.status, message)
+  }
+
+  return response.blob()
+}
+
 export const api = {
   get: <T>(path: string, query?: RequestOptions['query'], signal?: AbortSignal) =>
     request<T>(path, { method: 'GET', query, signal }),
@@ -320,6 +361,9 @@ export const api = {
 
   /** A file, saved by the browser. See {@link download}. */
   download,
+
+  /** A file's bytes, to show rather than save. See {@link fetchBlob}. */
+  blob: fetchBlob,
 
   /** Unauthenticated calls: sign-in, registration, password reset. */
   anonymous: <T>(path: string, body?: unknown) =>

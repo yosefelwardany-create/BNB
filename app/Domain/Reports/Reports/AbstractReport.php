@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Reports\Reports;
 
+use App\Domain\Reports\Contracts\ChartableReport;
 use App\Domain\Reports\Contracts\ReportInterface;
 use App\Support\Money\Money;
 use App\Support\Tenancy\TenantContext;
@@ -16,7 +17,7 @@ use App\Support\Tenancy\TenantContext;
  * query building, and a shared query builder is how a report ends up returning
  * rows its author never considered — including, eventually, another tenant's.
  */
-abstract class AbstractReport implements ReportInterface
+abstract class AbstractReport implements ChartableReport, ReportInterface
 {
     public function __construct(protected readonly TenantContext $tenancy) {}
 
@@ -31,6 +32,49 @@ abstract class AbstractReport implements ReportInterface
     public function parameterRules(): array
     {
         return [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function rowKey(): array
+    {
+        return [];
+    }
+
+    /**
+     * @return array<string, 'up'|'down'>
+     */
+    public function directions(): array
+    {
+        return [];
+    }
+
+    public function drill(): ?array
+    {
+        return null;
+    }
+
+    public function byProperty(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Drilling into one property: what every report filtered by property_ids
+     * declares.
+     *
+     * @return array{param: string, field: string, label: string, noun: string, plural: string}
+     */
+    protected function propertyDrill(): array
+    {
+        return [
+            'param' => 'property_ids',
+            'field' => 'property_id',
+            'label' => 'property_name',
+            'noun' => 'property',
+            'plural' => 'properties',
+        ];
     }
 
     protected function currency(): string

@@ -17,6 +17,7 @@ import type {
   StrategyKey,
   StrategySettings,
 } from '@/api/pricing'
+import { NewBadge } from '@/components/NewBadge'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
@@ -25,11 +26,13 @@ import { formatMoney } from '@/lib/format'
 import { toast } from '@/lib/toast'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { FloorCard } from './pricing/FloorCard'
+import { ManualPriceButton, ManualPriceEditor } from './pricing/ManualPriceEditor'
 import { ModeCards } from './pricing/ModeCards'
-import { PreviewStrip, type PreviewStatus } from './pricing/PreviewStrip'
+import { PreviewStrip, type ManualPriceControls, type PreviewStatus } from './pricing/PreviewStrip'
 import { StrategyCard } from './pricing/StrategyCard'
 import {
   MODE_LABELS,
+  moneyOf,
   percent,
   pluralNights,
   signedMoney,
@@ -38,6 +41,7 @@ import {
   weekday,
   type PreviewSpan,
 } from './pricing/format'
+import { cachePatch, nightKey, useManualPrices, type ManualPriceChange, type ManualPriceTarget } from './pricing/manualPrices'
 
 /**
  * Manage > Pricing.
@@ -63,6 +67,11 @@ import {
  *  - Reading needs `revenue.view`; every control that changes something needs
  *    `revenue.manage`, and is disabled or not rendered without it. The server
  *    checks both again.
+ *  - A night's manual price is the exception: it is changed or removed on the
+ *    spot from the 30-night table and the live preview through the
+ *    calendar's own endpoint, so it takes the calendar's permissions
+ *    (`calendar.update` and `listings.update`), is checked against the saved
+ *    floor there, and reaches the channels like any calendar edit.
  *  - Amounts are typed in the property's currency and sent as minor units.
  */
 export function PricingPage() {
@@ -204,6 +213,9 @@ function PricingEditor({
   const { can } = useAuth()
   const queryClient = useQueryClient()
   const canManage = can('revenue.manage') && detail.can_manage
+  // The calendar's permissions, because that is the endpoint a manual price
+  // goes through; the server checks them again.
+  const canSetManual = can('calendar.update') && can('listings.update')
   const currency = detail.property.currency
   const saved = detail.settings
 
@@ -259,6 +271,45 @@ function PricingEditor({
       : preview.isFetching || settled !== settings
         ? 'updating'
         : 'ready'
+
+  // One night's manual price, changed or removed on the spot. The table and
+  // the preview are changed at once and asked for again once the server has
+  // answered, so what stays on screen is the server's.
+  const manualPrices = useManualPrices({
+    patches: [
+      cachePatch<{ data: PricingPropertyDetail }>(['pricing-property', detail.property.id], (cached, change) => ({
+        ...cached,
+        data: { ...cached.data, nights: withManualPrice(cached.data.nights, change) },
+      })),
+      cachePatch<{ data: PricingDraftPreview }>(['pricing-draft-preview', detail.property.id], (cached, change) => ({
+        ...cached,
+        data: { ...cached.data, nights: withManualPrice(cached.data.nights, change) },
+      })),
+    ],
+    refresh: [['pricing-property', detail.property.id], ['pricing-draft-preview', detail.property.id], ['calendar']],
+  })
+  const [editing, setEditing] = useState<{ target: ManualPriceTarget; anchor: HTMLElement | SVGElement } | null>(null)
+
+  const manual: ManualPriceControls | undefined = canSetManual
+    ? {
+        targetFor: (night) =>
+          night.override === null || night.pending !== undefined
+            ? null
+            : {
+                listingId: night.listing_id,
+                listingName: detail.listings.length > 1 ? detail.listings.find((listing) => listing.id === night.listing_id)?.name : undefined,
+                date: night.date,
+                amount: night.override.amount,
+                currency: night.override.currency,
+                // The saved minimum is the one the server holds a new price to.
+                floor: saved.floor !== null && saved.floor.currency === night.override.currency ? saved.floor.amount : null,
+                automatic: saved.mode === 'automatic',
+              },
+        open: (target, anchor) => setEditing({ target, anchor }),
+        openKey: editing === null ? null : nightKey(editing.target.listingId, editing.target.date),
+        failureFor: manualPrices.failureFor,
+      }
+    : undefined
 
   const refresh = (next?: PricingPropertyDetail) => {
     if (next !== undefined) {
@@ -397,7 +448,7 @@ function PricingEditor({
         <section className="card pricing-strategies">
           <header className="card__header">
             <h2 className="pricing-heading">
-              <SlidersHorizontal size={18} aria-hidden /> Strategies
+              <SlidersHorizontal size={18} aria-hidden /> Strategies <NewBadge feature="strategy-night-strips" />
             </h2>
           </header>
           <div className="card__body stack">
@@ -421,6 +472,8 @@ function PricingEditor({
                         settings={draft.strategies}
                         currency={currency}
                         example={shown?.examples[strategy.key] ?? (preview.isError ? { night: null, notes: [] } : undefined)}
+                        strip={shown?.strategies?.[strategy.key]}
+                        status={previewStatus}
                         disabled={!canManage}
                         onChange={setStrategy}
                       />
@@ -440,6 +493,7 @@ function PricingEditor({
           message={previewError?.isValidation === true ? (Object.values(previewError.errors).flat()[0] ?? previewError.message) : null}
           modeNote={modeNote}
           notes={shown?.notes ?? []}
+          manual={manual}
           onSpan={onSpan}
         />
       </div>
@@ -469,7 +523,20 @@ function PricingEditor({
         </div>
       )}
 
-      <NightsTable detail={detail} />
+      <NightsTable detail={detail} manual={manual} />
+
+      {editing !== null && (
+        <ManualPriceEditor
+          key={nightKey(editing.target.listingId, editing.target.date)}
+          target={editing.target}
+          anchor={editing.anchor}
+          onClose={() => setEditing(null)}
+          onSubmit={(amount) => {
+            manualPrices.change({ target: editing.target, amount })
+            setEditing(null)
+          }}
+        />
+      )}
 
       <ChangeLog propertyId={detail.property.id} canManage={canManage} onReverted={() => refresh()} />
 
@@ -491,13 +558,43 @@ function PricingEditor({
   )
 }
 
-function NightsTable({ detail }: { detail: PricingPropertyDetail }) {
+/**
+ * A night with its manual price changed as the person asked, before the
+ * server has answered. A manual price is the night's price and automation
+ * leaves the night alone, so nothing else needs working out; a removed one
+ * has no price to show until the server says what the rules make it.
+ */
+function withManualPrice(nights: PricingNight[], { target, amount }: ManualPriceChange): PricingNight[] {
+  return nights.map((night) => {
+    if (night.listing_id !== target.listingId || night.date !== target.date) return night
+    if (amount === null) return { ...night, override: null, pending: 'clear' }
+
+    const price = moneyOf(amount, target.currency)
+
+    return {
+      ...night,
+      override: price,
+      current: price,
+      final: price,
+      adjustment_basis_points: 0,
+      adjustment: moneyOf(0, target.currency),
+      strategies: [],
+      floor_applied: false,
+      changes: false,
+      pending: 'set',
+    }
+  })
+}
+
+function NightsTable({ detail, manual }: { detail: PricingPropertyDetail; manual: ManualPriceControls | undefined }) {
   const off = detail.settings.mode === 'off'
 
   return (
     <section className="card mb-3">
       <header className="card__header row row--between">
-        <h2>Next 30 nights</h2>
+        <h2>
+          Next 30 nights <NewBadge feature="manual-price-on-the-spot" />
+        </h2>
         <span className="small muted">
           {off ? 'Off: no strategy adjustment.' : detail.settings.mode === 'suggest' ? 'Suggest only: what Automatic would set. Nothing is changed.' : 'Automatic.'}
         </span>
@@ -525,7 +622,7 @@ function NightsTable({ detail }: { detail: PricingPropertyDetail }) {
           </thead>
           <tbody>
             {detail.nights.map((night) => (
-              <NightRow key={night.date} night={night} off={off} />
+              <NightRow key={night.date} night={night} off={off} manual={manual} />
             ))}
           </tbody>
         </table>
@@ -534,8 +631,10 @@ function NightsTable({ detail }: { detail: PricingPropertyDetail }) {
   )
 }
 
-function NightRow({ night, off }: { night: PricingNight; off: boolean }) {
+function NightRow({ night, off, manual }: { night: PricingNight; off: boolean; manual: ManualPriceControls | undefined }) {
   const adjusted = !off && night.adjustment_basis_points !== 0
+  const target = manual?.targetFor(night) ?? null
+  const failure = manual?.failureFor(night.listing_id, night.date) ?? null
 
   return (
     <tr>
@@ -557,16 +656,37 @@ function NightRow({ night, off }: { night: PricingNight; off: boolean }) {
       </td>
       <td className="numeric">{formatMoney(night.floor)}</td>
       <td className="numeric">
-        <strong>{formatMoney(night.final)}</strong>
-        {night.changes && !off && <div className="faint small">now {formatMoney(night.current)}</div>}
+        {night.pending === 'clear' ? (
+          <span className="faint small">Back to the rules…</span>
+        ) : (
+          <>
+            <strong>{formatMoney(night.final)}</strong>
+            {night.pending === 'set' && <div className="faint small">Saving…</div>}
+            {night.changes && !off && <div className="faint small">now {formatMoney(night.current)}</div>}
+          </>
+        )}
       </td>
       <td>
         <span className="row wrap" style={{ gap: 4 }}>
-          {night.override !== null && <Chip label="Override" colour="amber" />}
+          {target !== null && manual !== undefined ? (
+            <ManualPriceButton
+              target={target}
+              open={manual.openKey === nightKey(target.listingId, target.date)}
+              onOpen={manual.open}
+            />
+          ) : (
+            night.override !== null && <Chip label="Manual price" colour="amber" />
+          )}
           {!night.available && <Chip label="Booked or closed" colour="slate" />}
           {night.floor_applied && <Chip label="At floor" colour="rose" />}
           {night.held && <Chip label="Reverted" colour="sky" />}
         </span>
+        {failure !== null && (
+          <p className="manual-price-failure" role="alert">
+            {failure.change.amount === null ? 'Not removed: ' : 'Not saved: '}
+            {failure.message}
+          </p>
+        )}
       </td>
     </tr>
   )

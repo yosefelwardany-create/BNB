@@ -37,14 +37,14 @@ class DisplayPreferencesTest extends TestCase
     {
         $this->getJson('/api/v1/auth/me')
             ->assertOk()
-            ->assertJsonPath('user.display', ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => []]);
+            ->assertJsonPath('user.display', ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => [], 'seen_features' => []]);
     }
 
     public function test_a_choice_is_kept_and_returned(): void
     {
         $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'long', 'clock' => '12h']])
             ->assertOk()
-            ->assertJsonPath('data.display', ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => []]);
+            ->assertJsonPath('data.display', ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => []]);
 
         $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.date_style', 'long');
     }
@@ -54,7 +54,7 @@ class DisplayPreferencesTest extends TestCase
         $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'dmy']])->assertOk();
         $this->patchJson('/api/v1/auth/profile', ['display' => ['clock' => '12h']])->assertOk();
 
-        $this->assertEquals(['date_style' => 'dmy', 'clock' => '12h', 'pinned_nav' => []], $this->user->fresh()->display_preferences);
+        $this->assertEquals(['date_style' => 'dmy', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => []], $this->user->fresh()->display_preferences);
     }
 
     public function test_an_unknown_style_is_refused(): void
@@ -97,7 +97,7 @@ class DisplayPreferencesTest extends TestCase
         $this->patchJson('/api/v1/auth/profile', ['display' => ['clock' => '12h']])->assertOk();
 
         $this->assertEquals(
-            ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => ['/calendar']],
+            ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => ['/calendar'], 'seen_features' => []],
             $this->user->fresh()->display_preferences,
         );
     }
@@ -150,5 +150,79 @@ class DisplayPreferencesTest extends TestCase
         $this->assertNotEmpty($matches[1]);
         $this->assertEqualsCanonicalizing($matches[1], DisplayPreferences::NAV_PATHS);
         $this->assertLessThanOrEqual(DisplayPreferences::MAX_PINNED, count(DisplayPreferences::NAV_PATHS));
+    }
+
+    /*
+     * "New" labels a person has dismissed or used. Kept on the account so a
+     * label put away on the laptop stays away on the phone.
+     */
+
+    public function test_nobody_has_seen_a_new_feature_until_they_do(): void
+    {
+        $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.seen_features', []);
+    }
+
+    public function test_seen_features_are_added_to_what_was_seen_before_never_replacing_it(): void
+    {
+        // Two tabs each putting a different label away must not undo each other.
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['inbox-translation']]])
+            ->assertOk()
+            ->assertJsonPath('data.display.seen_features', ['inbox-translation']);
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['reports-charts', 'inbox-translation']]])
+            ->assertOk()
+            ->assertJsonPath('data.display.seen_features', ['inbox-translation', 'reports-charts']);
+    }
+
+    public function test_marking_a_feature_seen_keeps_the_other_display_choices(): void
+    {
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['clock' => '12h', 'pinned_nav' => ['/inbox']]])->assertOk();
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['pricing-redesign']]])->assertOk();
+
+        $this->assertEquals(
+            ['date_style' => 'medium', 'clock' => '12h', 'pinned_nav' => ['/inbox'], 'seen_features' => ['pricing-redesign']],
+            $this->user->fresh()->display_preferences,
+        );
+    }
+
+    public function test_a_save_builds_on_what_is_stored_not_on_the_copy_the_request_started_with(): void
+    {
+        // A pin saved by another request after this one loaded the person: a
+        // "New" label put away at the same moment must not wipe it.
+        User::query()->whereKey($this->user->getKey())->update([
+            'display_preferences' => json_encode(['pinned_nav' => ['/inbox']]),
+        ]);
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['pinned-nav']]])->assertOk();
+
+        $stored = $this->user->fresh()->display_preferences;
+        $this->assertSame(['/inbox'], $stored['pinned_nav']);
+        $this->assertSame(['pinned-nav'], $stored['seen_features']);
+    }
+
+    public function test_a_feature_key_must_be_a_short_plain_name(): void
+    {
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['Inbox Translation']]])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('display.seen_features.0');
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => [str_repeat('a', 61)]]])
+            ->assertUnprocessable();
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => 'inbox-translation']])
+            ->assertUnprocessable();
+    }
+
+    public function test_the_seen_list_keeps_only_the_most_recent_when_it_grows_long(): void
+    {
+        $old = array_map(static fn (int $i): string => "feature-{$i}", range(1, DisplayPreferences::MAX_SEEN));
+        $this->user->forceFill(['display_preferences' => ['seen_features' => $old]])->save();
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['brand-new']]])->assertOk();
+
+        $seen = $this->user->fresh()->display_preferences['seen_features'];
+        $this->assertCount(DisplayPreferences::MAX_SEEN, $seen);
+        $this->assertSame('brand-new', end($seen));
+        $this->assertNotContains('feature-1', $seen);
     }
 }

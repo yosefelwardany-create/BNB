@@ -3,7 +3,15 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PricingPage } from './PricingPage'
 import { AppLayout } from '@/components/AppLayout'
-import type { PricingDraftPreview, PricingNight, PricingPreview, PricingPropertyDetail, StrategyKey } from '@/api/pricing'
+import type {
+  PricingDraftPreview,
+  PricingNight,
+  PricingPreview,
+  PricingPropertyDetail,
+  StrategyKey,
+  StrategyStrip,
+  StrategyStripNight,
+} from '@/api/pricing'
 import { formatMoney } from '@/lib/format'
 import { money, session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
@@ -25,8 +33,12 @@ function nth<T>(items: T[], index: number): T {
   return item
 }
 
+function dateAt(offset: number): string {
+  return new Date(Date.UTC(2026, 11, 10 + offset)).toISOString().slice(0, 10)
+}
+
 function night(offset: number, overrides: Partial<PricingNight> = {}): PricingNight {
-  const date = new Date(Date.UTC(2026, 11, 10 + offset)).toISOString().slice(0, 10)
+  const date = dateAt(offset)
 
   return {
     listing_id: 'lst_1',
@@ -103,13 +115,36 @@ const PREVIEW: PricingPreview = {
 
 const STRATEGY_KEYS: StrategyKey[] = ['seasonal', 'weekday_premiums', 'early_booking', 'occupancy_pacing', 'gap_fill', 'last_minute_decay']
 
-/** The live preview of a page's settings: its own nights, and no example from the calendar. */
+/** A strategy card's 14 nights: unchanged at €100 unless said otherwise. */
+function strip(enabled: boolean, nights: (offset: number) => Partial<StrategyStripNight> = () => ({})): StrategyStrip {
+  return {
+    enabled,
+    nights: Array.from({ length: 14 }, (_, offset) => ({
+      date: dateAt(offset),
+      available: true,
+      manual: false,
+      held: false,
+      base: money(10000),
+      price: money(10000),
+      change: money(0),
+      change_basis_points: 0,
+      basis_points: 0,
+      floor_applied: false,
+      label: null,
+      detail: null,
+      ...nights(offset),
+    })),
+  }
+}
+
+/** The live preview of a page's settings: its own nights, no example from the calendar, flat strips. */
 function draftPreview(page: PricingPropertyDetail, overrides: Partial<PricingDraftPreview> = {}): PricingDraftPreview {
   return {
     nights: page.nights,
     notes: [],
     floor: page.settings.floor,
     examples: Object.fromEntries(STRATEGY_KEYS.map((key) => [key, { night: null, notes: [] }])),
+    strategies: Object.fromEntries(STRATEGY_KEYS.map((key) => [key, strip(page.settings.strategies[key].enabled)])),
     ...overrides,
   }
 }
@@ -155,7 +190,7 @@ describe('PricingPage', () => {
     expect(screen.getByRole('radio', { name: /^Automatic/ })).not.toBeChecked()
 
     // The manual price is marked and is the final price.
-    expect(within(nth(rows, 3)).getByText('Override')).toBeInTheDocument()
+    expect(within(nth(rows, 3)).getByText('Manual price')).toBeInTheDocument()
     expect(within(nth(rows, 3)).getByText(formatMoney(money(12000)))).toBeInTheDocument()
     expect(within(nth(rows, 6)).getByText('Booked or closed')).toBeInTheDocument()
   })
@@ -459,6 +494,237 @@ describe('PricingPage controls and live preview', () => {
     expect(scale).toHaveTextContent('Floor after saving: €120 · set by your minimum nightly price')
     // Every night still for sale: not the booked one, nor the manual price.
     expect(scale).toHaveTextContent('28 of the next 30 nights have a base rate below the floor and are charged the floor instead.')
+  })
+})
+
+describe('PricingPage strategy cards, night by night', () => {
+  const MANAGE = ['revenue.view', 'revenue.manage']
+  const DRAFT = `pricing/properties/${PROPERTY}/draft-preview`
+
+  /** Decay's strip as the server would draw it for a first step of `first` percent. */
+  function decayStrip(first: number): StrategyStrip {
+    return strip(true, (offset) =>
+      offset === 0
+        ? { price: money(10000 - first * 100), change: money(-first * 100), change_basis_points: -first * 100, basis_points: -first * 100, label: 'Last-minute decay' }
+        : offset === 3
+          ? { available: false }
+          : offset === 4
+            ? { manual: true, price: money(15000) }
+            : offset === 6
+              ? { price: money(9000), change: money(-1000), change_basis_points: -1000, basis_points: -2000, floor_applied: true }
+              : {},
+    )
+  }
+
+  it('gives each card its own next 14 nights, and redraws them from one request after a value is typed', async () => {
+    const page = detail()
+    const api = stub(MANAGE, page, {
+      [`GET ${DRAFT}`]: (call) => {
+        const typed = JSON.parse(call.query.get('settings') ?? '{}') as { strategies: { last_minute_decay: { steps_percent: number[] } } }
+        const first = typed.strategies.last_minute_decay.steps_percent[0] ?? 0
+
+        return { body: { data: draftPreview(page, { strategies: { ...draftPreview(page).strategies, last_minute_decay: decayStrip(first) } }) } }
+      },
+    })
+    renderWithProviders(<PricingPage />)
+
+    const card = await screen.findByTestId('strategy-nights-last_minute_decay')
+    const strip = await within(card).findByRole('figure', { name: /Next 14 nights, this strategy alone · EUR/ })
+    const cells = within(strip).getAllByRole('listitem')
+
+    expect(cells).toHaveLength(14)
+    expect(nth(cells, 0)).toHaveTextContent('Thu 10 Dec 2026: €95, 5% lower')
+    expect(nth(cells, 0)).toHaveAttribute('data-kind', 'down')
+    expect(nth(cells, 3)).toHaveTextContent('booked or closed')
+    expect(nth(cells, 3)).toHaveAttribute('data-kind', 'booked')
+    expect(nth(cells, 4)).toHaveTextContent('manual price €150, left alone')
+    expect(nth(cells, 4)).toHaveAttribute('data-kind', 'manual')
+    expect(nth(cells, 6)).toHaveTextContent('held at the floor (10% lower)')
+    expect(strip).toHaveAccessibleDescription(
+      'With only this strategy: 0 higher, 2 lower, 10 unchanged, 1 booked or closed, 1 with a manual price; 1 held at the floor.',
+    )
+    // On, so not labelled as what it would do.
+    expect(within(card).queryByText('Switched off: what it would do')).not.toBeInTheDocument()
+
+    await waitFor(() => expect(screen.getByTestId('pricing-preview-summary')).not.toHaveTextContent('Updating'))
+    const before = api.callsTo('GET', DRAFT).length
+
+    // A burst of typing in this card's settings…
+    const step = screen.getByRole('spinbutton', { name: 'Night 1 drop' })
+    await userEvent.clear(step)
+    await userEvent.type(step, '12')
+
+    // …redraws its strip, before anything is saved…
+    await waitFor(() => expect(nth(within(card).getAllByRole('listitem'), 0)).toHaveTextContent('Thu 10 Dec 2026: €88, 12% lower'))
+
+    // …from one request for the whole page, not one per keystroke or card.
+    expect(api.callsTo('GET', DRAFT)).toHaveLength(before + 1)
+    const last = api.callsTo('GET', DRAFT).at(-1)
+    expect(last !== undefined && (JSON.parse(last.query.get('settings') ?? '{}') as { strategies: { last_minute_decay: { steps_percent: number[] } } }).strategies.last_minute_decay.steps_percent[0]).toBe(12)
+    expect(api.calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
+  })
+
+  it('shows a switched-off strategy’s nights as what it would do, and says so', async () => {
+    const page = detail()
+    const weekend = strip(false, (offset) =>
+      offset === 1 || offset === 2 ? { price: money(11500), change: money(1500), change_basis_points: 1500, basis_points: 1500, label: 'Weekend' } : {},
+    )
+    stub(MANAGE, page, {
+      [`GET ${DRAFT}`]: { body: { data: draftPreview(page, { strategies: { ...draftPreview(page).strategies, weekday_premiums: weekend } }) } },
+    })
+    renderWithProviders(<PricingPage />)
+
+    const card = await screen.findByTestId('strategy-nights-weekday_premiums')
+    const figure = await within(card).findByRole('figure')
+
+    expect(within(card).getByText('Switched off: what it would do')).toBeInTheDocument()
+    expect(figure).toHaveAccessibleDescription('Off. Switched on alone it would make 2 higher, 0 lower, 12 unchanged.')
+    expect(nth(within(figure).getAllByRole('listitem'), 1)).toHaveTextContent('Fri 11 Dec 2026: €115, 15% higher')
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Weekend and weekday premiums' }))
+
+    expect(within(card).queryByText('Switched off: what it would do')).not.toBeInTheDocument()
+    expect(figure).toHaveAccessibleDescription('With only this strategy: 2 higher, 0 lower, 12 unchanged.')
+  })
+})
+
+describe('PricingPage manual prices, on the spot', () => {
+  const MANUAL = ['revenue.view', 'revenue.manage', 'calendar.update', 'listings.update']
+  const DAYS = 'calendar/listings/lst_1/days'
+  const BUTTON = /^Manual price €120 on Sat 12 Dec 2026: change or remove$/
+
+  function held(answer: { status?: number; body?: unknown }) {
+    let release = () => {}
+    const handler = () =>
+      new Promise<{ status?: number; body?: unknown }>((resolve) => {
+        release = () => resolve(answer)
+      })
+
+    return { handler, release: () => release() }
+  }
+
+  async function manualRow() {
+    const table = await screen.findByRole('table', { name: 'Next 30 nights' })
+
+    return nth(within(table).getAllByRole('row'), 3)
+  }
+
+  it('changes a night’s manual price from the 30-night table at once, through the calendar’s endpoint', async () => {
+    const after = detail()
+    after.nights[2] = night(2, { override: money(13500), final: money(13500), current: money(13500) })
+    const patch = held({ body: { message: '1 date(s) updated.', updated: 1 } })
+    const api = stub(MANUAL, detail(), { [`PATCH ${DAYS}`]: patch.handler })
+    renderWithProviders(<PricingPage />)
+
+    const row = await manualRow()
+    await userEvent.click(within(row).getByRole('button', { name: BUTTON }))
+
+    const editor = await screen.findByRole('dialog', { name: 'Manual price' })
+    expect(editor).toHaveAccessibleDescription('Sat 12 Dec 2026')
+    const input = within(editor).getByLabelText('Price for the night')
+    expect(input).toHaveValue('120.00')
+    await userEvent.clear(input)
+    await userEvent.type(input, '135')
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save price' }))
+
+    // Shown at once, while the server has not answered yet.
+    expect(screen.queryByRole('dialog', { name: 'Manual price' })).not.toBeInTheDocument()
+    await waitFor(() => expect(within(row).getByText(formatMoney(money(13500)))).toBeInTheDocument())
+    expect(within(row).getByText('Saving…')).toBeInTheDocument()
+    await waitFor(() => expect(api.callsTo('PATCH', DAYS)).toHaveLength(1))
+    expect(nth(api.callsTo('PATCH', DAYS), 0).body).toEqual({ from: '2026-12-12', to: '2026-12-12', rate_override: 13500 })
+
+    // Once it has, the page asks again and shows the server's numbers.
+    const asked = api.callsTo('GET', `pricing/properties/${PROPERTY}`).length
+    api.on(`GET pricing/properties/${PROPERTY}`, { body: { data: after } })
+    patch.release()
+
+    await waitFor(() => expect(api.callsTo('GET', `pricing/properties/${PROPERTY}`).length).toBeGreaterThan(asked))
+    await waitFor(() => expect(within(row).queryByText('Saving…')).not.toBeInTheDocument())
+    expect(within(row).getByRole('button', { name: /^Manual price €135 on Sat 12 Dec 2026/ })).toBeInTheDocument()
+    expect(api.callsTo('GET', `pricing/properties/${PROPERTY}/draft-preview`).length).toBeGreaterThan(1)
+  })
+
+  it('refuses a price below the minimum before sending anything', async () => {
+    const page = detail()
+    page.settings.floor = money(8000)
+    page.settings.minimum_nightly_rate = money(8000)
+    const api = stub(MANUAL, page)
+    renderWithProviders(<PricingPage />)
+
+    await userEvent.click(within(await manualRow()).getByRole('button', { name: BUTTON }))
+    const editor = await screen.findByRole('dialog', { name: 'Manual price' })
+    expect(editor).toHaveTextContent('Not below the minimum nightly price, €80.')
+
+    const input = within(editor).getByLabelText('Price for the night')
+    await userEvent.clear(input)
+    await userEvent.type(input, '70')
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save price' }))
+
+    expect(within(editor).getByRole('alert')).toHaveTextContent('below this property’s minimum nightly price of €80')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(api.callsTo('PATCH', DAYS)).toHaveLength(0)
+  })
+
+  it('removes a manual price after confirming, and puts it back with the reason when the server refuses', async () => {
+    const patch = held({ status: 403, body: { message: 'This action is unauthorized.' } })
+    const api = stub(MANUAL, detail(), { [`PATCH ${DAYS}`]: patch.handler })
+    renderWithProviders(<PricingPage />)
+
+    const row = await manualRow()
+    await userEvent.click(within(row).getByRole('button', { name: BUTTON }))
+    const editor = await screen.findByRole('dialog', { name: 'Manual price' })
+
+    await userEvent.click(within(editor).getByRole('button', { name: 'Remove manual price' }))
+    expect(editor).toHaveTextContent(
+      'Remove the manual price of €120 on Sat 12 Dec 2026? The night goes back to following the pricing rules.',
+    )
+    // Asked, not done.
+    expect(api.callsTo('PATCH', DAYS)).toHaveLength(0)
+
+    await userEvent.click(within(editor).getByRole('button', { name: 'Remove manual price' }))
+
+    await waitFor(() => expect(within(row).getByText('Back to the rules…')).toBeInTheDocument())
+    await waitFor(() => expect(api.callsTo('PATCH', DAYS)).toHaveLength(1))
+    expect(nth(api.callsTo('PATCH', DAYS), 0).body).toEqual({ from: '2026-12-12', to: '2026-12-12', rate_override: null })
+
+    patch.release()
+
+    // Back as it was, with the server's reason next to the night.
+    await waitFor(() => expect(within(row).getByRole('button', { name: BUTTON })).toBeInTheDocument())
+    expect(within(row).getByText(formatMoney(money(12000)))).toBeInTheDocument()
+    expect(within(row).getByRole('alert')).toHaveTextContent('Not removed: This action is unauthorized.')
+  })
+
+  it('offers the same editor from the live preview: the diamond under the chart and the night-by-night table', async () => {
+    stub(MANUAL)
+    renderWithProviders(<PricingPage />)
+
+    const chart = await screen.findByTestId('pricing-preview-chart')
+    const figure = chart.closest('figure')
+    if (figure === null) throw new Error('No chart.')
+    const diamond = within(figure).getByRole('button', { name: BUTTON })
+
+    await userEvent.click(diamond)
+    expect(await screen.findByRole('dialog', { name: 'Manual price' })).toHaveAccessibleDescription('Sat 12 Dec 2026')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Manual price' })).not.toBeInTheDocument()
+    expect(diamond).toHaveFocus()
+
+    await userEvent.click(screen.getByText('Night by night'))
+    const nights = screen.getByRole('table', { name: 'Preview, night by night' })
+    await userEvent.click(within(nights).getByRole('button', { name: BUTTON }))
+    expect(await screen.findByRole('dialog', { name: 'Manual price' })).toBeInTheDocument()
+  })
+
+  it('offers nothing to change to somebody who may not change the calendar', async () => {
+    // Pricing managed, the calendar not.
+    stub(['revenue.view', 'revenue.manage', 'calendar.update'])
+    renderWithProviders(<PricingPage />)
+
+    const row = await manualRow()
+    expect(within(row).getByText('Manual price')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /change or remove/ })).not.toBeInTheDocument()
   })
 })
 

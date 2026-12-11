@@ -13,6 +13,7 @@ use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\DataObjects\AIReplySuggestions;
+use App\Domain\Integrations\DataObjects\AITranslation;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 use App\Domain\Integrations\Support\StaffAnswerPatterns;
 use App\Domain\Properties\Models\Property;
@@ -201,6 +202,11 @@ class HttpBotAIProvider implements PerPropertyAIProvider
     }
 
     public function translate(string $text, string $targetLanguage, ?string $sourceLanguage = null): AICompletion
+    {
+        throw $this->cannot('translate');
+    }
+
+    public function translateGuestMessage(string $text, string $targetLanguage): AITranslation
     {
         throw $this->cannot('translate');
     }
