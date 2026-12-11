@@ -80,6 +80,12 @@ export interface PricingNight {
   /** What it charges with the strategies (in Suggest only, what it would). */
   final: Money
   changes: boolean
+  /**
+   * Never sent by the server: set on this screen while a manual price change
+   * on the night is on its way, so the row can say so until the server's own
+   * numbers arrive ('clear' has no price to show yet).
+   */
+  pending?: 'set' | 'clear'
 }
 
 export interface PricingChannel {
@@ -149,15 +155,50 @@ export interface StrategyExample {
 }
 
 /**
+ * One night on a strategy card's calendar strip: the night with that strategy
+ * alone (and the floor), exactly as the server's pricing works it out.
+ */
+export interface StrategyStripNight {
+  date: string
+  /** Unbooked and not closed. */
+  available: boolean
+  /** A manual price is set: it is the price, and automation leaves it. */
+  manual: boolean
+  /** A person reverted automation on the night (Automatic only). */
+  held: boolean
+  /** The rules' price, before the floor. */
+  base: Money
+  /** With this strategy alone, after the floor; the manual price where set. */
+  price: Money
+  /** Against the price without this strategy; nothing where automation may not touch the night. */
+  change: Money
+  /** The same change as a share of the price without the strategy. */
+  change_basis_points: number
+  /** The strategy's own adjustment, before the floor. */
+  basis_points: number
+  floor_applied: boolean
+  label: string | null
+  detail: string | null
+}
+
+export interface StrategyStrip {
+  /** As typed on the card: a strip for a strategy switched off shows what it would do. */
+  enabled: boolean
+  nights: StrategyStripNight[]
+}
+
+/**
  * The live preview (`GET .../draft-preview`): the next 30 nights as settings
  * nobody has saved yet would price them, with the strategies applied whatever
- * the mode. Reads only.
+ * the mode, and each strategy card's 14-night strip. Reads only.
  */
 export interface PricingDraftPreview {
   nights: PricingNight[]
   notes: string[]
   floor: Money | null
   examples: Partial<Record<StrategyKey, { night: StrategyExample | null; notes: string[] }>>
+  /** Older responses had none. */
+  strategies?: Partial<Record<StrategyKey, StrategyStrip>>
 }
 
 export interface PricingActivation {

@@ -1,0 +1,265 @@
+/*
+ * Night by night on Manage > Pricing and the calendar: each strategy card's
+ * 14-night strip, and the manual price editor that opens from a night with a
+ * manual price (the 30-night table, the live preview, a calendar cell).
+ *
+ * Tokens only, so both themes follow. The marks (.pc-mark--booked,
+ * --override, --floor) are the live preview's own, from pricing.css, so a
+ * booked, manual or floor-held night looks the same everywhere it appears.
+ */
+
+/* ---------- A strategy card's next 14 nights ---------- */
+
+.strategy-nights {
+  container-type: inline-size;
+  margin: 0 14px 12px 62px;
+  transition: opacity var(--dur-3) var(--ease-out);
+}
+@media (max-width: 640px) {
+  .strategy-nights { margin-left: 14px; }
+}
+.strategy-nights.is-updating { opacity: 0.75; }
+.strategy-nights.is-stale { opacity: 0.45; }
+.strategy-nights--placeholder {
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+.strategy-nights__caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.strategy-nights__would {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.strategy-nights__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* All fourteen on one line once the card is wide enough for them. */
+@container (min-width: 520px) {
+  .strategy-nights__grid { grid-template-columns: repeat(14, minmax(0, 1fr)); }
+}
+
+.strategy-night {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 1px 5px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--surface-2);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  text-align: center;
+}
+.strategy-night__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: var(--text-faint);
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.strategy-night__day b { color: var(--text-muted); font-size: 11px; font-weight: 650; }
+.strategy-night__price {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-height: 15px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.strategy-night__change {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 9.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.strategy-night__change .pc-mark { transform-origin: center; }
+
+.strategy-night--down { background: var(--sky-subtle); }
+.strategy-night--down .strategy-night__change { color: var(--sky); }
+.strategy-night--up { background: var(--emerald-subtle); }
+.strategy-night--up .strategy-night__change { color: var(--emerald); }
+.strategy-night--floor { background: var(--rose-subtle); }
+.strategy-night--floor .strategy-night__change { color: var(--rose); }
+.strategy-night--manual { border-color: color-mix(in srgb, var(--amber) 35%, transparent); background: var(--amber-subtle); }
+.strategy-night--held { background: var(--surface-3); }
+.strategy-night--booked {
+  background: repeating-linear-gradient(-45deg, var(--surface-3) 0 4px, var(--surface-2) 4px 8px);
+}
+.strategy-night--booked .strategy-night__price { color: var(--text-faint); }
+
+.strategy-nights__summary { margin: 6px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+
+/* ---------- The way into a manual price ---------- */
+
+.manual-price-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 9px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--amber-subtle);
+  color: var(--amber);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.manual-price-trigger:hover { border-color: var(--amber); box-shadow: var(--shadow-xs); }
+.manual-price-trigger:focus-visible,
+.pc-mark-button:focus-visible,
+.calendar__price-edit:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.manual-price-trigger[aria-expanded='true'] { border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-subtle); }
+@media (pointer: coarse) {
+  .manual-price-trigger { min-height: 36px; padding: 0 12px; }
+}
+
+/* The live preview's diamond, under the chart, as a button. */
+.pc-mark-button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 14px;
+  height: 16px;
+  margin: -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+.pc-mark-button:hover,
+.pc-mark-button[aria-expanded='true'] { background: var(--amber-subtle); }
+.pc-hit--editable { cursor: pointer; }
+
+/* A calendar cell's manual price, as a button. */
+.calendar__price-edit {
+  width: 100%;
+  margin-top: 3px;
+  padding: 1px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  text-decoration: underline dotted color-mix(in srgb, var(--amber) 70%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.calendar__price-edit:hover,
+.calendar__price-edit[aria-expanded='true'] { background: var(--amber-subtle); }
+.calendar__price--pending { color: var(--text-faint); font-style: italic; }
+
+.manual-price-failure {
+  margin: 6px 0 0;
+  color: var(--rose);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: normal;
+}
+
+/* ---------- The editor ---------- */
+
+.manual-price {
+  position: fixed;
+  top: var(--manual-price-top, 20vh);
+  left: var(--manual-price-left, 16px);
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(300px, calc(100vw - 16px));
+  padding: 12px 14px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  animation: dialog-rise 160ms var(--ease-out) both;
+}
+/* On a phone it is a sheet along the bottom, whatever opened it. */
+@media (max-width: 520px) {
+  .manual-price {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .manual-price { animation: none; }
+}
+
+.manual-price__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.manual-price__heading { min-width: 0; }
+.manual-price__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.manual-price__night { margin: 2px 0 0; color: var(--text-muted); font-size: 12.5px; }
+.manual-price__body { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.manual-price__input { display: flex; align-items: center; gap: 8px; }
+.manual-price__input input { flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
+.manual-price__currency { color: var(--text-muted); font-size: 12.5px; font-weight: 650; }
+.manual-price__hint { margin: 0; }
+.manual-price__remove {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.manual-price__remove-button { margin-left: -8px; color: var(--rose); }
+.manual-price__confirm { margin: 0; font-size: 13px; line-height: 1.5; }
+.manual-price__note { margin: 0; color: var(--text-faint); font-size: 11.5px; line-height: 1.4; }

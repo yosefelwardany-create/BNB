@@ -153,9 +153,11 @@ class AutomaticPricingController extends Controller
 
     /**
      * The live preview: the next 30 nights as settings nobody has saved yet
-     * would price them, and a worked example for each strategy. Reads only:
-     * the typed settings go on a copy of the saved ones that is never saved,
-     * and nothing is stored, logged or marked for a channel.
+     * would price them, and for each strategy a worked example and the next
+     * 14 nights with that strategy alone (the cards' calendar strips, in this
+     * one request rather than one per card). Reads only: the typed settings
+     * go on a copy of the saved ones that is never saved, and nothing is
+     * stored, logged or marked for a channel.
      *
      * A GET, with the settings as one JSON parameter, because it changes
      * nothing. They are checked with the save's own rules, so a preview only
@@ -181,7 +183,7 @@ class AutomaticPricingController extends Controller
 
         return response()->json(['data' => $listing instanceof Listing
             ? $this->drafts->preview($property, $draft, $listing)
-            : ['nights' => [], 'notes' => [], 'floor' => null, 'examples' => []]]);
+            : ['nights' => [], 'notes' => [], 'floor' => null, 'examples' => [], 'strategies' => []]]);
     }
 
     /**
