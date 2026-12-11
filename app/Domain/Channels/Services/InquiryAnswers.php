@@ -14,16 +14,23 @@ use App\Domain\Reservations\Exceptions\AdjustmentRefusedException;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Answering an Airbnb inquiry from Habitat: a pre-approval, or a special
  * offer for the whole stay, through Channex's `live_feed/{id}/resolve`.
  *
- * Only ever a person's decision, confirmed in a dialog. Channex offers no
- * decline (an inquiry left unanswered lapses), and an offer cannot be
- * withdrawn or changed once sent, so nothing here runs on its own. What was
- * sent, by whom and when is kept on the inquiry (`source_metadata`), and
- * only after Channex took it.
+ * A person's decision, confirmed in a dialog — or a pre-approval by the
+ * property's agent, where a person switched that on for the property
+ * ({@see InquiryAutoApproval}). Never a special offer on its own: Channex
+ * offers no decline (an inquiry left unanswered lapses), and an offer cannot
+ * be withdrawn or changed once sent. What was sent, by whom and when is kept
+ * on the inquiry (`source_metadata`), and only after Channex took it.
+ *
+ * One answer at a time per inquiry, under a lock, and read again inside it,
+ * so a person and the agent answering at the same moment send one answer,
+ * not two.
  */
 final class InquiryAnswers
 {
@@ -32,6 +39,9 @@ final class InquiryAnswers
     public const PREAPPROVAL = 'preapproval';
 
     public const SPECIAL_OFFER = 'special_offer';
+
+    /** Held while an answer is being sent, per inquiry. */
+    private const LOCK = 'inquiry-answer:';
 
     public function __construct(
         private readonly ChannelAdapterRegistry $adapters,
@@ -86,11 +96,32 @@ final class InquiryAnswers
     }
 
     /**
+     * The lock one answer to this inquiry is sent under. Taken by every
+     * answer from a person here; the agent's job takes it itself, so it can
+     * wait for a person's answer to finish rather than fail.
+     */
+    public function lock(Reservation $reservation, int $seconds = 60): Lock
+    {
+        return Cache::lock(self::LOCK.$reservation->getKey(), $seconds);
+    }
+
+    /**
      * @throws AdjustmentRefusedException
      */
     public function preapprove(Reservation $reservation, User $user): Reservation
     {
-        return $this->send($reservation, self::PREAPPROVAL, null, $user);
+        return $this->locked($reservation, fn (): Reservation => $this->send($reservation, self::PREAPPROVAL, null, $user));
+    }
+
+    /**
+     * The property's agent pre-approves, on the authority of the person who
+     * switched that on. The caller holds {@see self::lock()}.
+     *
+     * @throws AdjustmentRefusedException
+     */
+    public function preapproveForAgent(Reservation $reservation, User $authorizedBy, string $agentName): Reservation
+    {
+        return $this->send($reservation->refresh(), self::PREAPPROVAL, null, $authorizedBy, $agentName);
     }
 
     /**
@@ -105,10 +136,40 @@ final class InquiryAnswers
             throw new AdjustmentRefusedException('An offer needs a price for the whole stay.');
         }
 
-        return $this->send($reservation, self::SPECIAL_OFFER, $total, $user);
+        return $this->locked($reservation, fn (): Reservation => $this->send($reservation, self::SPECIAL_OFFER, $total, $user));
     }
 
-    private function send(Reservation $reservation, string $type, ?int $total, User $user): Reservation
+    /**
+     * @template T
+     *
+     * @param  \Closure(): T  $answer
+     * @return T
+     *
+     * @throws AdjustmentRefusedException
+     */
+    private function locked(Reservation $reservation, \Closure $answer): mixed
+    {
+        $lock = $this->lock($reservation);
+
+        if (! $lock->get()) {
+            throw new AdjustmentRefusedException('This inquiry is being answered right now. Look again in a moment before sending anything.');
+        }
+
+        try {
+            // What the answer that held the lock before this one wrote.
+            $reservation->refresh();
+
+            return $answer();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @param  string|null  $agent  the agent's name, when the agent answered
+     *                              on `$user`'s authority
+     */
+    private function send(Reservation $reservation, string $type, ?int $total, User $user, ?string $agent = null): Reservation
     {
         $reason = $this->cannotAnswer($reservation, $type);
 
@@ -136,8 +197,11 @@ final class InquiryAnswers
             'total_price' => $total,
             'currency' => $total === null ? null : $reservation->currency,
             'answered_at' => now()->toIso8601String(),
-            'answered_by_id' => $user->getKey(),
-            'answered_by' => $user->name ?? null,
+            // The agent, when it answered; the person whose switch let it.
+            'answered_by_id' => $agent === null ? $user->getKey() : null,
+            'answered_by' => $agent ?? $user->name ?? null,
+            'by_agent' => $agent === null ? null : true,
+            'authorized_by_id' => $agent === null ? null : $user->getKey(),
         ], static fn (mixed $value): bool => $value !== null);
 
         $reservation->forceFill([

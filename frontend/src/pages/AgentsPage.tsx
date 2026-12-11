@@ -59,6 +59,7 @@ import { AgentReply } from '@/components/AgentReply'
 import { Chip } from '@/components/Chip'
 import { CollapsibleCard } from '@/components/CollapsibleCard'
 import { PropertyHelpers } from '@/components/PropertyHelpers'
+import { InquiryPreapprovalSetting } from '@/components/InquiryPreapprovalSetting'
 import { QueryState } from '@/components/QueryState'
 import {
   HUB_QUERY_KEY,
@@ -364,6 +365,7 @@ function BriefForm({
   teachRequest: number
 }) {
   const { brief, capabilities } = configuration
+  const { can } = useAuth()
   const formId = useId()
 
   // Held as text so a half-typed list is not repeatedly re-parsed under the
@@ -1094,6 +1096,18 @@ function BriefForm({
               actions remain available; chat cannot cancel bookings.
             </p>
           </CollapsibleCard>
+
+          {/* Saved on its own, the moment it is switched: see the component. */}
+          {configuration.inquiry_preapproval !== undefined && (
+            <InquiryPreapprovalSetting
+              propertyId={propertyId}
+              agentName={name}
+              agentEnabled={brief.enabled}
+              setting={configuration.inquiry_preapproval}
+              mayConfigure={mayConfigure}
+              maySend={can('messages.send')}
+            />
+          )}
         </SettingsGroup>
       </form>
 

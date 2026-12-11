@@ -1,0 +1,95 @@
+/*
+ * The inbox and its agent: where a guest is booked and which agent answers
+ * them on each list row; the bar under a thread's header saying whether the
+ * agent is paused for that guest; the header's special offer.
+ */
+
+/* --- List rows: room and agent --------------------------------------- */
+
+/* One line under the name. The room gives way before the agent does, so a
+   phone still shows whose guest it is. */
+.inbox-where {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 1px;
+  color: var(--text-muted);
+}
+.inbox-where__room,
+.inbox-where__agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.inbox-where__room { flex: 0 1 auto; }
+.inbox-where__agent { flex: 0 0 auto; max-width: 45%; }
+.inbox-where__icon { flex: none; color: var(--text-faint); }
+.inbox-where__agent .property-card__agent-avatar {
+  width: 16px;
+  height: 16px;
+  font-size: 0.6rem;
+}
+/* Switched off for the property: still named, visibly not answering. */
+.inbox-where__agent--off { color: var(--text-faint); }
+.inbox-where__agent--off .property-card__agent-avatar { filter: grayscale(0.85); opacity: 0.72; }
+
+/* --- The pause bar under a thread's header ---------------------------- */
+
+.agent-pause {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 10px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.agent-pause__icon { flex: none; margin-top: 2px; }
+.agent-pause__text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.agent-pause__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.agent-pause--paused {
+  background: var(--amber-subtle);
+  color: var(--text);
+}
+.agent-pause--paused .agent-pause__icon { color: var(--amber); }
+.agent-pause__more {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.agent-pause__confirm { margin-top: 4px; }
+.agent-pause__form {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  max-width: 420px;
+}
+.agent-pause__form input { width: 100%; }
+@media (max-width: 640px) {
+  .agent-pause { padding: 6px 12px; }
+  .agent-pause__actions { margin-left: 0; }
+  /* A phone keeps the thread's room: the reason and the control stay. */
+  .agent-pause__hint { display: none; }
+}
+
+/* "Why no bot reply?": the pause beside whatever stopped the bot first. */
+.inbox__bot-status-pause { color: var(--amber); }
+
+/* --- Special offer dialog --------------------------------------------- */
+
+.special-offer__price { width: 140px; max-width: 100%; }
+
+/* The agent's note on an inquiry it left for a person. */
+.inquiry-answer__auto { color: var(--text-muted); }

@@ -54,6 +54,9 @@ import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
 import { HeldDraftCard } from '@/components/inbox/HeldDraftCard'
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
+import { inquiryAnsweredLine, inquiryAwaitsAnswer } from '@/components/inbox/inquiry'
+import { SpecialOfferButton } from '@/components/inbox/SpecialOffer'
+import { AgentPauseBar } from '@/components/inbox/AgentPauseBar'
 import { LearningPrompt } from '@/components/inbox/LearningPrompt'
 import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
 import { ThreadList } from '@/components/inbox/ThreadList'
@@ -910,6 +913,16 @@ export function InboxPage() {
                   {activeId !== null && conversation?.participant_type === 'guest' && (
                     <BotStatusButton conversationId={activeId} timeZone={conversation.property?.timezone ?? null} />
                   )}
+                  {/* For as long as Channex can take an offer, card or no card. */}
+                  {activeId !== null &&
+                    conversation?.reservation?.inquiry_answer?.can_offer === true &&
+                    can('messages.send') && (
+                      <SpecialOfferButton
+                        reservationId={conversation.reservation.id}
+                        conversationId={activeId}
+                        currency={conversation.reservation.currency ?? ''}
+                      />
+                    )}
                   {conversation?.airbnb_link != null && <OpenOnAirbnb link={conversation.airbnb_link} short />}
                   {conversation?.reservation_id != null && can('reservations.view') && (
                     <button
@@ -950,6 +963,12 @@ export function InboxPage() {
                                 conversation.reservation.stay.check_out_date,
                               )
                             : null,
+                          // Who answered the inquiry, now its card is gone.
+                          inquiryAnsweredLine(
+                            conversation.reservation.inquiry_answer,
+                            conversation.reservation.currency ?? '',
+                            conversation.property?.timezone,
+                          ),
                         ]
                       : ['No booking']),
                     conversation?.property?.name,
@@ -977,6 +996,18 @@ export function InboxPage() {
                   </div>
                 )}
               </header>
+
+              {activeId !== null && conversation?.participant_type === 'guest' && (
+                <AgentPauseBar
+                  conversationId={activeId}
+                  pause={conversation.agent_pause}
+                  agentName={conversation.property?.agent?.name ?? null}
+                  guestName={conversation.guest?.first_name ?? null}
+                  timeZone={conversation.property?.timezone ?? null}
+                  canPause={can('messages.send')}
+                  canResume={can('messages.send') && can('properties.update')}
+                />
+              )}
 
               {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
 
@@ -1080,16 +1111,19 @@ export function InboxPage() {
                     </button>
                   </div>
                   <div className="inbox__notices-body" id="inbox-notices" hidden={noticesHidden}>
-                    {/* An Airbnb inquiry: pre-approve or send an offer, after confirming. */}
-                    {activeId !== null && conversation?.reservation?.inquiry_answer != null && (
-                      <InquiryAnswer
-                        reservationId={conversation.reservation.id}
-                        conversationId={activeId}
-                        state={conversation.reservation.inquiry_answer}
-                        currency={conversation.reservation.currency ?? ''}
-                        canSend={can('messages.send')}
-                      />
-                    )}
+                    {/* An Airbnb inquiry nobody has answered yet: pre-approve,
+                        after confirming. Gone once it is pre-approved. */}
+                    {activeId !== null &&
+                      conversation?.reservation?.inquiry_answer != null &&
+                      inquiryAwaitsAnswer(conversation.reservation) && (
+                        <InquiryAnswer
+                          reservationId={conversation.reservation.id}
+                          conversationId={activeId}
+                          state={conversation.reservation.inquiry_answer}
+                          canSend={can('messages.send')}
+                          agentName={conversation.property?.agent?.name ?? null}
+                        />
+                      )}
 
                     {/* A guest's own change request, to accept or decline after confirming. */}
                     {conversation?.reservation_id != null && can('reservations.view') && (

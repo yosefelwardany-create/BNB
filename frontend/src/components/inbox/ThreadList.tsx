@@ -1,6 +1,8 @@
 import { memo, useCallback, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { BedDouble } from 'lucide-react'
 import type { Conversation } from '@/api/types'
+import { AgentAvatar } from '@/components/AgentAvatar'
 import { Chip } from '@/components/Chip'
 import { ListSkeleton, QueryState } from '@/components/QueryState'
 import { channelLabel } from '@/lib/channelLabel'
@@ -8,8 +10,11 @@ import { formatCompact } from '@/lib/datetime'
 import { observeRectOrAssume } from '@/lib/virtual'
 import { ENQUIRIES, TOPIC_COLOURS } from './topics'
 
-/** A row's height before it is measured: a title, a preview, a line of chips. */
-const ROW_ESTIMATE = 92
+/**
+ * A row's height before it is measured: a title, where the guest is and who
+ * answers them, a preview, a line of chips.
+ */
+const ROW_ESTIMATE = 112
 
 interface ThreadListProps {
   conversations: Conversation[]
@@ -129,6 +134,8 @@ const ThreadRow = memo(function ThreadRow({
         </span>
       </div>
 
+      <RoomAndAgent conversation={item} />
+
       {/* The guest's latest words in the account's language, when they were translated. */}
       {item.last_message_translation != null ? (
         <div
@@ -168,6 +175,36 @@ const ThreadRow = memo(function ThreadRow({
     </button>
   )
 })
+
+/**
+ * Which room the guest is booked in (else the property) and the property's
+ * agent, by face and name: one line, the room giving way first on a phone.
+ */
+function RoomAndAgent({ conversation }: { conversation: Conversation }) {
+  const { room, agent } = conversation
+  if (room == null && agent == null) return null
+
+  return (
+    <div className="inbox-where small">
+      {room != null && (
+        <span className="inbox-where__room" title={room.kind === 'listing' ? `Room: ${room.name}` : `Property: ${room.name}`}>
+          <BedDouble size={12} aria-hidden className="inbox-where__icon" />
+          <span className="truncate">{room.name}</span>
+        </span>
+      )}
+      {agent != null && (
+        <span
+          className={agent.enabled ? 'inbox-where__agent' : 'inbox-where__agent inbox-where__agent--off'}
+          title={agent.enabled ? `Answered by ${agent.name}` : `${agent.name} is switched off for this property`}
+        >
+          <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={16} />
+          <span className="truncate">{agent.name}</span>
+          {!agent.enabled && <span className="sr-only"> (switched off)</span>}
+        </span>
+      )}
+    </div>
+  )
+}
 
 function formatWait(minutes: number): string {
   if (minutes < 60) return `${Math.round(minutes)}m`

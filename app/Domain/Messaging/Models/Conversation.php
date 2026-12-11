@@ -70,6 +70,9 @@ class Conversation extends BaseModel
             'topic_reasons' => 'array',
             'topic_evidence' => 'array',
             'classified_at' => 'immutable_datetime',
+            'agent_paused_at' => 'immutable_datetime',
+            'agent_resumed_at' => 'immutable_datetime',
+            'agent_resume_lifted' => 'array',
         ];
     }
 
@@ -119,6 +122,18 @@ class Conversation extends BaseModel
     public function team(): BelongsTo
     {
         return $this->belongsTo(Team::class);
+    }
+
+    /** Who paused the agent for this guest by hand, while it is paused so. */
+    public function agentPausedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'agent_paused_by_id');
+    }
+
+    /** Who last let the agent answer this guest again. */
+    public function agentResumedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'agent_resumed_by_id');
     }
 
     // ------------------------------------------------------------------

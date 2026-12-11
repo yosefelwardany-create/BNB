@@ -55,11 +55,23 @@ class ConversationController extends Controller
 
         // Only the columns a row shows: the list used to carry each
         // property's whole description and agent set-up, fifty times over.
+        // The agent's face and name are read out of the settings column in
+        // the query, so the rest of it (a Hostex calendar, the brief) never
+        // leaves the database. One query per relation, whatever the page
+        // size.
         $query = $this->visible()->with([
             'guest:id,organization_id,first_name,last_name,display_name,email,phone,language',
             'owner',
-            'property:id,organization_id,name,internal_name,timezone',
-            'reservation:id,organization_id,confirmation_code,source,external_reservation_id,external_confirmation_code,status,check_in_date,check_out_date',
+            'property' => fn ($property) => $property
+                ->select(['id', 'organization_id', 'name', 'internal_name', 'timezone'])
+                ->selectRaw("settings->'agent'->>'bot_name' AS agent_bot_name")
+                ->selectRaw("settings->'agent'->>'bot_avatar' AS agent_bot_avatar")
+                ->selectRaw("settings->'agent'->>'bot_avatar_url' AS agent_bot_avatar_url")
+                ->selectRaw("settings->'agent'->>'enabled' AS agent_enabled"),
+            // The room: the booking's, else the one the thread is on.
+            'listing:id,organization_id,name',
+            'reservation:id,organization_id,listing_id,confirmation_code,source,external_reservation_id,external_confirmation_code,status,check_in_date,check_out_date',
+            'reservation.listing:id,organization_id,name',
             'assignee',
         ]);
 
@@ -325,6 +337,8 @@ class ConversationController extends Controller
 
         return new ConversationResource($conversation->load([
             'guest', 'property', 'reservation', 'assignee', 'messages.user',
+            // Who paused the agent for this guest, and who let it back in.
+            'agentPausedBy', 'agentResumedBy',
         ]));
     }
 

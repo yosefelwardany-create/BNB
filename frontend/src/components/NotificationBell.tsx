@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Bot, CheckCheck, CircleHelp, GraduationCap, TriangleAlert, X } from 'lucide-react'
+import { Bell, Bot, CheckCheck, CircleHelp, GraduationCap, MailCheck, TriangleAlert, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
 import { notificationsQuery, unreadNotificationsQuery } from '@/api/queries'
@@ -31,6 +31,9 @@ const ICONS: Record<string, typeof Bell> = {
   'agent.held': CircleHelp,
   'agent.failed': TriangleAlert,
   'agent.learning': GraduationCap,
+  // The agent pre-approved an Airbnb inquiry, or left one for a person.
+  'agent.preapproved': MailCheck,
+  'agent.inquiry_held': CircleHelp,
 }
 
 export function NotificationBell() {

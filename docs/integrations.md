@@ -100,7 +100,18 @@ alongside `booking`, `message` and `message_thread_booking_assigned`, and to
   dialog says so. What was sent, by whom and when is kept on the inquiry
   only after Channex accepts it; a refusal is shown and nothing is recorded.
   An inquiry known only from its thread's system line has no live-feed event
-  id and must be answered on Airbnb. Nothing answers an inquiry by itself.
+  id and must be answered on Airbnb. The inquiry card shows until the guest
+  is pre-approved; **Special offer** is in the thread header's actions.
+- **The agent may pre-approve**, per property, only where a person switched
+  "Let the agent pre-approve inquiries" on (Agents page, off by default;
+  who and when are recorded in `settings.agent.auto_preapprove_*`), with the
+  agent itself on. It pre-approves only Channex inquiries that arrived after
+  the switch and after go-live, never sends a special offer, and leaves for
+  a person (with why, in the card, the agent's activity and the bell) any
+  inquiry whose nights Habitat's calendar cannot sell (booked, blocked,
+  closed, minimum or maximum stay, guests). One answer per inquiry, under a
+  lock and a row claim. Hostex cannot pre-approve, so the switch stays off
+  and says so for a Hostex property.
 - An inquiry is imported from its webhook at once (status Inquiry or
   Pre-approved), then its conversation is read. The five-minute pull also
   reads the live feed, newest first, and reads past the first page of 50
@@ -120,6 +131,14 @@ alongside `booking`, `message` and `message_thread_booking_assigned`, and to
   flagged or notified.
 - "Why no bot reply?" on a conversation names the first thing that stopped
   the bot, read the way the reply path reads it. It changes no setting.
+- **Paused for one guest.** While a thread has an open hand-off, or is
+  flagged Review risk, Complaint or Money claim, or a person paused it by
+  hand, the agent still drafts but holds its reply (the held-draft card
+  offers Send, Edit, Discard). The bar under the thread's header says why
+  and since when. "Let the agent answer this guest again" (needs
+  `properties.update` for the property) lifts the reasons standing then; a
+  new hand-off or newly flagged words pause it again. "Pause the agent for
+  this guest" needs `messages.send`. No property setting changes.
 
 ### "Open on Airbnb" from a guest or a thread
 
