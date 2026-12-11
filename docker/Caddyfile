@@ -77,6 +77,8 @@
 	# "/app", so every asset URL it emits already carries the prefix.
 	handle /app/* {
 		header Cache-Control "no-cache"
+		# The home-screen manifest's own type, so every browser reads it as one.
+		header /app/manifest.webmanifest Content-Type "application/manifest+json"
 		try_files {path} /app/index.html
 		file_server {
 			precompressed br gzip
