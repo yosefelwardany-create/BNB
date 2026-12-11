@@ -1,0 +1,145 @@
+import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { api } from '@/api/client'
+import type { SessionUser } from '@/api/types'
+import { useAuth } from '@/lib/auth'
+
+/**
+ * The small "New" labels on what the last few rounds added.
+ *
+ * Each label is a key here, with the day its feature reached people. It shows
+ * for {@link NEW_FOR_DAYS} days from then, and goes away sooner for a person
+ * who puts it away or uses the feature: that is kept on their account
+ * (`display.seen_features`), so it stays gone on their other devices too.
+ *
+ * The server only ever adds to that list, so two tabs each putting a
+ * different label away never bring one back. A save that fails costs nothing
+ * worse than the label coming back on another device: it is also remembered
+ * in this browser, and it lapses on its own in any case. So there is no error
+ * toast for it.
+ */
+
+export interface NewFeature {
+  /** What the label is on, for a screen reader's "put away" button. */
+  label: string
+  /** The day it reached people (YYYY-MM-DD, the account's own calendar is close enough). */
+  since: string
+}
+
+export const NEW_FOR_DAYS = 14
+
+export const NEW_FEATURES = {
+  // Round 4
+  'reservation-cards': { label: 'Reservation cards and agent chat', since: '2026-12-10' },
+  'agent-permission-cards': { label: 'What the agent may do', since: '2026-12-10' },
+  'agent-answer-test': { label: 'Test against saved answers', since: '2026-12-10' },
+  'reviews-property-table': { label: 'Review properties and bot replies', since: '2026-12-10' },
+  // Round 5
+  'held-draft-send': { label: 'Send drafts in one click', since: '2026-12-10' },
+  'flag-highlights': { label: 'Highlighted flagged text', since: '2026-12-10' },
+  'guest-agents': { label: 'Ask the agent about a guest', since: '2026-12-10' },
+  'agent-faces': { label: 'More agent faces', since: '2026-12-10' },
+  'pricing-redesign': { label: 'The new Pricing page', since: '2026-12-10' },
+  'pinned-nav': { label: 'Pinned pages', since: '2026-12-10' },
+} satisfies Record<string, NewFeature>
+
+export type NewFeatureKey = keyof typeof NEW_FEATURES
+
+const DAY = 86_400_000
+
+/** Whether a label is still within its days, whoever is looking. */
+export function isFresh(key: NewFeatureKey, now: number = Date.now()): boolean {
+  const since = Date.parse(`${NEW_FEATURES[key].since}T00:00:00`)
+
+  if (Number.isNaN(since)) return false
+
+  return now >= since && now < since + NEW_FOR_DAYS * DAY
+}
+
+// Put away in this browser: shown as gone at once, before (or without) the
+// account saying so, and kept across reloads in case the save never landed.
+const STORAGE_KEY = 'habitat.seen-features'
+const listeners = new Set<() => void>()
+let local: ReadonlySet<string> = readStored()
+
+function readStored(): ReadonlySet<string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
+
+    return new Set(Array.isArray(parsed) ? parsed.filter((key): key is string => typeof key === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function remember(key: string): void {
+  if (local.has(key)) return
+
+  local = new Set([...local, key])
+
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...local]))
+  } catch {
+    // Private windows and full storage: the account still keeps it.
+  }
+
+  listeners.forEach((listener) => listener())
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+
+  return () => listeners.delete(listener)
+}
+
+function snapshot(): ReadonlySet<string> {
+  return local
+}
+
+/** For tests: forget what this browser put away. */
+export function resetSeenFeatures(): void {
+  local = new Set()
+
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Nothing to forget.
+  }
+
+  listeners.forEach((listener) => listener())
+}
+
+const NONE: string[] = []
+
+export interface NewFeatureState {
+  /** Whether the label is on screen for this person now. */
+  show: boolean
+  /** Put the label away for good: on first use, or when dismissed. */
+  markSeen: () => void
+}
+
+export function useNewFeature(key: NewFeatureKey): NewFeatureState {
+  const { session, updateUser } = useAuth()
+  const seenOnAccount = session?.user.display?.seen_features ?? NONE
+  const seenHere = useSyncExternalStore(subscribe, snapshot, snapshot)
+  const signedIn = session !== null
+
+  const show = useMemo(
+    () => signedIn && isFresh(key) && !seenOnAccount.includes(key) && !seenHere.has(key),
+    [key, seenHere, seenOnAccount, signedIn],
+  )
+
+  const markSeen = useCallback(() => {
+    if (!show) return
+
+    remember(key)
+
+    api
+      .patch<{ data: SessionUser }>('auth/profile', { display: { seen_features: [key] } })
+      .then((response) => updateUser(response.data))
+      .catch(() => {
+        // Remembered in this browser, and it lapses on its own: see above.
+      })
+  }, [key, show, updateUser])
+
+  return { show, markSeen }
+}

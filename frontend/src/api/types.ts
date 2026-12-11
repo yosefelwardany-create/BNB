@@ -33,6 +33,8 @@ export interface SessionUser {
   display?: DisplayPreferences & {
     /** Sidebar paths pinned to the top, in the person's order. */
     pinned_nav?: string[]
+    /** The "New" labels this person has put away or whose feature they used. */
+    seen_features?: string[]
   }
   status: string
   email_verified: boolean

@@ -59,6 +59,10 @@ class ProfileController extends Controller
             // shows. Sidebar pages only; a repeat is kept once.
             'display.pinned_nav' => ['sometimes', 'array', 'max:'.DisplayPreferences::MAX_PINNED],
             'display.pinned_nav.*' => ['string', Rule::in(DisplayPreferences::NAV_PATHS)],
+            // Only the labels just put away; they are added to the stored
+            // ones, never replacing them.
+            'display.seen_features' => ['sometimes', 'array', 'max:50'],
+            'display.seen_features.*' => ['string', 'regex:'.DisplayPreferences::FEATURE_KEY],
             'email' => ['sometimes', 'email', 'max:255'],
             // Checked below rather than with `required_with`, so the failure
             // names the password rather than the email.
@@ -94,9 +98,14 @@ class ProfileController extends Controller
         if (isset($data['display'])) {
             // Merged over what is stored, so choosing a clock keeps the date
             // style chosen before, and pinning a page keeps both.
-            $user->display_preferences = DisplayPreferences::resolve(
-                array_merge(DisplayPreferences::resolve($user->display_preferences), $data['display']),
-            );
+            $current = DisplayPreferences::resolve($user->display_preferences);
+            $display = $data['display'];
+
+            if (array_key_exists('seen_features', $display)) {
+                $display['seen_features'] = DisplayPreferences::seen($current['seen_features'], $display['seen_features']);
+            }
+
+            $user->display_preferences = DisplayPreferences::resolve(array_merge($current, $display));
         }
 
         if ($changingEmail) {

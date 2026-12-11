@@ -1,0 +1,138 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { SessionUser } from '@/api/types'
+import { NewBadge } from '@/components/NewBadge'
+import { isFresh, NEW_FOR_DAYS, resetSeenFeatures } from '@/lib/newFeatures'
+import { session } from '@/test/fixtures'
+import { renderWithProviders } from '@/test/render'
+import { stubApi, type StubbedCall } from '@/test/server'
+
+/**
+ * The "New" labels.
+ *
+ * What matters: a label shows only within its days and only to somebody who
+ * has not put it away; using the control it sits on, or its own ×, puts it
+ * away at once and tells the account (only that one key, since the server
+ * adds it to the rest); and a label put away on another device stays away.
+ */
+
+// pinned-nav reached people on 2026-12-10.
+const DURING = new Date('2026-12-12T10:00:00')
+const AFTER = new Date(Date.parse('2026-12-10T00:00:00') + NEW_FOR_DAYS * 86_400_000 + 60_000)
+
+function userWho(seen: string[]): SessionUser {
+  return { ...session().user, display: { date_style: 'medium', clock: '24h', pinned_nav: [], seen_features: seen } }
+}
+
+function renderBadge(ui: React.ReactElement, seen: string[] = []) {
+  const server = stubApi({
+    'GET auth/me': { body: session({ user: userWho(seen) }) },
+    'PATCH auth/profile': (call: StubbedCall) => {
+      const added = (call.body as { display: { seen_features: string[] } }).display.seen_features
+
+      return { body: { data: userWho([...seen, ...added]) } }
+    },
+  })
+
+  renderWithProviders(ui)
+
+  return server
+}
+
+function sent(server: ReturnType<typeof stubApi>): unknown[] {
+  return server.callsTo('PATCH', 'auth/profile').map((call) => call.body)
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(DURING)
+  resetSeenFeatures()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  resetSeenFeatures()
+})
+
+describe('New labels', () => {
+  it('lasts its days and no longer', () => {
+    expect(isFresh('pinned-nav', DURING.getTime())).toBe(true)
+    expect(isFresh('pinned-nav', AFTER.getTime())).toBe(false)
+    expect(isFresh('pinned-nav', Date.parse('2026-12-09T12:00:00'))).toBe(false)
+  })
+
+  it('shows beside a feature that is new to this person', async () => {
+    renderBadge(<h2>Pinned <NewBadge feature="pinned-nav" /></h2>)
+
+    expect(await screen.findByText('New')).toBeInTheDocument()
+  })
+
+  it('is not shown once its days are over', async () => {
+    vi.setSystemTime(AFTER)
+    renderBadge(
+      <>
+        <p>Loaded</p>
+        <NewBadge feature="pinned-nav" />
+      </>,
+    )
+
+    await screen.findByText('Loaded')
+    await waitFor(() => expect(document.querySelector('.new-badge')).toBeNull())
+  })
+
+  it('stays away when it was put away on another device', async () => {
+    const server = renderBadge(<NewBadge feature="pinned-nav" />, ['pinned-nav'])
+
+    await waitFor(() => expect(server.callsTo('GET', 'auth/me')).toHaveLength(1))
+    expect(screen.queryByText('New')).toBeNull()
+  })
+
+  it('goes away the first time the control it sits on is used, and tells the account', async () => {
+    const user = userEvent.setup()
+    const server = renderBadge(
+      <button type="button">
+        Pinned <NewBadge feature="pinned-nav" />
+      </button>,
+    )
+
+    await screen.findByText('New')
+    // Inside a control it carries no × of its own.
+    expect(screen.queryByRole('button', { name: /Hide the New label/ })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /Pinned/ }))
+
+    expect(screen.queryByText('New')).toBeNull()
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['pinned-nav'] } }]))
+  })
+
+  it('can be put away with its own × where it is not on a control', async () => {
+    const user = userEvent.setup()
+    const server = renderBadge(
+      <h2>
+        Pricing <NewBadge feature="pricing-redesign" />
+      </h2>,
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Hide the New label on The new Pricing page' }))
+
+    expect(screen.queryByText('New')).toBeNull()
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['pricing-redesign'] } }]))
+  })
+
+  it('stays away in this browser even when the account could not be told', async () => {
+    const user = userEvent.setup()
+    const server = renderBadge(
+      <h2>
+        Pricing <NewBadge feature="pricing-redesign" />
+      </h2>,
+    )
+    server.on('PATCH auth/profile', { status: 500, body: { message: 'Server Error' } })
+
+    await user.click(await screen.findByRole('button', { name: /Hide the New label/ }))
+    await waitFor(() => expect(sent(server)).toHaveLength(1))
+
+    expect(screen.queryByText('New')).toBeNull()
+    expect(document.querySelector('[role="status"]')?.textContent ?? '').not.toMatch(/could not/i)
+  })
+})
