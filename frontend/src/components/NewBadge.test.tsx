@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { SessionUser } from '@/api/types'
+import { AppLayout } from '@/components/AppLayout'
 import { NewBadge } from '@/components/NewBadge'
 import { isFresh, NEW_FOR_DAYS, resetSeenFeatures } from '@/lib/newFeatures'
 import { session } from '@/test/fixtures'
@@ -134,5 +135,51 @@ describe('New labels', () => {
 
     expect(screen.queryByText('New')).toBeNull()
     expect(document.querySelector('[role="status"]')?.textContent ?? '').not.toMatch(/could not/i)
+  })
+
+  it('marks the Pricing page New in the sidebar until it is opened', async () => {
+    const user = userEvent.setup()
+    const server = stubApi({
+      'GET auth/me': { body: session({ permissions: ['revenue.view', 'calendar.view'], user: userWho([]) }) },
+      'PATCH auth/profile': { body: { data: userWho(['pricing-redesign']) } },
+    })
+    renderWithProviders(
+      <AppLayout>
+        <p>content</p>
+      </AppLayout>,
+    )
+
+    // The label is part of the link's name, so a screen reader hears it too.
+    const link = await screen.findByRole('link', { name: /^Pricing\s*New$/ })
+    await user.click(link)
+
+    expect(screen.getByRole('link', { name: 'Pricing' })).toBeInTheDocument()
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['pricing-redesign'] } }]))
+  })
+
+  it('says how to pin a page until the first one is pinned', async () => {
+    const user = userEvent.setup()
+    const server = stubApi({
+      'GET auth/me': { body: session({ permissions: ['calendar.view'], user: userWho([]) }) },
+      'PATCH auth/profile': {
+        body: { data: { ...userWho([]), display: { date_style: 'medium', clock: '24h', pinned_nav: ['/calendar'], seen_features: [] } } },
+      },
+    })
+    renderWithProviders(
+      <AppLayout>
+        <p>content</p>
+      </AppLayout>,
+    )
+
+    expect(await screen.findByText(/Keep the pages you use most at the top/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Pin Calendar' }))
+
+    expect(screen.queryByText(/Keep the pages you use most at the top/)).toBeNull()
+    await waitFor(() =>
+      expect(sent(server)).toEqual(
+        expect.arrayContaining([{ display: { pinned_nav: ['/calendar'] } }, { display: { seen_features: ['pinned-nav'] } }]),
+      ),
+    )
   })
 })

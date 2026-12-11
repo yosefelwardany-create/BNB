@@ -36,6 +36,7 @@ import type {
   PropertyDocument,
   Reservation,
 } from '@/api/types'
+import { NewBadge } from '@/components/NewBadge'
 import { AgentActionQueue } from '@/components/AgentActionQueue'
 import { AgentLearning } from '@/components/AgentLearning'
 import { AgentRoster } from '@/components/AgentRoster'
@@ -670,6 +671,7 @@ function BriefForm({
           <CollapsibleCard
             icon={<UserRound size={16} aria-hidden />}
             title="Its name, face and voice"
+            badge={<NewBadge feature="agent-faces" />}
             summary={identitySummary}
           >
               <div className="grid grid--2">
@@ -1001,7 +1003,7 @@ function BriefForm({
         </SettingsGroup>
 
         <SettingsGroup section="abilities">
-          <CollapsibleCard icon={<Wrench size={16} aria-hidden />} title="What it may do" summary={abilitiesSummary}>
+          <CollapsibleCard icon={<Wrench size={16} aria-hidden />} title="What it may do" badge={<NewBadge feature="agent-permission-cards" />} summary={abilitiesSummary}>
             <div className="perm-grid" role="group" aria-label="What it may be asked to do">
               {actions.map((action) => {
                 const granted = mayDo.includes(action.key)
@@ -1519,6 +1521,7 @@ function Bench({ propertyId, configuration }: { propertyId: string; configuratio
       <CollapsibleCard
         icon={<FlaskConical size={16} aria-hidden />}
         title="Test against saved answers"
+        badge={<NewBadge feature="agent-answer-test" />}
         summary="Tests the agent’s replies against saved correct answers and shows a score."
       >
           <div className="row row--between">

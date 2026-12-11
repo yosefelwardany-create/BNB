@@ -39,6 +39,7 @@ import { Shell } from '@/components/Shell'
 import { initials } from '@/lib/format'
 import { DEFAULT_DISPLAY } from '@/lib/datetime'
 import { usePinnedNav } from '@/lib/pinnedNav'
+import type { NewFeatureKey } from '@/lib/newFeatures'
 import { usePrefetchRoute } from '@/routes/prefetch'
 
 interface NavItem {
@@ -51,6 +52,8 @@ interface NavItem {
   platformAdminOnly?: boolean
   end?: boolean
   badge?: { count: number; label: string }
+  /** A "New" label beside it, while that feature is new to this person. */
+  isNew?: NewFeatureKey
   keywords?: string
   preload?: (withData: boolean) => void
 }
@@ -96,7 +99,7 @@ const NAVIGATION: { section: string; items: NavItem[]; foldedByDefault?: boolean
       { to: '/channels', label: 'Channels', icon: Network, permissions: ['channels.view', 'channels.manage'], keywords: 'distribution airbnb booking ota hostex' },
       // Read with revenue.view; changing a property's pricing needs
       // revenue.manage, which the page checks for every control.
-      { to: '/pricing', label: 'Pricing', icon: BadgePercent, permissions: ['revenue.view'], keywords: 'rates automatic dynamic decay last minute floor minimum price strategy' },
+      { to: '/pricing', label: 'Pricing', icon: BadgePercent, permissions: ['revenue.view'], isNew: 'pricing-redesign', keywords: 'rates automatic dynamic decay last minute floor minimum price strategy' },
     ],
   },
   {

@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { api } from '@/api/client'
-import type { SessionUser } from '@/api/types'
 import { useAuth } from '@/lib/auth'
 
 /**
@@ -95,6 +94,12 @@ function snapshot(): ReadonlySet<string> {
   return local
 }
 
+/** For tests: every label put away, so a screen reads as it will once they lapse. */
+export function putAllAway(): void {
+  local = new Set(Object.keys(NEW_FEATURES))
+  listeners.forEach((listener) => listener())
+}
+
 /** For tests: forget what this browser put away. */
 export function resetSeenFeatures(): void {
   local = new Set()
@@ -118,7 +123,7 @@ export interface NewFeatureState {
 }
 
 export function useNewFeature(key: NewFeatureKey): NewFeatureState {
-  const { session, updateUser } = useAuth()
+  const { session } = useAuth()
   const seenOnAccount = session?.user.display?.seen_features ?? NONE
   const seenHere = useSyncExternalStore(subscribe, snapshot, snapshot)
   const signedIn = session !== null
@@ -133,13 +138,13 @@ export function useNewFeature(key: NewFeatureKey): NewFeatureState {
 
     remember(key)
 
-    api
-      .patch<{ data: SessionUser }>('auth/profile', { display: { seen_features: [key] } })
-      .then((response) => updateUser(response.data))
-      .catch(() => {
-        // Remembered in this browser, and it lapses on its own: see above.
-      })
-  }, [key, show, updateUser])
+    // The answer is not taken as the new session: a pin saved at the same
+    // moment may answer later or sooner, and either order must leave the pin
+    // on screen. This browser already knows; the account is for the next one.
+    api.patch('auth/profile', { display: { seen_features: [key] } }).catch(() => {
+      // Remembered in this browser, and it lapses on its own: see above.
+    })
+  }, [key, show])
 
   return { show, markSeen }
 }

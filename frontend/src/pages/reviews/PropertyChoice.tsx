@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, HardDrive, Send } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import { NewBadge } from '@/components/NewBadge'
 import type { ReplyMode, ReviewChannel, ReviewSettings, ReviewSettingsProperty } from '@/api/reviews'
 import { REPLY_MODES } from '@/api/reviews'
 import { formatNumber } from '@/lib/format'
@@ -230,7 +231,8 @@ export function PropertyChoice({
             <ChevronRight size={16} className="review-scope__chevron" aria-hidden />
             <span id={titleId} className="review-scope__title">
               Which properties
-            </span>{' '}
+            </span>
+            <NewBadge feature="reviews-property-table" />{' '}
             {/* The spaces are for the name read aloud; the layout spaces them. */}
             <span className="review-scope__summary">
               <span aria-hidden="true">·</span> <span>{summary.scope}</span> <span aria-hidden="true">·</span>{' '}

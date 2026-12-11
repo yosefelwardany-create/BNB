@@ -185,6 +185,21 @@ class DisplayPreferencesTest extends TestCase
         );
     }
 
+    public function test_a_save_builds_on_what_is_stored_not_on_the_copy_the_request_started_with(): void
+    {
+        // A pin saved by another request after this one loaded the person: a
+        // "New" label put away at the same moment must not wipe it.
+        User::query()->whereKey($this->user->getKey())->update([
+            'display_preferences' => json_encode(['pinned_nav' => ['/inbox']]),
+        ]);
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['pinned-nav']]])->assertOk();
+
+        $stored = $this->user->fresh()->display_preferences;
+        $this->assertSame(['/inbox'], $stored['pinned_nav']);
+        $this->assertSame(['pinned-nav'], $stored['seen_features']);
+    }
+
     public function test_a_feature_key_must_be_a_short_plain_name(): void
     {
         $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['Inbox Translation']]])

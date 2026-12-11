@@ -53,3 +53,28 @@
     transform: scale(0.85);
   }
 }
+
+/* In the sidebar: beside a page's name, and the one-line hint about pins. */
+.nav-link__new {
+  margin-inline-start: 8px;
+}
+
+.sidebar__hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 10px 12px 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--chrome-muted);
+}
+
+.sidebar__hint .new-badge {
+  margin-inline-start: 0;
+}
+
+.shell--collapsed .nav-link__new,
+.shell--collapsed .sidebar__hint {
+  display: none;
+}

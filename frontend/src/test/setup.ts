@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
+import { putAllAway } from '@/lib/newFeatures'
 
 /**
  * Global test setup.
@@ -36,6 +37,10 @@ console.error = (...args: unknown[]) => {
 beforeEach(() => {
   localStorage.clear()
   clashes.length = 0
+  // The "New" labels last a fortnight from a date in the code, so whether a
+  // heading reads "Pricing" or "Pricing New" would depend on the day the
+  // suite runs. They are off unless a test turns them on (NewBadge.test).
+  putAllAway()
 })
 
 afterEach(() => {
