@@ -44,6 +44,9 @@ export const NEW_FEATURES = {
   'strategy-night-strips': { label: 'Night-by-night strategy previews', since: '2026-12-11' },
   'manual-price-on-the-spot': { label: 'Manual prices changed on the spot', since: '2026-12-11' },
   'reports-charts': { label: 'Charts and comparisons in reports', since: '2026-12-11' },
+  'inbox-agent-pause': { label: 'Pausing the agent for one guest', since: '2026-12-11' },
+  'inquiry-auto-preapprove': { label: 'Agent pre-approval of inquiries', since: '2026-12-11' },
+  'inbox-special-offer': { label: 'Special offer in the conversation header', since: '2026-12-11' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

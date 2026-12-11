@@ -5,6 +5,7 @@ import { api, ApiError } from '@/api/client'
 import type { AgentPauseState } from '@/api/types'
 import { formatMoment } from '@/lib/datetime'
 import { toast } from '@/lib/toast'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * Whether the agent answers this guest on its own, under the thread's header.
@@ -83,6 +84,7 @@ export function AgentPauseBar({
         <div className="agent-pause__text">
           <div>
             <strong>{agent} is paused for this guest</strong>
+            <NewBadge feature="inbox-agent-pause" />
             {pause.since !== null && (
               <span className="faint"> · since {formatMoment(pause.since, { timeZone })}</span>
             )}
@@ -175,6 +177,7 @@ export function AgentPauseBar({
         <div className="agent-pause__actions">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPausing(true)}>
             <CirclePause size={14} aria-hidden /> Pause the agent for this guest
+            <NewBadge feature="inbox-agent-pause" />
           </button>
         </div>
       )}

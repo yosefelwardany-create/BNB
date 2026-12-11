@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { BadgeDollarSign, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { useInquiryAnswer } from './inquiry'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * "Special offer" in an inquiry thread's header actions: a price for the
@@ -46,6 +47,7 @@ export function SpecialOfferButton({
         }}
       >
         <BadgeDollarSign size={14} aria-hidden /> Special offer
+        <NewBadge feature="inbox-special-offer" />
       </button>
 
       {open &&

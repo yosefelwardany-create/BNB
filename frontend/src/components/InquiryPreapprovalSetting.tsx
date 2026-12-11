@@ -5,6 +5,7 @@ import type { AgentConfiguration, InquiryPreapprovalSetting as Setting } from '@
 import { CollapsibleCard } from '@/components/CollapsibleCard'
 import { formatMoment } from '@/lib/datetime'
 import { toast } from '@/lib/toast'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * "Let the agent pre-approve inquiries", for one property.
@@ -55,6 +56,7 @@ export function InquiryPreapprovalSetting({
     <CollapsibleCard
       icon={<MailCheck size={16} aria-hidden />}
       title="Airbnb inquiries"
+      badge={<NewBadge feature="inquiry-auto-preapprove" />}
       summary={
         !setting.supported ? 'Not available for this property' : setting.enabled ? 'Pre-approves on its own' : 'Off — a person answers'
       }
