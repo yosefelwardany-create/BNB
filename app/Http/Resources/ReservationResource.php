@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Domain\Channels\Services\HostexReservationView;
 use App\Domain\Channels\Services\InquiryAnswers;
+use App\Domain\Channels\Services\InquiryAutoApproval;
 use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Reservations\Models\ReservationCharge;
@@ -217,11 +218,20 @@ class ReservationResource extends JsonResource
         $sent = $reservation->source_metadata[InquiryAnswers::META] ?? null;
         $reason = $answers->cannotAnswer($reservation);
 
+        $auto = $reservation->source_metadata[InquiryAutoApproval::META] ?? null;
+
         return [
-            'sent' => is_array($sent) ? array_intersect_key($sent, array_flip(['type', 'total_price', 'currency', 'answered_at', 'answered_by'])) : null,
+            'sent' => is_array($sent) ? array_intersect_key($sent, array_flip(['type', 'total_price', 'currency', 'answered_at', 'answered_by', 'by_agent'])) : null,
             'can_preapprove' => $answers->cannotAnswer($reservation, InquiryAnswers::PREAPPROVAL) === null,
             'can_offer' => $reason === null,
             'reason' => $reason,
+            // What the agent made of it, where it was allowed to pre-approve:
+            // left for a person, and why. Null when it never looked.
+            'auto' => is_array($auto) && in_array($auto['status'] ?? null, ['skipped', 'failed'], true) ? [
+                'status' => $auto['status'],
+                'reasons' => array_values(array_filter((array) ($auto['reasons'] ?? []), 'is_string')),
+                'at' => $auto['at'] ?? null,
+            ] : null,
         ];
     }
 }

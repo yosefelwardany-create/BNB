@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Domain\Agents\Services\ConversationPause;
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Support\AirbnbLink;
@@ -67,6 +68,11 @@ class ConversationResource extends JsonResource
                 'since' => $this->needs_human_at->toIso8601String(),
                 'reason' => $this->needs_human_reason,
             ] + ($thread ? ['evidence' => HandoffEvidence::of($this->resource, $this->messages)] : []),
+
+            // Whether the agent is paused for this guest, why and since when,
+            // and who last let it answer again. With the thread only: the
+            // list does not show it, and it is worked out, not stored.
+            'agent_pause' => $this->when($thread, fn (): ?array => app(ConversationPause::class)->state($this->resource)),
 
             // What the thread is about, with why, so staff can trust the
             // filter: [{key: "money_claim", label: "Money claim", reason:

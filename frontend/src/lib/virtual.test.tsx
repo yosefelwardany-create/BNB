@@ -14,13 +14,13 @@ import { addCalendarDays, toDateInput } from '@/lib/format'
  * Long lists draw only the rows in view.
  *
  * jsdom lays nothing out, so every size here is given: the inbox list is 460px
- * tall, a window 768px, a thread row 92px, a table row 60px and a row of
+ * tall, a window 768px, a thread row 112px, a table row 60px and a row of
  * booking cards 420px. With those, a list of hundreds must draw a screenful
  * (plus a margin), draw others as they are scrolled to, and still find any row
  * by search.
  */
 
-const THREAD_ROW = 92
+const THREAD_ROW = 112
 const TABLE_ROW = 60
 const CARD_ROW = 420
 
@@ -75,7 +75,7 @@ describe('the inbox thread list', () => {
 
     const drawn = screen.getAllByRole('button')
     expect(screen.getByText('Guest 0')).toBeInTheDocument()
-    // 460px of 92px rows is five, plus six either side at most.
+    // 460px of 112px rows is five at most, plus six either side.
     expect(drawn.length).toBeGreaterThanOrEqual(5)
     expect(drawn.length).toBeLessThanOrEqual(17)
     expect(screen.queryByText('Guest 250')).not.toBeInTheDocument()

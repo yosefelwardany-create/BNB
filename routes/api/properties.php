@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\Agents\InquiryPreapprovalController;
 use App\Http\Controllers\Api\V1\Agents\PropertyAgentController;
 use App\Http\Controllers\Api\V1\Agents\PropertyKnowledgeController;
 use App\Http\Controllers\Api\V1\Agents\ReplyExampleController;
@@ -183,6 +184,12 @@ Route::prefix('properties/{property}/agent')->name('properties.agent.')->group(f
         ->middleware('permission:properties.view')->name('show');
     Route::patch('/', [PropertyAgentController::class, 'update'])
         ->middleware('permission:properties.update')->name('update');
+
+    // Whether the agent may pre-approve this property's Airbnb inquiries on
+    // its own. Configuring the property, by someone who may also message
+    // guests: switching it on lets the agent answer them.
+    Route::patch('inquiry-preapproval', [InquiryPreapprovalController::class, 'update'])
+        ->middleware(['permission:properties.update', 'permission:messages.send', 'throttle:30,1'])->name('inquiry-preapproval');
 
     Route::post('ask', [PropertyAgentController::class, 'ask'])
         ->middleware(['permission:properties.update', 'throttle:30,1'])->name('ask');

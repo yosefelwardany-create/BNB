@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, DoorOpen } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
-import type { Listing, Paginated } from '@/api/types'
+import type { AgentPauseState, Listing, Paginated } from '@/api/types'
 import { toast } from '@/lib/toast'
 import { formatMoment } from '@/lib/datetime'
 
@@ -13,6 +13,8 @@ export interface BotStatus {
   reason: string
   message_id: string | null
   message_at: string | null
+  /** Whether the agent is paused for this guest, said beside whatever stopped it. */
+  pause?: AgentPauseState | null
 }
 
 /**
@@ -136,10 +138,35 @@ export function BotStatusButton({
                   (guest&apos;s message {formatMoment(result.message_at, { timeZone })})
                 </span>
               )}
+              <PauseNote status={result} timeZone={timeZone} />
             </>
           )}
         </div>
       )}
     </div>
   )
+}
+
+/**
+ * The pause, where the answer above is about something else: paused too (so
+ * the next reply would be held as well), or let back in by a person.
+ */
+function PauseNote({ status, timeZone }: { status: BotStatus; timeZone: string | null }) {
+  const pause = status.pause
+  if (pause == null || status.code === 'paused') return null
+
+  if (pause.paused && pause.reasons[0] !== undefined) {
+    return <span className="inbox__bot-status-pause"> It is also paused for this guest: {pause.reasons[0].text}</span>
+  }
+
+  if (!pause.paused && pause.resumed !== null) {
+    return (
+      <span className="faint">
+        {' '}
+        {pause.resumed.by ?? 'A person'} let it answer this guest again, {formatMoment(pause.resumed.at, { timeZone })}.
+      </span>
+    )
+  }
+
+  return null
 }

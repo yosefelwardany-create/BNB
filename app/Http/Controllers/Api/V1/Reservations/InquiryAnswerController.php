@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Reservations;
 
 use App\Domain\Channels\Services\InquiryAnswers;
+use App\Domain\Channels\Services\InquiryAutoApproval;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Reservations\Exceptions\AdjustmentRefusedException;
 use App\Domain\Reservations\Models\Reservation;
@@ -17,7 +18,9 @@ use Illuminate\Http\Request;
  * A person answering an Airbnb inquiry: pre-approve the guest, or send a
  * special offer for the whole stay. It answers the guest on Airbnb, so it
  * takes the permission to message guests and the confirmation the dialog
- * sends. Nothing answers an inquiry on its own.
+ * sends. The only thing that answers one without a person is the property's
+ * agent pre-approving, where somebody switched that on
+ * ({@see InquiryAutoApproval}); a special offer is always a person's.
  */
 class InquiryAnswerController extends Controller
 {

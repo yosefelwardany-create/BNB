@@ -22,6 +22,7 @@ use App\Domain\Agents\Services\GuestAgent;
 use App\Domain\Agents\Services\OperatorGuestContext;
 use App\Domain\Agents\Services\PropertyAgentMemory;
 use App\Domain\Agents\Support\BotAvatar;
+use App\Domain\Channels\Services\InquiryAutoApproval;
 use App\Domain\Guests\Models\Guest;
 use App\Domain\Integrations\Contracts\PerPropertyAIProvider;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
@@ -84,6 +85,7 @@ class PropertyAgentController extends Controller
             'property_id' => $property->getKey(),
             'brief' => $this->briefs->for($property)->toArray(),
             'capabilities' => $this->capabilities($property),
+            'inquiry_preapproval' => app(InquiryAutoApproval::class)->describe($property),
         ]]);
     }
 
@@ -97,6 +99,7 @@ class PropertyAgentController extends Controller
             'property_id' => $property->getKey(),
             'brief' => $brief->toArray(),
             'capabilities' => $this->capabilities($property),
+            'inquiry_preapproval' => app(InquiryAutoApproval::class)->describe($property),
         ]]);
     }
 

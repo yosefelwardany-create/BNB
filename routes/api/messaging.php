@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Agents\ConversationAgentController;
+use App\Http\Controllers\Api\V1\Agents\ConversationAgentPauseController;
 use App\Http\Controllers\Api\V1\Messaging\AutomationRuleController;
 use App\Http\Controllers\Api\V1\Messaging\ConversationController;
 use App\Http\Controllers\Api\V1\Messaging\HeldDraftController;
@@ -120,6 +121,17 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
     // Why the bot did or did not answer the latest guest message. Read-only.
     Route::get('{conversation}/bot-status', [ConversationController::class, 'botStatus'])
         ->middleware('permission:messages.view')->name('bot-status');
+
+    /*
+     * The agent, paused for one guest. Pausing only makes it more careful, so
+     * answering the guest yourself is enough. Letting it answer again sends
+     * messages nobody reads first: it also takes managing this property's
+     * agent, checked against the property in the controller.
+     */
+    Route::post('{conversation}/agent-pause', [ConversationAgentPauseController::class, 'pause'])
+        ->middleware(['permission:messages.send', 'throttle:30,1'])->name('agent-pause');
+    Route::post('{conversation}/agent-resume', [ConversationAgentPauseController::class, 'resume'])
+        ->middleware(['permission:messages.send', 'permission:properties.update', 'throttle:30,1'])->name('agent-resume');
 
     // A conversation the channel could not put on a room is put on one by a
     // person.

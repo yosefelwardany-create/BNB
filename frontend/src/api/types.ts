@@ -289,10 +289,17 @@ export interface InquiryAnswerState {
     currency?: string
     answered_at: string
     answered_by?: string
+    /** The property's agent sent it, on the switch a person turned on. */
+    by_agent?: boolean
   } | null
   can_preapprove: boolean
   can_offer: boolean
   reason: string | null
+  /**
+   * What the agent made of it where it may pre-approve: left for a person,
+   * and why. Null when it never looked or it pre-approved.
+   */
+  auto?: { status: 'skipped' | 'failed'; reasons: string[]; at: string | null } | null
 }
 
 export interface Reservation {
@@ -612,7 +619,54 @@ export interface Conversation {
   is_awaiting_reply: boolean
   minutes_waiting: number | null
   first_response_minutes: number | null
+  /**
+   * List rows only: the room the guest is booked in (its listing), else the
+   * property, so a row says where without opening the thread.
+   */
+  room?: { name: string; kind: 'listing' | 'property' } | null
+  /** List rows only: the property's agent, by face and name. */
+  agent?: ConversationAgent | null
+  /** The opened thread only: whether the agent is paused for this guest. */
+  agent_pause?: AgentPauseState | null
   messages?: Message[]
+}
+
+/** The agent that answers a conversation's guest, as a list row shows it. */
+export interface ConversationAgent {
+  name: string
+  initial: string
+  avatar: string | null
+  avatar_url: string | null
+  /** Whether the property's agent is switched on at all. */
+  enabled: boolean
+}
+
+/** One reason the agent is not answering this guest on its own. */
+export interface AgentPauseReason {
+  kind: 'manual' | 'topic' | 'handoff'
+  /** The topic key (`review_risk`...), `manual` or `handoff`. */
+  key: string
+  label: string
+  detail: string | null
+  /** The whole reason in words, as the bar and the diagnostic show it. */
+  text: string
+  since: string | null
+}
+
+/**
+ * The agent's pause for one guest. Derived: paused while a hand-off is open,
+ * while the thread is flagged Review risk, Complaint or Money claim, or while
+ * a person paused it; a person can let it answer again, until something new
+ * happens.
+ */
+export interface AgentPauseState {
+  paused: boolean
+  reasons: AgentPauseReason[]
+  since: string | null
+  /** The last time a person let it answer again, and who. */
+  resumed: { at: string; by: string | null } | null
+  /** Whether the agent would otherwise answer this guest on its own. */
+  answers_on_its_own: boolean
 }
 
 /** Who wrote a message: the guest, a person on the team, or the bot. */
@@ -1931,6 +1985,19 @@ export interface AgentConfiguration {
   property_id: string
   brief: AgentBrief
   capabilities: AgentCapabilities
+  inquiry_preapproval?: InquiryPreapprovalSetting
+}
+
+/**
+ * Whether the property's agent pre-approves Airbnb inquiries on its own. Off
+ * until a person switches it on; only inquiries that come through Channex.
+ */
+export interface InquiryPreapprovalSetting {
+  enabled: boolean
+  since: string | null
+  authorized_by: { id: string; name: string } | null
+  supported: boolean
+  unsupported_reason: string | null
 }
 
 /**

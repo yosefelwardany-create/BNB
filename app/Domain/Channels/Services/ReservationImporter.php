@@ -317,6 +317,10 @@ class ReservationImporter
                 });
         }
 
+        // The property's agent may pre-approve it, where a person switched
+        // that on; checked again, in full, when the job runs.
+        app(InquiryAutoApproval::class)->consider($reservation);
+
         return ['result' => 'imported', 'reservation' => $reservation, 'conflicted' => false];
     }
 
