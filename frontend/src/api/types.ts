@@ -1251,12 +1251,64 @@ export interface ReportColumn {
   type: string
 }
 
+/**
+ * What clicking a report's row drills into: the request filter (`param`), the
+ * row value it takes (`field`), the row field that names it (`label`), and
+ * what one and several of them are called.
+ */
+export interface ReportDrill {
+  param: string
+  field: string
+  label: string
+  noun: string
+  plural: string
+}
+
 export interface ReportDefinition {
   key: string
   name: string
   description: string
   category: string
   columns: ReportColumn[]
+  /** The fields that match a row to the same row in another period; empty when only totals compare. */
+  row_key?: string[]
+  /** Which way is good per column. A column left out is neither. */
+  directions?: Record<string, 'up' | 'down'>
+  drill?: ReportDrill | null
+  /** Whether the report can be filtered to one property. */
+  by_property?: boolean
+}
+
+export type ReportComparisonMode = 'previous_period' | 'same_period_last_year'
+
+export interface ReportSeriesPoint {
+  start: string
+  end: string
+  values: Record<string, unknown>
+}
+
+/** A report's period over time: one point per day, week or month, empty ones included. */
+export interface ReportSeries {
+  bucket: 'day' | 'week' | 'month'
+  columns: ReportColumn[]
+  points: ReportSeriesPoint[]
+}
+
+/**
+ * The same report over the comparison period. `error` (with no rows) when
+ * that period could not be added up — said, rather than shown as zeros.
+ */
+export interface ReportComparison {
+  mode: ReportComparisonMode
+  label: string
+  from: string
+  to: string
+  rows: Record<string, unknown>[] | null
+  totals: Record<string, unknown> | null
+  notes?: string[]
+  meta?: Record<string, unknown>
+  series?: ReportSeries
+  error?: string
 }
 
 export interface ReportRun {
@@ -1266,6 +1318,9 @@ export interface ReportRun {
   /** Caveats the reader needs. Shown, never hidden behind a tooltip. */
   notes: string[]
   meta: Record<string, unknown>
+  parameters?: { from: string; to: string; filters: Record<string, unknown> }
+  series?: ReportSeries
+  comparison?: ReportComparison
 }
 
 /**
