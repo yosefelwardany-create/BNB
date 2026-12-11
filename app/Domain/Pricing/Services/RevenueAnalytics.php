@@ -64,6 +64,16 @@ use Illuminate\Validation\ValidationException;
  */
 class RevenueAnalytics
 {
+    /**
+     * The channel a booking came from.
+     *
+     * A Hostex booking is named after the channel Hostex took it from rather
+     * than after Hostex, because "how much of our business is Airbnb" is the
+     * question, whichever system relayed it. One expression, shared by every
+     * query that groups by source, so two charts can never disagree about it.
+     */
+    private const SOURCE = "CASE WHEN r.source = 'hostex' THEN COALESCE(r.source_metadata->'hostex'->>'channel_type', r.source) ELSE r.source END";
+
     public function __construct(private readonly TenantContext $tenancy) {}
 
     /**
@@ -200,9 +210,9 @@ class RevenueAnalytics
             ->whereBetween('rn.stay_date', [$from->toDateString(), $to->toDateString()])
             ->whereIn('r.status', ReservationStatus::revenueValues())
             ->when($propertyIds !== [], fn ($q) => $q->whereIn('r.property_id', $propertyIds))
-            ->groupByRaw("CASE WHEN r.source = 'hostex' THEN COALESCE(r.source_metadata->'hostex'->>'channel_type', r.source) ELSE r.source END")
+            ->groupByRaw(self::SOURCE)
             ->selectRaw(
-                "CASE WHEN r.source = 'hostex' THEN COALESCE(r.source_metadata->'hostex'->>'channel_type', r.source) ELSE r.source END as source, count(*) as nights, sum(rn.rate_amount) as revenue, "
+                self::SOURCE.' as source, count(*) as nights, sum(rn.rate_amount) as revenue, '
                 .'count(distinct r.id) as reservations'
             )
             ->orderByDesc('revenue')
@@ -222,6 +232,44 @@ class RevenueAnalytics
                 ? round((int) $row->revenue / $totalRevenue * 100, 2)
                 : 0.0,
         ])->all();
+    }
+
+    /**
+     * Room revenue by source, one row per night and source.
+     *
+     * What a mix chart over time is drawn from: the same nights, the same
+     * statuses and the same source names as bySource(), with the stay date
+     * kept rather than added up.
+     *
+     * @param  list<string>  $propertyIds
+     * @return list<array{date: string, source: string, nights_sold: int, revenue: int}>
+     */
+    public function bySourceAndDay(
+        CarbonImmutable $from,
+        CarbonImmutable $to,
+        array $propertyIds = [],
+    ): array {
+        $currency = $this->reportCurrency($from, $to, $propertyIds);
+        $this->assertComparableRevenue($from, $to, $propertyIds, $currency);
+
+        return DB::table('reservation_nights as rn')
+            ->join('reservations as r', 'r.id', '=', 'rn.reservation_id')
+            ->where('rn.organization_id', $this->tenancy->id())
+            ->whereBetween('rn.stay_date', [$from->toDateString(), $to->toDateString()])
+            ->whereIn('r.status', ReservationStatus::revenueValues())
+            ->when($propertyIds !== [], fn ($q) => $q->whereIn('r.property_id', $propertyIds))
+            ->groupBy('rn.stay_date')
+            ->groupByRaw(self::SOURCE)
+            ->selectRaw('rn.stay_date, '.self::SOURCE.' as source, count(*) as nights, sum(rn.rate_amount) as revenue')
+            ->orderBy('rn.stay_date')
+            ->get()
+            ->map(fn (object $row): array => [
+                'date' => (string) $row->stay_date,
+                'source' => (string) $row->source,
+                'nights_sold' => (int) $row->nights,
+                'revenue' => (int) $row->revenue,
+            ])
+            ->all();
     }
 
     /**

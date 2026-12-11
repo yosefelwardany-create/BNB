@@ -6,6 +6,9 @@ namespace App\Domain\Reports\Reports;
 
 use App\Domain\Reports\DataObjects\ReportParameters;
 use App\Domain\Reports\DataObjects\ReportResult;
+use App\Domain\Reports\DataObjects\ReportSeries;
+use App\Domain\Reports\Support\ReportBuckets;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -18,6 +21,16 @@ use Illuminate\Support\Facades\DB;
  */
 class HousekeepingReport extends AbstractReport
 {
+    /**
+     * The four counts the report is made of. Late means finished after it was
+     * due — not merely finished. Shared by the report and its series, so the
+     * chart counts exactly what the table does.
+     */
+    private const COUNTS = 'count(*) as total, '
+        ."count(*) filter (where t.status = 'completed') as completed, "
+        ."count(*) filter (where t.status = 'cancelled') as cancelled, "
+        ."count(*) filter (where t.status = 'completed' and t.completed_at > t.due_at) as completed_late";
+
     public function key(): string
     {
         return 'housekeeping';
@@ -59,26 +72,12 @@ class HousekeepingReport extends AbstractReport
 
     public function run(ReportParameters $parameters): ReportResult
     {
-        $rows = DB::table('tasks as t')
+        $rows = $this->tasks($parameters)
             ->leftJoin('users as u', 'u.id', '=', 't.assigned_to_id')
-            ->where('t.organization_id', $this->organizationId())
-            ->whereNull('t.deleted_at')
-            ->whereBetween(DB::raw('t.due_at::date'), [
-                $parameters->from->toDateString(),
-                $parameters->to->toDateString(),
-            ])
-            ->when(
-                $parameters->propertyIds() !== [],
-                fn ($q) => $q->whereIn('t.property_id', $parameters->propertyIds()),
-            )
             ->groupBy('t.assigned_to_id', 'u.first_name', 'u.last_name', 't.kind')
             ->selectRaw(
-                "coalesce(u.first_name || ' ' || u.last_name, 'Unassigned') as assignee, t.kind, "
-                .'count(*) as total, '
-                ."count(*) filter (where t.status = 'completed') as completed, "
-                ."count(*) filter (where t.status = 'cancelled') as cancelled, "
-                // Late means finished after it was due — not merely finished.
-                ."count(*) filter (where t.status = 'completed' and t.completed_at > t.due_at) as completed_late"
+                "t.assigned_to_id, coalesce(u.first_name || ' ' || u.last_name, 'Unassigned') as assignee, t.kind, "
+                .self::COUNTS
             )
             ->orderByDesc('total')
             ->get();
@@ -97,6 +96,9 @@ class HousekeepingReport extends AbstractReport
             $totals['completed_late'] += $late;
 
             return [
+                // Not a column, so not in the export: what matches the row to
+                // the same person's work in another period.
+                'assignee_id' => $row->assigned_to_id,
                 'assignee' => $row->assignee,
                 'kind' => $row->kind,
                 'total' => $total,
@@ -133,5 +135,87 @@ class HousekeepingReport extends AbstractReport
                 'On-time rate is measured against completed work only; outstanding tasks are reported separately rather than counted as punctual.',
             ],
         );
+    }
+
+    public function rowKey(): array
+    {
+        return ['assignee_id', 'kind'];
+    }
+
+    public function directions(): array
+    {
+        return [
+            'completed' => 'up',
+            'cancelled' => 'down',
+            'outstanding' => 'down',
+            'completed_late' => 'down',
+            'on_time_rate' => 'up',
+        ];
+    }
+
+    /**
+     * Work due per day, week or month: done on time, done late, still
+     * outstanding, or cancelled. The four add up to every task due.
+     */
+    public function series(ReportParameters $parameters, ReportResult $result): ReportSeries
+    {
+        $buckets = ReportBuckets::for($parameters);
+        $bucket = $buckets->sql('t.due_at');
+
+        $sums = $this->tasks($parameters)
+            ->selectRaw("{$bucket} as bucket_start, ".self::COUNTS)
+            ->groupByRaw($bucket)
+            ->get()
+            ->keyBy(fn (object $row): string => (string) $row->bucket_start)
+            ->map(fn (object $row): array => (array) $row)
+            ->all();
+
+        return new ReportSeries(
+            bucket: $buckets->size,
+            columns: [
+                $this->column('on_time', 'On time', 'integer'),
+                $this->column('completed_late', 'Finished late', 'integer'),
+                $this->column('outstanding', 'Outstanding', 'integer'),
+                $this->column('cancelled', 'Cancelled', 'integer'),
+                $this->column('total', 'Tasks', 'integer'),
+                $this->column('on_time_rate', 'On time', 'percentage'),
+            ],
+            points: $buckets->points($sums, function (array $sum): array {
+                $total = (int) ($sum['total'] ?? 0);
+                $completed = (int) ($sum['completed'] ?? 0);
+                $cancelled = (int) ($sum['cancelled'] ?? 0);
+                $late = (int) ($sum['completed_late'] ?? 0);
+
+                return [
+                    'on_time' => $completed - $late,
+                    'completed_late' => $late,
+                    'outstanding' => $total - $completed - $cancelled,
+                    'cancelled' => $cancelled,
+                    'total' => $total,
+                    'on_time_rate' => $this->percentage($completed - $late, $completed),
+                ];
+            }),
+        );
+    }
+
+    /**
+     * The tasks the report covers, before they are grouped.
+     *
+     * Counted by due date, so a task created late still appears against the
+     * day it was needed.
+     */
+    private function tasks(ReportParameters $parameters): Builder
+    {
+        return DB::table('tasks as t')
+            ->where('t.organization_id', $this->organizationId())
+            ->whereNull('t.deleted_at')
+            ->whereBetween(DB::raw('t.due_at::date'), [
+                $parameters->from->toDateString(),
+                $parameters->to->toDateString(),
+            ])
+            ->when(
+                $parameters->propertyIds() !== [],
+                fn ($q) => $q->whereIn('t.property_id', $parameters->propertyIds()),
+            );
     }
 }

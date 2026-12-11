@@ -6,6 +6,8 @@ namespace App\Domain\Reports\Reports;
 
 use App\Domain\Reports\DataObjects\ReportParameters;
 use App\Domain\Reports\DataObjects\ReportResult;
+use App\Domain\Reports\DataObjects\ReportSeries;
+use App\Domain\Reports\Support\ReportBuckets;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -172,6 +174,60 @@ class PaymentReconciliationReport extends AbstractReport
                 'currency' => $currency,
                 'simulated_gross' => $this->money($simulatedGross, $currency),
             ],
+        );
+    }
+
+    public function directions(): array
+    {
+        return [
+            'payments' => 'up',
+            'gross_captured' => 'up',
+            'processor_fees' => 'down',
+            'refunded' => 'down',
+            'net_settled' => 'up',
+        ];
+    }
+
+    /**
+     * What was captured and where it went, per day, week or month.
+     *
+     * Added up from the report's own rows, which are already by capture date,
+     * so the chart cannot disagree with the table under it and costs no
+     * second trip to the database. Net, fees and refunds stack to the gross.
+     */
+    public function series(ReportParameters $parameters, ReportResult $result): ReportSeries
+    {
+        $buckets = ReportBuckets::for($parameters);
+        $currency = (string) ($result->meta['currency'] ?? $this->currency());
+
+        $sums = [];
+
+        foreach ($result->rows as $row) {
+            $start = $buckets->startOf((string) $row['date']);
+
+            foreach (['gross_captured', 'processor_fees', 'refunded', 'net_settled'] as $field) {
+                $sums[$start][$field] = ($sums[$start][$field] ?? 0) + (int) $row[$field]['amount'];
+            }
+
+            $sums[$start]['payments'] = ($sums[$start]['payments'] ?? 0) + (int) $row['payments'];
+        }
+
+        return new ReportSeries(
+            bucket: $buckets->size,
+            columns: [
+                $this->column('net_settled', 'Net to bank', 'money'),
+                $this->column('processor_fees', 'Processor fees', 'money'),
+                $this->column('refunded', 'Refunded', 'money'),
+                $this->column('gross_captured', 'Gross captured', 'money'),
+                $this->column('payments', 'Payments', 'integer'),
+            ],
+            points: $buckets->points($sums, fn (array $sum): array => [
+                'net_settled' => $this->money($sum['net_settled'] ?? 0, $currency),
+                'processor_fees' => $this->money($sum['processor_fees'] ?? 0, $currency),
+                'refunded' => $this->money($sum['refunded'] ?? 0, $currency),
+                'gross_captured' => $this->money($sum['gross_captured'] ?? 0, $currency),
+                'payments' => (int) ($sum['payments'] ?? 0),
+            ]),
         );
     }
 }

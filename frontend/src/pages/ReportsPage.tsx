@@ -1,23 +1,19 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { ArrowLeft } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { FRESH } from '@/api/queries'
-import type { Money, ReportColumn, ReportDefinition, ReportRun } from '@/api/types'
+import type { ReportDefinition, ReportRun } from '@/api/types'
 import { QueryState } from '@/components/QueryState'
 import { ReportSchedules } from '@/components/ReportSchedules'
-import { formatDate, formatMoney, formatNumber, formatPercent } from '@/lib/format'
+import { formatDateRange, formatNumber } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
-
-const PERIODS = [
-  { value: 'last_30_days', label: 'Last 30 days' },
-  { value: 'this_month', label: 'This month' },
-  { value: 'last_month', label: 'Last month' },
-  { value: 'last_7_days', label: 'Last 7 days' },
-  { value: 'this_year', label: 'This year' },
-  { value: 'last_year', label: 'Last year' },
-  { value: 'next_30_days', label: 'Next 30 days' },
-  { value: 'next_90_days', label: 'Next 90 days' },
-]
+import { propertyOptionsQuery } from '@/lib/options'
+import { Headline } from '@/pages/reports/Headline'
+import { ReportChart } from '@/pages/reports/ReportChart'
+import { COMPARISONS, PERIODS, useReportView, type CompareChoice } from '@/pages/reports/reportView'
+import { ReportTable, SeriesTable } from '@/pages/reports/ReportTable'
+import { OCCUPANCY_METRICS, VIZ } from '@/pages/reports/viz'
 
 /**
  * Reports.
@@ -29,12 +25,18 @@ const PERIODS = [
  * Column types come from the report itself, so a money column is formatted as
  * money and a percentage as a percentage without this screen keeping its own
  * list of which is which and drifting from it.
+ *
+ * Each report is drawn as a chart chosen for what it is for, with the table
+ * beneath it as its text twin. A report can be compared with another period —
+ * the server runs the same report again over that period, so a change is the
+ * business changing and never two ways of doing the sums — and drilled into: a
+ * property or an owner, the same report filtered to it, drawn over time. All
+ * of it lives in the address, so a view can be shared and survives a reload.
  */
 export function ReportsPage() {
   const { can } = useAuth()
 
-  const [selected, setSelected] = useState<string | null>(null)
-  const [period, setPeriod] = useState('last_30_days')
+  const [view, setView] = useReportView()
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
 
@@ -46,17 +48,49 @@ export function ReportsPage() {
   })
 
   const reports = catalogue.data?.data ?? []
-  const activeKey = selected ?? reports[0]?.key ?? null
+  const definition = reports.find((report) => report.key === view.report) ?? reports[0] ?? null
+  const activeKey = definition?.key ?? null
+
+  const byProperty = definition !== null && definition.by_property !== false
+  const drill = definition?.drill ?? null
+  const property = byProperty ? view.property : null
+  const drillValue = drill !== null && drill.param !== 'property_ids' ? view.drill : null
+  const drilled = property !== null || drillValue !== null
+  const viz = activeKey !== null ? VIZ[activeKey] : undefined
+  const metric = OCCUPANCY_METRICS.some((option) => option.value === view.metric)
+    ? (view.metric as string)
+    : 'occupancy_rate'
+
+  // The filters, as the server takes them. A drill-in is the same report
+  // with one of them set; the comparison and the series are views of it.
+  const filters: Record<string, string | undefined> = {
+    period: view.period,
+    'property_ids[]': property ?? undefined,
+    ...(drill !== null && drillValue !== null ? { [drill.param]: drillValue } : {}),
+  }
+
+  const query = {
+    ...filters,
+    compare: view.compare === 'none' ? undefined : view.compare,
+    series: drilled || viz?.main === 'series' ? 1 : undefined,
+  }
 
   const run = useQuery({
-    queryKey: ['report-run', activeKey, period],
-    queryFn: () => api.get<ReportRun>(`reports/${activeKey}`, { period }),
+    queryKey: ['report-run', activeKey, query],
+    queryFn: () => api.get<ReportRun>(`reports/${activeKey}`, query),
     enabled: activeKey !== null,
     placeholderData: keepPreviousData,
   })
 
+  // The properties somebody may pick from: the server's list for them, so a
+  // member kept to some properties is only offered those.
+  const properties = useQuery({
+    ...propertyOptionsQuery(),
+    enabled: byProperty && can('properties.view'),
+  })
+  const propertyOptions = (properties.data?.data ?? []).map((option) => ({ value: option.id, label: option.name }))
+
   const result = run.data
-  const columns = result?.report.columns ?? []
 
   // Grouped so a long catalogue reads as a menu rather than a wall.
   const grouped = new Map<string, ReportDefinition[]>()
@@ -64,12 +98,44 @@ export function ReportsPage() {
     grouped.set(report.category, [...(grouped.get(report.category) ?? []), report])
   }
 
+  function openRow(row: Record<string, unknown>) {
+    if (drill === null) return
+
+    const value = row[drill.field]
+    if (typeof value !== 'string' && typeof value !== 'number') return
+
+    if (drill.param === 'property_ids') setView({ property: String(value), drill: null }, { push: true })
+    else setView({ drill: String(value) }, { push: true })
+  }
+
+  function back() {
+    setView({ property: null, drill: null }, { push: true })
+  }
+
+  const drilledName = (() => {
+    if (!drilled) return null
+
+    if (property !== null) {
+      const known = propertyOptions.find((option) => option.value === property)?.label
+      const fromRows = result?.rows.find((row) => row.property_id === property)?.property_name
+
+      return known ?? (typeof fromRows === 'string' ? fromRows : 'Selected property')
+    }
+
+    const named = drill !== null ? result?.rows.find((row) => String(row[drill.field]) === drillValue)?.[drill.label] : null
+
+    return typeof named === 'string' ? named : `Selected ${drill?.noun ?? 'row'}`
+  })()
+
   /**
    * The export is a streamed file rather than JSON, so it goes through the
    * client's download path: the same credentials and the same account checks
    * as every other request, then handed to the browser as a blob. Opening the
    * URL in a new tab would drop the Authorization header and the account, and
    * arrive as a 401.
+   *
+   * It carries the period and any drill-in — the report on screen — and never
+   * the comparison: the file has the report's own columns, as it always had.
    */
   async function download(): Promise<void> {
     if (activeKey === null) return
@@ -78,8 +144,8 @@ export function ReportsPage() {
     setExportError(null)
 
     try {
-      await api.download(`reports/${activeKey}/export`, `${activeKey}-${period}.csv`, {
-        query: { period },
+      await api.download(`reports/${activeKey}/export`, `${activeKey}-${view.period}.csv`, {
+        query: filters,
         accept: 'text/csv',
         failureMessage: 'That report could not be exported.',
       })
@@ -94,6 +160,11 @@ export function ReportsPage() {
     }
   }
 
+  const comparison = result?.comparison
+  const range = result?.parameters ? formatDateRange(result.parameters.from, result.parameters.to) : null
+  const extraNotes = (comparison?.notes ?? []).filter((note) => !(result?.notes ?? []).includes(note))
+  const rowsCompared = (result?.report.row_key ?? []).length > 0
+
   return (
     <>
       <div className="page-header">
@@ -104,10 +175,10 @@ export function ReportsPage() {
           </div>
         </div>
 
-        <div className="row">
+        <div className="row report-controls">
           <select
-            value={period}
-            onChange={(event) => setPeriod(event.target.value)}
+            value={view.period}
+            onChange={(event) => setView({ period: event.target.value })}
             style={{ width: 'auto' }}
             aria-label="Period"
           >
@@ -117,6 +188,39 @@ export function ReportsPage() {
               </option>
             ))}
           </select>
+
+          <label className="report-controls__compare">
+            <span>Compare with</span>
+            <select
+              value={view.compare}
+              onChange={(event) => setView({ compare: event.target.value as CompareChoice })}
+              style={{ width: 'auto' }}
+            >
+              {COMPARISONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {byProperty && propertyOptions.length > 0 && (
+            <select
+              value={property ?? ''}
+              onChange={(event) =>
+                setView({ property: event.target.value === '' ? null : event.target.value, drill: null }, { push: true })
+              }
+              style={{ width: 'auto', maxWidth: 220 }}
+              aria-label="Property"
+            >
+              <option value="">All properties</option>
+              {propertyOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          )}
 
           {can('reports.export') && (
             <button
@@ -156,7 +260,10 @@ export function ReportsPage() {
                     className={
                       report.key === activeKey ? 'nav-link nav-link--active' : 'nav-link'
                     }
-                    onClick={() => setSelected(report.key)}
+                    aria-current={report.key === activeKey ? 'page' : undefined}
+                    // Another report keeps the property being looked at, if it
+                    // can be filtered by property; an owner is this report's.
+                    onClick={() => setView({ report: report.key, drill: null }, { push: true })}
                   >
                     {report.name}
                   </button>
@@ -173,26 +280,77 @@ export function ReportsPage() {
             </div>
           ) : (
             <QueryState isLoading={run.isLoading} error={run.error}>
-              <header className="card__header">
-                <h2>{result?.report.name}</h2>
+              <header className="card__header report-head">
+                <div className="report-head__title">
+                  {drilled && drill !== null && (
+                    <button type="button" className="btn btn--ghost btn--sm report-head__back" onClick={back}>
+                      <ArrowLeft size={14} aria-hidden="true" />
+                      All {drill.plural}
+                    </button>
+                  )}
+                  <h2>
+                    {result?.report.name}
+                    {drilledName !== null && <span className="report-head__drilled"> · {drilledName}</span>}
+                  </h2>
+                  {range !== null && (
+                    <div className="small faint">
+                      {range}
+                      {comparison !== undefined && comparison.error === undefined && (
+                        <> · compared with {formatDateRange(comparison.from, comparison.to)}</>
+                      )}
+                    </div>
+                  )}
+                </div>
                 <span className="small faint">
                   {formatNumber(result?.rows.length ?? 0)} row(s)
                 </span>
               </header>
 
-              {/* Caveats are shown above the numbers, never tucked into a
-                  footnote. A report read without them is a report read
-                  wrongly, and by the time somebody scrolls to the bottom the
-                  decision is already made. */}
-              {(result?.notes.length ?? 0) > 0 && (
-                <div className="card__body">
-                  {result?.notes.map((note) => (
-                    <div key={note} className="notice notice--info">
-                      {note}
-                    </div>
-                  ))}
-                </div>
-              )}
+              <div className={run.isPlaceholderData ? 'card__body report-body report-body--stale' : 'card__body report-body'}>
+                {/* Caveats are shown above the numbers, never tucked into a
+                    footnote. A report read without them is a report read
+                    wrongly, and by the time somebody scrolls to the bottom the
+                    decision is already made. */}
+                {result?.notes.map((note) => (
+                  <div key={note} className="notice notice--info">
+                    {note}
+                  </div>
+                ))}
+
+                {comparison?.error !== undefined && (
+                  <div className="notice notice--warning">
+                    Not compared with {comparison.label.toLowerCase()}: {comparison.error}
+                  </div>
+                )}
+
+                {extraNotes.map((note) => (
+                  <div key={`comparison-${note}`} className="notice notice--info">
+                    In the comparison period: {note}
+                  </div>
+                ))}
+
+                {result !== undefined && (
+                  <>
+                    <Headline run={result} />
+
+                    {result.rows.length > 0 || drilled ? (
+                      <ReportChart
+                        run={result}
+                        drilled={drilled}
+                        metric={metric}
+                        onMetric={(next) => setView({ metric: next })}
+                        onOpen={drilled ? undefined : openRow}
+                      />
+                    ) : null}
+
+                    {comparison !== undefined && comparison.error === undefined && !rowsCompared && result.rows.length > 0 && (
+                      <p className="small faint report-body__aside">
+                        Each row here is a single date or stay, so the comparison is made on the totals and the chart.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
 
               {result !== undefined && result.rows.length === 0 ? (
                 <div className="empty">
@@ -200,59 +358,10 @@ export function ReportsPage() {
                   <p>No rows fall inside this period.</p>
                 </div>
               ) : (
-                <div className="table-wrap">
-                  <table className="data">
-                    <thead>
-                      <tr>
-                        {columns.map((column) => (
-                          <th
-                            key={column.key}
-                            className={isNumeric(column) ? 'numeric' : undefined}
-                          >
-                            {column.label}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {(result?.rows ?? []).map((row, index) => (
-                        <tr key={index}>
-                          {columns.map((column) => (
-                            <td
-                              key={column.key}
-                              className={isNumeric(column) ? 'numeric' : undefined}
-                            >
-                              {renderCell(row[column.key], column)}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-
-                    {/* Totals belong to the report, not to a sum computed here
-                        over the page that happens to be loaded. */}
-                    {result !== undefined && Object.keys(result.totals).length > 0 && (
-                      <tfoot>
-                        <tr>
-                          {columns.map((column, index) => (
-                            <td
-                              key={column.key}
-                              className={isNumeric(column) ? 'numeric strong' : 'strong'}
-                            >
-                              {column.key in result.totals
-                                ? renderCell(result.totals[column.key], column)
-                                : index === 0
-                                  ? 'Total'
-                                  : ''}
-                            </td>
-                          ))}
-                        </tr>
-                      </tfoot>
-                    )}
-                  </table>
-                </div>
+                result !== undefined && <ReportTable run={result} onOpen={drilled ? undefined : openRow} />
               )}
+
+              {drilled && result?.series !== undefined && <SeriesTable run={result} series={result.series} />}
             </QueryState>
           )}
         </section>
@@ -260,69 +369,7 @@ export function ReportsPage() {
 
       {/* Saving and scheduling sits under the report it is saving, so the
           thing being scheduled is on screen while it is being described. */}
-      <ReportSchedules
-        report={reports.find((definition) => definition.key === activeKey) ?? null}
-      />
+      <ReportSchedules report={definition} />
     </>
-  )
-}
-
-function isNumeric(column: ReportColumn): boolean {
-  return ['integer', 'money', 'percentage'].includes(column.type)
-}
-
-/**
- * One cell, formatted the way its column says it should be.
- *
- * A value the column type does not fit is printed as it arrived rather than
- * coerced: showing a raw string is honest, and showing "NaN" or "£0.00" for a
- * value that was never a number is not.
- */
-function renderCell(value: unknown, column: ReportColumn): string {
-  if (value === null || value === undefined || value === '') return '—'
-
-  switch (column.type) {
-    case 'money':
-      return isMoney(value) ? formatMoney(value) : asText(value)
-
-    case 'percentage':
-      return typeof value === 'number' ? formatPercent(value) : asText(value)
-
-    case 'integer':
-      return typeof value === 'number' ? formatNumber(value) : asText(value)
-
-    case 'date':
-      return typeof value === 'string' ? formatDate(value) : asText(value)
-
-    default:
-      return asText(value)
-  }
-}
-
-/**
- * The fallback, for a value whose column type did not fit it.
- *
- * Objects are serialised rather than coerced. `String({})` is
- * "[object Object]", which tells a reader nothing and hides that the report
- * returned a structure where a scalar was declared — a difference somebody
- * needs to see in order to fix the report definition.
- */
-function asText(value: unknown): string {
-  if (typeof value === 'string') return value
-
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
-    return value.toString()
-  }
-
-  return JSON.stringify(value) ?? ''
-}
-
-function isMoney(value: unknown): value is Money {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'amount' in value &&
-    'currency' in value &&
-    'formatted' in value
   )
 }

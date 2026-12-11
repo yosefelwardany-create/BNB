@@ -6,6 +6,8 @@ namespace App\Domain\Reports\Reports;
 
 use App\Domain\Reports\DataObjects\ReportParameters;
 use App\Domain\Reports\DataObjects\ReportResult;
+use App\Domain\Reports\DataObjects\ReportSeries;
+use App\Domain\Reports\Support\ReportBuckets;
 use App\Domain\Reservations\Enums\ReservationStatus;
 use Illuminate\Support\Facades\DB;
 
@@ -120,6 +122,47 @@ class ArrivalsAndDeparturesReport extends AbstractReport
         );
     }
 
+    public function drill(): ?array
+    {
+        return $this->propertyDrill();
+    }
+
+    /**
+     * Arrivals and departures per day, week or month, counted from the
+     * report's own rows: one per stay, so the bars are the list above them.
+     */
+    public function series(ReportParameters $parameters, ReportResult $result): ReportSeries
+    {
+        $buckets = ReportBuckets::for($parameters);
+
+        $sums = [];
+
+        foreach ($result->rows as $row) {
+            $start = $buckets->startOf((string) $row['date']);
+            $field = $row['movement'] === 'Arrival' ? 'arrivals' : 'departures';
+
+            $sums[$start][$field] = ($sums[$start][$field] ?? 0) + 1;
+
+            if ($field === 'arrivals') {
+                $sums[$start]['guests'] = ($sums[$start]['guests'] ?? 0) + (int) $row['guests'];
+            }
+        }
+
+        return new ReportSeries(
+            bucket: $buckets->size,
+            columns: [
+                $this->column('arrivals', 'Arrivals', 'integer'),
+                $this->column('departures', 'Departures', 'integer'),
+                $this->column('guests', 'Guests arriving', 'integer'),
+            ],
+            points: $buckets->points($sums, fn (array $sum): array => [
+                'arrivals' => (int) ($sum['arrivals'] ?? 0),
+                'departures' => (int) ($sum['departures'] ?? 0),
+                'guests' => (int) ($sum['guests'] ?? 0),
+            ]),
+        );
+    }
+
     /**
      * @return list<array<string, mixed>>
      */
@@ -143,7 +186,7 @@ class ArrivalsAndDeparturesReport extends AbstractReport
             )
             ->orderBy("r.{$dateColumn}")
             ->selectRaw(
-                "r.{$dateColumn} as date, p.name as property_name, un.name as unit_name, "
+                "r.{$dateColumn} as date, r.property_id, p.name as property_name, un.name as unit_name, "
                 .'coalesce(r.external_confirmation_code, r.external_reservation_id, r.confirmation_code) as confirmation_code, g.display_name as guest_name, '
                 .'r.adults, r.children, r.nights, r.source, r.balance_due, r.currency, '
                 .'r.online_check_in_completed_at'
@@ -152,6 +195,9 @@ class ArrivalsAndDeparturesReport extends AbstractReport
             ->map(fn (object $row): array => [
                 'date' => (string) $row->date,
                 'movement' => $movement,
+                // Not a column, so not in the export: what a click on the row
+                // drills into.
+                'property_id' => (string) $row->property_id,
                 'property_name' => $row->property_name,
                 'unit_name' => $row->unit_name,
                 'confirmation_code' => $row->confirmation_code,
