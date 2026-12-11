@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { FRESH } from '@/api/queries'
 import type { ReportDefinition, ReportRun } from '@/api/types'
+import { NewBadge } from '@/components/NewBadge'
 import { QueryState } from '@/components/QueryState'
 import { ReportSchedules } from '@/components/ReportSchedules'
 import { formatDateRange, formatNumber } from '@/lib/format'
@@ -169,7 +170,9 @@ export function ReportsPage() {
     <>
       <div className="page-header">
         <div>
-          <h1>Reports</h1>
+          <h1>
+            Reports <NewBadge feature="reports-charts" />
+          </h1>
           <div className="page-header__subtitle">
             {result?.report.description ?? 'Choose a report.'}
           </div>

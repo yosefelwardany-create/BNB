@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/api/client'
 import type { ApiKey, Paginated, WebhookDelivery, WebhookEndpoint } from '@/api/types'
+import { NewBadge } from '@/components/NewBadge'
 import { Chip } from '@/components/Chip'
 import { CurrenciesPanel } from '@/components/CurrenciesPanel'
 import { QueryState } from '@/components/QueryState'
@@ -86,6 +87,7 @@ export function SettingsPage({ initialTab }: { initialTab?: Tab } = {}) {
               onClick={() => setTab(option.key)}
             >
               {option.label}
+              {option.key === 'translation' && <NewBadge feature="inbox-translation" />}
             </button>
           ))}
         </div>

@@ -39,6 +39,11 @@ export const NEW_FEATURES = {
   'agent-faces': { label: 'More agent faces', since: '2026-12-10' },
   'pricing-redesign': { label: 'The new Pricing page', since: '2026-12-10' },
   'pinned-nav': { label: 'Pinned pages', since: '2026-12-10' },
+  // Round 6
+  'inbox-translation': { label: 'Translated guest messages', since: '2026-12-11' },
+  'strategy-night-strips': { label: 'Night-by-night strategy previews', since: '2026-12-11' },
+  'manual-price-on-the-spot': { label: 'Manual prices changed on the spot', since: '2026-12-11' },
+  'reports-charts': { label: 'Charts and comparisons in reports', since: '2026-12-11' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

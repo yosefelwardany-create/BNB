@@ -17,6 +17,7 @@ import type {
   StrategyKey,
   StrategySettings,
 } from '@/api/pricing'
+import { NewBadge } from '@/components/NewBadge'
 import { Chip } from '@/components/Chip'
 import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
@@ -447,7 +448,7 @@ function PricingEditor({
         <section className="card pricing-strategies">
           <header className="card__header">
             <h2 className="pricing-heading">
-              <SlidersHorizontal size={18} aria-hidden /> Strategies
+              <SlidersHorizontal size={18} aria-hidden /> Strategies <NewBadge feature="strategy-night-strips" />
             </h2>
           </header>
           <div className="card__body stack">
@@ -591,7 +592,9 @@ function NightsTable({ detail, manual }: { detail: PricingPropertyDetail; manual
   return (
     <section className="card mb-3">
       <header className="card__header row row--between">
-        <h2>Next 30 nights</h2>
+        <h2>
+          Next 30 nights <NewBadge feature="manual-price-on-the-spot" />
+        </h2>
         <span className="small muted">
           {off ? 'Off: no strategy adjustment.' : detail.settings.mode === 'suggest' ? 'Suggest only: what Automatic would set. Nothing is changed.' : 'Automatic.'}
         </span>

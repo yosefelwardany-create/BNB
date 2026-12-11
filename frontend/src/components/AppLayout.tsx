@@ -119,7 +119,7 @@ const NAVIGATION: { section: string; items: NavItem[]; foldedByDefault?: boolean
         keywords: 'payments expenses ledger',
       },
       { to: '/revenue', label: 'Revenue', icon: ChartNoAxesCombined, permissions: ['revenue.view'], keywords: 'occupancy adr revpar pace' },
-      { to: '/reports', label: 'Reports', icon: FileBarChart, permissions: ['reports.view'], keywords: 'exports schedules' },
+      { to: '/reports', label: 'Reports', icon: FileBarChart, permissions: ['reports.view'], isNew: 'reports-charts', keywords: 'exports schedules' },
     ],
   },
   {
