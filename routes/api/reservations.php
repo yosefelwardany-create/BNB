@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\Reservations\CalendarController;
 use App\Http\Controllers\Api\V1\Reservations\InquiryAnswerController;
 use App\Http\Controllers\Api\V1\Reservations\ReservationAdjustmentController;
 use App\Http\Controllers\Api\V1\Reservations\ReservationController;
+use App\Http\Controllers\Api\V1\Reservations\ReservationFeeClaimController;
 use App\Http\Controllers\Api\V1\Reservations\WebsiteRequestController;
 use Illuminate\Support\Facades\Route;
 
@@ -105,6 +106,32 @@ Route::prefix('reservations')->name('reservations.')->group(function (): void {
 
     Route::post('{reservation}/alteration-requests/{alterationRequest}/resolve', [AlterationRequestController::class, 'resolve'])
         ->middleware(['permission:reservations.update', 'permission:messages.send'])->name('alteration-requests.resolve');
+
+    /*
+     * Round 8: "Fees & claims" — extra fees and damage claims, tracked with
+     * their photos. Not `charges`, which are the booking's price lines.
+     * Nothing here charges a guest or files a claim on a channel; reading is
+     * viewing the booking, any change is updating it.
+     */
+    Route::get('{reservation}/fee-claims', [ReservationFeeClaimController::class, 'index'])
+        ->middleware('permission:reservations.view')->name('fee-claims.index');
+    Route::post('{reservation}/fee-claims', [ReservationFeeClaimController::class, 'store'])
+        ->middleware('permission:reservations.update')->name('fee-claims.store');
+    Route::patch('{reservation}/fee-claims/{claim}', [ReservationFeeClaimController::class, 'update'])
+        ->middleware('permission:reservations.update')->name('fee-claims.update');
+    Route::post('{reservation}/fee-claims/{claim}/status', [ReservationFeeClaimController::class, 'status'])
+        ->middleware('permission:reservations.update')->name('fee-claims.status');
+    Route::post('{reservation}/fee-claims/{claim}/evidence', [ReservationFeeClaimController::class, 'addEvidence'])
+        ->middleware(['permission:reservations.update', 'throttle:60,1'])->name('fee-claims.evidence.store');
+    Route::delete('{reservation}/fee-claims/{claim}/evidence/{evidence}', [ReservationFeeClaimController::class, 'removeEvidence'])
+        ->middleware('permission:reservations.update')->name('fee-claims.evidence.destroy');
+    Route::get('{reservation}/fee-claims/{claim}/evidence/{evidence}', [ReservationFeeClaimController::class, 'showEvidence'])
+        ->middleware('permission:reservations.view')->name('fee-claims.evidence.show');
+
+    // A change the guest asked for by message, logged from the thread.
+    // Changes nothing, so reading the booking and the inbox is enough.
+    Route::post('{reservation}/alteration-requests', [AlterationRequestController::class, 'store'])
+        ->middleware(['permission:reservations.view', 'permission:messages.view'])->name('alteration-requests.store');
 });
 
 Route::prefix('calendar')->name('calendar.')->group(function (): void {

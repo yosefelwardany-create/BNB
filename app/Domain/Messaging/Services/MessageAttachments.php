@@ -320,7 +320,7 @@ class MessageAttachments
 
         $mime = AttachmentTypes::servedType($sniffed, $name);
 
-        return MessageAttachment::query()->create([
+        $row = MessageAttachment::query()->create([
             'organization_id' => $conversation->organization_id,
             'conversation_id' => $conversation->getKey(),
             'uploaded_by_id' => $user?->getKey(),
@@ -332,6 +332,29 @@ class MessageAttachments
             'disk' => AttachmentStorage::DISK,
             'path' => $path,
         ]);
+
+        // What the agent saw in it, read in the background.
+        app(AttachmentReadings::class)->queueArrived($row);
+
+        return $row;
+    }
+
+    /**
+     * The row for a photo or file, making one for a line nobody has opened
+     * yet (without reading it from the channel), so something can be kept
+     * about it: what the agent saw, the ticket raised from it.
+     */
+    public function rowFor(Conversation $conversation, AttachmentEntry $entry): ?MessageAttachment
+    {
+        if ($entry->row !== null) {
+            return $entry->row;
+        }
+
+        if ($entry->reference === null || $entry->messageId === null) {
+            return null;
+        }
+
+        return $this->rowForLine($conversation, $entry, $entry->reference);
     }
 
     /**
@@ -431,6 +454,13 @@ class MessageAttachments
 
         if ($rows !== []) {
             $message->setRelation('files', $message->files()->get());
+
+            // What the agent saw in each, read in the background, for a file
+            // that arrived after go-live; history is never read on its own.
+            foreach ($rows as $row) {
+                $row->setRelation('message', $message);
+                app(AttachmentReadings::class)->queueArrived($row);
+            }
         }
     }
 

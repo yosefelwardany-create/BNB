@@ -165,7 +165,7 @@ class TurnoverScheduler
         $task->forceFill([
             'title' => $this->title($property, $plan['is_same_day']),
             'description' => $plan['description'],
-            'priority' => $plan['priority'],
+            'priority' => $this->keptPriority($task, $plan['priority']),
             'scheduled_start' => $plan['start'],
             'scheduled_end' => $plan['end'],
             'due_at' => $plan['due_at'],
@@ -251,6 +251,18 @@ class TurnoverScheduler
             'is_same_day' => $isSameDay,
             'description' => $this->describe($reservation, $nextArrival, $isSameDay),
         ];
+    }
+
+    /**
+     * A clean flagged because an accepted change squeezed its window keeps
+     * the priority it was raised to; a later reschedule never quietly lowers
+     * it again.
+     */
+    private function keptPriority(Task $task, TaskPriority $planned): TaskPriority
+    {
+        $flagged = TaskPriority::tryFrom((string) ($task->metadata['window_changed']['priority'] ?? ''));
+
+        return $flagged !== null && $flagged->weight() > $planned->weight() ? $flagged : $planned;
     }
 
     private function title(object $property, bool $isSameDay): string

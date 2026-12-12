@@ -18,6 +18,8 @@ use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Reservations\Models\ReservationAlterationRequest;
 use App\Domain\Reservations\Models\ReservationRevision;
 use App\Domain\Reservations\Services\BookedRate;
+use App\Domain\Reservations\Services\ChangeRequests;
+use App\Domain\Reservations\Services\ChangeRequestSummary;
 use App\Domain\Users\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -176,6 +178,7 @@ class AlterationRequests
 
         $receivedAt = self::moment(self::text($event['inserted_at'] ?? null)) ?? CarbonImmutable::now();
         $isHistory = $receivedAt->lessThan(GoLive::at());
+        $figures = $this->figures($reservation, $stay);
 
         $request = ReservationAlterationRequest::query()->create(array_merge([
             'organization_id' => $account->organization_id,
@@ -204,7 +207,7 @@ class AlterationRequests
                 'resolution' => self::text($payload['resolution'] ?? null) ?? self::text($payload['status'] ?? null),
                 'booking' => array_filter($stay, static fn (mixed $value): bool => $value !== null),
             ], static fn (mixed $value): bool => $value !== null && $value !== []),
-        ], $requested));
+        ], $figures, $requested));
 
         if ($request->isPending() && ! $isHistory) {
             $this->tellStaff($request, $reservation, $conversation);
@@ -241,7 +244,7 @@ class AlterationRequests
         }
 
         return ReservationAlterationRequest::query()
-            ->with('resolvedBy')
+            ->with(['resolvedBy', 'createdBy', 'reservation.property', 'channelAccount'])
             ->where('reservation_id', $reservation->getKey())
             ->orderByDesc('received_at')
             ->get();
@@ -328,7 +331,7 @@ class AlterationRequests
             permission: 'messages.view',
             type: 'reservation.alteration_request',
             title: sprintf('A guest asked to change their booking%s', $property === null ? '' : ' at '.$property),
-            body: $dates.'Accept or decline it on the booking; nothing is answered automatically.',
+            body: ChangeRequestSummary::line($request).'. '.$dates.'Accept or decline it here or in the thread; nothing is answered automatically.',
             subject: $request,
             url: $conversation !== null ? '/inbox?conversation='.$conversation->getKey() : '/reservations',
             priority: 'high',
@@ -341,6 +344,58 @@ class AlterationRequests
         );
 
         $request->forceFill(['notified_at' => now()])->save();
+    }
+
+    /**
+     * The payout before and after, and where the price came from: Airbnb's
+     * own figures where the request carries them, estimated here at the
+     * booked nightly rate where it does not.
+     *
+     * @param  array<string, mixed>  $stay  the booking as the guest wants it
+     * @return array<string, mixed>
+     */
+    private function figures(?Reservation $reservation, array $stay): array
+    {
+        if ($reservation === null) {
+            return [
+                'price_source' => $stay['total'] === null ? null : ReservationAlterationRequest::PRICE_CHANNEL,
+                'requested_payout' => $stay['payout'],
+                'metadata' => $stay['payout'] === null ? null : ['payout_source' => ReservationAlterationRequest::PRICE_CHANNEL],
+            ];
+        }
+
+        try {
+            $booked = app(BookedRate::class)->for($reservation);
+        } catch (\Throwable) {
+            return ['price_source' => $stay['total'] === null ? null : ReservationAlterationRequest::PRICE_CHANNEL];
+        }
+
+        $total = $stay['total'];
+        $source = $total === null ? null : ReservationAlterationRequest::PRICE_CHANNEL;
+        $formula = null;
+
+        if ($total === null && is_string($stay['check_in']) && is_string($stay['check_out'])) {
+            try {
+                $preview = BookedRate::preview($booked, (int) CarbonImmutable::parse($stay['check_in'])->diffInDays(CarbonImmutable::parse($stay['check_out'])));
+                $total = $preview['total'];
+                $formula = $preview['formula'];
+                $source = ReservationAlterationRequest::PRICE_ESTIMATED;
+            } catch (\InvalidArgumentException) {
+                $total = null;
+            }
+        }
+
+        [$payout, $payoutSource] = $stay['payout'] !== null
+            ? [$stay['payout'], ReservationAlterationRequest::PRICE_CHANNEL]
+            : ChangeRequests::payoutFor(self::totalOf($reservation), $booked['payout'], $total, $source);
+
+        return array_filter([
+            'current_payout' => $booked['payout'],
+            'requested_payout' => $payout,
+            'requested_total' => $stay['total'] === null ? $total : null,
+            'price_source' => $source,
+            'metadata' => array_filter(['payout_source' => $payoutSource, 'formula' => $formula]) ?: null,
+        ], static fn (mixed $value): bool => $value !== null);
     }
 
     private function reservationFor(ChannelAccount $account, ?string $bookingId, ?string $code): ?Reservation

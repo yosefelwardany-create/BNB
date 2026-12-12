@@ -1,6 +1,7 @@
 import type { ScheduleTimingRule } from './scheduling'
 import type { DisplayPreferences } from '@/lib/datetime'
 import type { GuestReviewState } from './guestReviews'
+import type { ChangeConflicts, ChangeDecision, ChangeOutcome, ChangeSummary } from './changeRequests'
 /**
  * The API's response shapes.
  *
@@ -190,6 +191,8 @@ export interface Property {
     house_rules: string | null
     check_in_instructions: string | null
     check_out_instructions: string | null
+    /** Round 8: where to park, for `{{ parking }}` in messages. */
+    parking_instructions?: string | null
   }
   arrival?: {
     check_in_time: string | null
@@ -681,6 +684,8 @@ export interface Conversation {
   translation?: ThreadTranslation
   /** What the composer may attach here. With the opened thread only. */
   attachments_support?: AttachmentsSupport
+  /** List rows in the "Needs attention" queue only: why each is there. */
+  attention_reasons?: AttentionReason[]
 }
 
 /**
@@ -900,7 +905,21 @@ export interface InboxSummary {
   review_risk?: number
   /** Conversations needing a person now: the dashboard's attention card. */
   attention?: number
+  /** The inbox's "Needs attention" queue (absent from an older server). */
+  needs_attention?: number
   longest_wait_minutes: number | null
+}
+
+/**
+ * Why a thread is in the inbox's "Needs attention" queue, for its pill: a
+ * hand-over, an urgent topic, a change request, an arrival today without
+ * the code sent, or a guest waiting (with how long).
+ */
+export interface AttentionReason {
+  key: 'needs_help' | 'complaint' | 'money_claim' | 'review_risk' | 'pending_change' | 'arrival' | 'waiting'
+  label: string
+  since?: string
+  minutes?: number
 }
 
 /** One row of the dashboard's "needs immediate staff intervention" card. */
@@ -2155,7 +2174,7 @@ export interface ReplySuggestions {
   conversation_id: string
   guest_message_id: string
   status: 'pending' | 'ready' | 'failed' | 'used' | 'dismissed'
-  trigger: 'held' | 'failed' | 'handed_off'
+  trigger: 'held' | 'failed' | 'handed_off' | 'photo'
   options: string[]
   error: string | null
   /** Composed locally rather than by a model. */
@@ -2164,6 +2183,8 @@ export interface ReplySuggestions {
   answered: boolean
   attempts: number
   can_regenerate: boolean
+  /** Which guest photo, and which how-to, these were written from. */
+  basis?: string | null
 }
 
 /** How staff answered a guest, kept for the agent to follow next time. */
@@ -2816,7 +2837,7 @@ export interface AlterationRequest {
   id: string
   reservation_id: string | null
   conversation_id: string | null
-  status: 'pending' | 'accepted' | 'declined' | 'cancelled'
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'handled'
   status_label: string
   is_pending: boolean
   /** Arrived before go-live: kept, never notified. */
@@ -2831,6 +2852,16 @@ export interface AlterationRequest {
   resolved_by: string | null
   resolution_source: 'habitat' | 'channel' | null
   last_error: string | null
+  // Round 8 change requests: see api/changeRequests.ts.
+  origin: 'channex' | 'staff'
+  summary: ChangeSummary
+  decision: ChangeDecision
+  /** What the change runs into now; only while it waits. */
+  conflicts: ChangeConflicts | null
+  outcome: ChangeOutcome
+  created_by: string | null
+  applied_at: string | null
+  channel_answer: string | null
 }
 
 export interface AdjustmentOverview {

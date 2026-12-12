@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\ScheduledMessage;
 use App\Domain\Messaging\Services\ConversationService;
+use App\Domain\Messaging\Services\TemplateRenderer;
 use App\Domain\Organization\Models\Organization;
 use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
@@ -69,7 +70,9 @@ class SendScheduledMessages extends Command
                 $outcome = $tenancy->runAs($organization, function () use ($scheduled, $conversations, $access): ?string {
                     $conversation = Conversation::query()->find($scheduled->conversation_id);
                     $author = User::query()->find($scheduled->created_by_id);
-                    $refusal = $this->stayRefusal($scheduled) ?? $this->refusal($author, $conversation, $access);
+                    $refusal = $this->stayRefusal($scheduled)
+                        ?? $this->unfilledRefusal($scheduled)
+                        ?? $this->refusal($author, $conversation, $access);
 
                     if ($refusal !== null) {
                         return $refusal;
@@ -155,6 +158,26 @@ class SendScheduledMessages extends Command
         return in_array($status, [ReservationStatus::Cancelled, ReservationStatus::NoShow], true)
             ? 'Not sent: the booking was cancelled.'
             : null;
+    }
+
+    /**
+     * A message still carrying a variable that could not be filled — a door
+     * code withheld for this booking, parking nobody wrote down — is not sent
+     * with the hole in it. It is marked with what is missing, for a person to
+     * finish in the thread.
+     */
+    private function unfilledRefusal(ScheduledMessage $scheduled): ?string
+    {
+        $unfilled = TemplateRenderer::unfilledIn((string) $scheduled->body);
+
+        if ($unfilled === []) {
+            return null;
+        }
+
+        return sprintf(
+            'Not sent: %s could not be filled in for this guest. Finish the message in the thread and send it yourself.',
+            implode(', ', array_map(static fn (string $name): string => '{{ '.$name.' }}', $unfilled)),
+        );
     }
 
     private function markFailed(TenantContext $tenancy, ScheduledMessage $scheduled, string $reason): void

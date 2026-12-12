@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Messaging;
 
 use App\Domain\Messaging\Models\SavedReply;
+use App\Domain\Messaging\Services\TemplateRenderer;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\SavedReplyResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Canned replies an agent reaches for mid-conversation.
@@ -21,6 +23,8 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
  */
 class SavedReplyController extends Controller
 {
+    public function __construct(private readonly TemplateRenderer $renderer) {}
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $this->authorize('viewAny', SavedReply::class);
@@ -52,8 +56,11 @@ class SavedReplyController extends Controller
     {
         $this->authorize('create', SavedReply::class);
 
+        $data = $request->validate($this->rules());
+        $this->assertPlaceholdersAreKnown($data);
+
         $reply = new SavedReply;
-        $reply->fill($request->validate($this->rules()));
+        $reply->fill($data);
         $reply->organization_id = $this->organization()->getKey();
         $reply->created_by_id = $this->currentUser()->getKey();
         $reply->save();
@@ -65,7 +72,10 @@ class SavedReplyController extends Controller
     {
         $this->authorize('update', $savedReply);
 
-        $savedReply->fill($request->validate($this->rules($savedReply)))->save();
+        $data = $request->validate($this->rules($savedReply));
+        $this->assertPlaceholdersAreKnown($data);
+
+        $savedReply->fill($data)->save();
 
         return new SavedReplyResource($savedReply->fresh());
     }
@@ -79,6 +89,27 @@ class SavedReplyController extends Controller
         $savedReply->delete();
 
         return response()->json(['message' => 'The saved reply has been removed.']);
+    }
+
+    /**
+     * A snippet is filled in for each conversation it is used in, so a
+     * variable that does not exist would only ever show as written.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function assertPlaceholdersAreKnown(array $data): void
+    {
+        if (! isset($data['body'])) {
+            return;
+        }
+
+        $unknown = $this->renderer->validate((string) $data['body'])['unknown'];
+
+        if ($unknown !== []) {
+            throw ValidationException::withMessages([
+                'body' => 'Unknown variable: '.implode(', ', $unknown).'. Pick one from the list.',
+            ]);
+        }
     }
 
     /**

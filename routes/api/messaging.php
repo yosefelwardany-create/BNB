@@ -5,11 +5,13 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\V1\Agents\ConversationAgentController;
 use App\Http\Controllers\Api\V1\Agents\ConversationAgentPauseController;
 use App\Http\Controllers\Api\V1\Messaging\AutomationRuleController;
+use App\Http\Controllers\Api\V1\Messaging\ComposerTemplateController;
 use App\Http\Controllers\Api\V1\Messaging\ConversationController;
 use App\Http\Controllers\Api\V1\Messaging\HeldDraftController;
 use App\Http\Controllers\Api\V1\Messaging\ManualMessageController;
 use App\Http\Controllers\Api\V1\Messaging\MessageAttachmentController;
 use App\Http\Controllers\Api\V1\Messaging\MessageTemplateController;
+use App\Http\Controllers\Api\V1\Messaging\NotificationActionController;
 use App\Http\Controllers\Api\V1\Messaging\NotificationController;
 use App\Http\Controllers\Api\V1\Messaging\ReplyLearningController;
 use App\Http\Controllers\Api\V1\Messaging\ReplySuggestionController;
@@ -71,6 +73,11 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
 
     Route::post('{conversation}/preview', [ConversationController::class, 'previewTemplate'])
         ->middleware('permission:messages.view')->name('preview');
+
+    // Round 8: a snippet or template filled in for this conversation, for
+    // the composer, with what could not be filled and why. Sends nothing.
+    Route::post('{conversation}/render-template', [ComposerTemplateController::class, 'render'])
+        ->middleware(['permission:messages.view', 'throttle:120,1'])->name('render-template');
 
     // Drafting only. Putting the draft in front of the guest is the send
     // endpoint above, and still needs `messages.send`.
@@ -269,6 +276,9 @@ Route::prefix('scheduled-templates')->name('scheduled-templates.')->group(functi
         ->middleware('permission:templates.manage,messages.view')->name('index');
     Route::post('/', [ScheduledTemplateController::class, 'store'])
         ->middleware('permission:templates.manage')->name('store');
+    // Round 8: one of the ready-made stay messages, created switched off.
+    Route::post('from-preset', [ScheduledTemplateController::class, 'fromPreset'])
+        ->middleware('permission:templates.manage')->name('from-preset');
     Route::patch('{messageTemplate}', [ScheduledTemplateController::class, 'update'])
         ->middleware('permission:templates.manage')->name('update');
     Route::post('{messageTemplate}/preview', [ScheduledTemplateController::class, 'preview'])
@@ -291,4 +301,7 @@ Route::prefix('notifications')->name('notifications.')->group(function (): void 
     Route::put('preferences', [NotificationController::class, 'updatePreferences'])->name('preferences.update');
     Route::post('read-all', [NotificationController::class, 'markAllRead'])->name('read-all');
     Route::post('{notification}/read', [NotificationController::class, 'markRead'])->name('read');
+    // What can be done about it from the bell now (a change request, a held
+    // reply). Acting goes through the thread's own endpoints.
+    Route::get('{notification}/action', [NotificationActionController::class, 'show'])->name('action');
 });

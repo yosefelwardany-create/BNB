@@ -91,6 +91,7 @@ class Property extends BaseModel
         'house_rules',
         'check_in_instructions',
         'check_out_instructions',
+        'parking_instructions',
         'internal_notes',
         'check_in_time',
         'check_out_time',

@@ -23,6 +23,7 @@ use App\Domain\Platform\Services\SequenceGenerator;
 use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Reservations\Models\ReservationNight;
+use App\Domain\Reservations\Services\ChangeRequests;
 use App\Domain\Reservations\Services\ReservationRevisions;
 use App\Domain\Reservations\Services\ReservationService;
 use App\Support\Money\Money;
@@ -686,6 +687,17 @@ class ReservationImporter
 
             $reservation->recalculateTotals();
         });
+
+        // A change request a person accepted, now carried out: the cleaning
+        // follows the new dates. A failure here never fails the import.
+        try {
+            app(ChangeRequests::class)->afterChannelUpdate($reservation->fresh() ?? $reservation);
+        } catch (\Throwable $e) {
+            Log::warning('Could not follow a change request\'s cleaning after an import.', [
+                'reservation_id' => $reservation->getKey(),
+                'error' => $e->getMessage(),
+            ]);
+        }
 
         return [
             'result' => 'updated',

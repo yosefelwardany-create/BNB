@@ -74,6 +74,7 @@ class StorePropertyRequest extends FormRequest
             'house_rules' => ['sometimes', 'nullable', 'string', 'max:20000'],
             'check_in_instructions' => ['sometimes', 'nullable', 'string', 'max:20000'],
             'check_out_instructions' => ['sometimes', 'nullable', 'string', 'max:20000'],
+            'parking_instructions' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'internal_notes' => ['sometimes', 'nullable', 'string', 'max:20000'],
 
             'check_in_time' => ['sometimes', 'date_format:H:i'],

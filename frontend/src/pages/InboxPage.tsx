@@ -78,12 +78,23 @@ import { NewBadge } from '@/components/NewBadge'
 import { conversationStayQuery } from '@/api/inboxTools'
 import { ReservationPanel } from '@/components/inbox/ReservationPanel'
 import { BookingLinkTools } from '@/components/inbox/BookingLinkTools'
+import { SnippetPicker, UnfilledVariables } from '@/components/inbox/ComposerSnippets'
+import { hasUnfilledPlaceholders } from '@/lib/snippets'
 import { SuggestListingButton, SuggestListingDialog, SuggestListingNotice } from '@/components/inbox/SuggestListing'
+// Round 8: the guest sidebar, the "Needs attention" queue's pills, offers for the stay.
+import { GuestDetailsToggle, GuestSidebar } from '@/components/inbox/GuestSidebar'
+import { useGuestSidebar } from '@/components/inbox/guestSidebarState'
+import { AttentionPills } from '@/components/inbox/AttentionPills'
+import { StayUpsellButton } from '@/components/inbox/StayUpsell'
+import { guestContextQuery } from '@/api/guestContext'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
 // default; "needs reply" and "needs help" are views somebody chooses.
 const FILTERS: { value: string; label: string; count?: keyof InboxSummary }[] = [
+  // Most urgent first: a hand-over or an urgent topic, a change request, an
+  // arrival today without the code, then whoever has waited longest.
+  { value: 'needs_attention', label: 'Needs attention', count: 'needs_attention' },
   { value: 'all', label: 'All', count: 'all' },
   { value: 'awaiting_reply', label: 'Needs reply', count: 'awaiting_reply' },
   { value: 'needs_help', label: 'Needs help', count: 'needs_help' },
@@ -318,6 +329,7 @@ export function InboxPage() {
   function refreshThread() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
     void queryClient.invalidateQueries({ queryKey: ['conversations'] })
+    void queryClient.invalidateQueries({ queryKey: ['guest-context', activeId] })
   }
 
   // --- Inbox tools (round 7) ---------------------------------------------
@@ -472,6 +484,32 @@ export function InboxPage() {
 
   const conversation = thread.data?.data
   const threadTranslation: ThreadTranslation | null = conversation?.translation ?? null
+
+  // --- Round 8: guest sidebar, attention pills, offers for the stay --------
+  const guestThread = activeId !== null && conversation?.participant_type === 'guest'
+  const guestPanel = useGuestSidebar(session?.user.id)
+  const sidebarOpen = guestThread && guestPanel.open
+  // The thread's reasons for the header's pills, read in the queue only; the
+  // sidebar reads the same query (one request).
+  const guestContext = useQuery(guestContextQuery(activeId, filter === 'needs_attention'))
+  const attentionReasons =
+    filter === 'needs_attention' && guestContext.data?.data.conversation_id === activeId
+      ? guestContext.data.data.attention
+      : null
+  // An offer is written in the guest's language when this chat is translated.
+  const offerLanguage =
+    threadTranslation?.target_language != null && threadTranslation.guest_language != null
+      ? threadTranslation.guest_language
+      : 'en'
+  function reviewChangeRequest() {
+    setNoticesHiddenFor(null)
+    if (guestPanel.overlay) guestPanel.close()
+    window.requestAnimationFrame(() => {
+      const notices = document.getElementById('inbox-notices')
+      ;(notices?.querySelector('.change-requests') ?? notices)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+  }
+  // -------------------------------------------------------------------------
 
   /*
    * The guest's language, when it is not the one the inbox reads in and a
@@ -801,8 +839,15 @@ export function InboxPage() {
                 }}
               >
                 {option.label}
+                {option.value === 'needs_attention' && <NewBadge feature="needs-attention" />}
                 {typeof count === 'number' && count > 0 && (
-                  <span className={option.value === 'needs_help' ? 'inbox__count inbox__count--alert' : 'inbox__count'}>
+                  <span
+                    className={
+                      option.value === 'needs_help' || option.value === 'needs_attention'
+                        ? 'inbox__count inbox__count--alert'
+                        : 'inbox__count'
+                    }
+                  >
                     {count}
                   </span>
                 )}
@@ -927,7 +972,13 @@ export function InboxPage() {
           fetchNextPage={list.fetchNextPage}
         />
 
-        <section className="inbox__thread card">
+        <section
+          className={
+            sidebarOpen
+              ? `inbox__thread card ${guestPanel.overlay ? 'inbox__thread--drawer' : 'inbox__thread--context'}`
+              : 'inbox__thread card'
+          }
+        >
           {activeId === null ? (
             <div className="empty">
               <div className="empty__title">No conversation selected</div>
@@ -952,6 +1003,12 @@ export function InboxPage() {
                   <span className="strong truncate" title={conversation?.title}>
                     {conversation?.title}
                   </span>
+                  {/* In the "Needs attention" queue: why this one is there. */}
+                  <AttentionPills
+                    reasons={attentionReasons}
+                    timeZone={conversation?.property?.timezone}
+                    className="attention-pills--header"
+                  />
                   {/* The property's agent, glowing while it answers this guest. */}
                   {conversation?.participant_type === 'guest' && (
                     <ThreadAgentChip
@@ -1009,6 +1066,7 @@ export function InboxPage() {
                   >
                     <MessageSquarePlus size={14} aria-hidden /> Log a message
                   </button>
+                  {guestThread && <GuestDetailsToggle open={guestPanel.open} onToggle={guestPanel.toggle} />}
                 </div>
                 <div className="small faint inbox__thread-meta">
                   {[
@@ -1068,7 +1126,7 @@ export function InboxPage() {
                   "Translate this chat". Part of the header, so the panel stays
                   a header, one scrolling conversation and the composer.
                 */}
-                {activeId !== null && conversation?.participant_type === 'guest' && (
+                {activeId !== null && conversation?.participant_type === 'guest' && !sidebarOpen && (
                   <ReservationPanel
                     conversationId={activeId}
                     stay={stayData}
@@ -1318,6 +1376,7 @@ export function InboxPage() {
                     if (previewing) return
                     if (composerFiles.blocked !== null || composerFiles.uploading) return
                     if (draft.trim() === '' && composerFiles.ready.length === 0) return
+                    if (!isNote && hasUnfilledPlaceholders(draft)) return
                     // Translated first and shown; never sent from here. Files
                     // alone have no words to translate, so they simply go.
                     if (translating && draft.trim() !== '') translateReply.mutate(draft)
@@ -1426,6 +1485,10 @@ export function InboxPage() {
                   )}
 
                   <PendingFiles files={composerFiles} />
+                  {/* Round 8: what a snippet could not fill in for this booking, and why. */}
+                  {!isNote && activeId !== null && (
+                    <UnfilledVariables conversationId={activeId} draft={draft} composer={composer} />
+                  )}
 
                   {/* Two short rows: what to do with the text, then what kind of message it is. */}
                   <div className="row row--between wrap mt-2">
@@ -1436,17 +1499,26 @@ export function InboxPage() {
                           className="btn btn--sm"
                           onClick={() => askAgent.mutate()}
                           disabled={askAgent.isPending}
+                          title="Ask the agent to draft a reply"
                         >
-                          <Bot size={14} aria-hidden />
-                          {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
+                          <Bot size={14} aria-hidden />{' '}
+                          {/* Round 8: on a narrow composer only the icon shows, so the row stays one line. */}
+                          <span className="composer-tool__text composer-tool__text--ask">
+                            {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
+                          </span>
                         </button>
                       )}
                       <AttachButton files={composerFiles} disabled={thread.data === undefined} />
+                      {/* Round 8: a quick reply or template, filled in for this booking; never sent from here. */}
+                      {!isNote && activeId !== null && <SnippetPicker conversationId={activeId} onInsert={insertIntoReply} />}
                       {/* Inbox tools (round 7): put a booking link or another listing into the reply. */}
                       {!isNote && conversation?.participant_type === 'guest' && (
                         <>
                           <BookingLinkTools stay={stayData} loading={stay.isLoading} onInsert={insertIntoReply} />
                           {activeId !== null && <SuggestListingButton onOpen={() => setSuggestingFor(activeId)} />}
+                          {activeId !== null && conversation?.reservation_id != null && can('messages.send') && !sidebarOpen && (
+                            <StayUpsellButton conversationId={activeId} language={offerLanguage} onInsert={insertIntoReply} />
+                          )}
                         </>
                       )}
                     </div>
@@ -1483,6 +1555,7 @@ export function InboxPage() {
                           (draft.trim() === '' && composerFiles.ready.length === 0) ||
                           composerFiles.uploading ||
                           composerFiles.blocked !== null ||
+                          (!isNote && hasUnfilledPlaceholders(draft)) ||
                           (scheduling && !isNote && !elsewhere && !translating && scheduleChoice === null)
                         }
                       >
@@ -1575,6 +1648,18 @@ export function InboxPage() {
                 </form>
               )}
             </QueryState>
+          )}
+          {/* Round 8: the guest beside the conversation, last so it takes width, never height. */}
+          {activeId !== null && sidebarOpen && (
+            <GuestSidebar
+              conversationId={activeId}
+              state={guestPanel}
+              translation={threadTranslation}
+              onTranslationChanged={refreshThread}
+              onReviewChange={reviewChangeRequest}
+              offerLanguage={offerLanguage}
+              onInsert={can('messages.send') ? insertIntoReply : null}
+            />
           )}
         </section>
       </div>

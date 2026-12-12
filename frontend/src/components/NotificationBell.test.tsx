@@ -95,6 +95,23 @@ describe('the notification bell', () => {
     expect(server.callsTo('POST', 'notifications/ntf_1/read')).toHaveLength(1)
   })
 
+  it('gives a cleaner\'s "unit ready" and a moved clean their own icons', async () => {
+    const user = userEvent.setup()
+    renderBell({
+      items: [
+        notification({ id: 'ntf_1', type: 'task.unit_ready', title: 'Unit ready: Harbour Loft · by Sam · 2 photos', url: '/turnovers' }),
+        notification({ id: 'ntf_2', type: 'task.window_changed', title: 'The clean at Harbour Loft has less time', url: '/operations' }),
+      ],
+    })
+
+    await user.click(await screen.findByRole('button', { name: /unread/ }))
+    const ready = await screen.findByText(/Unit ready: Harbour Loft/)
+    const moved = screen.getByText(/The clean at Harbour Loft has less time/)
+
+    expect(ready.closest('li, button, div')?.parentElement?.querySelector('.lucide-sparkles')).not.toBeNull()
+    expect(moved.closest('li, button, div')?.parentElement?.querySelector('.lucide-timer')).not.toBeNull()
+  })
+
   it('explains itself when there is nothing yet', async () => {
     const user = userEvent.setup()
     renderBell({ unread: 0, items: [] })

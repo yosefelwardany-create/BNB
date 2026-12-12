@@ -61,6 +61,15 @@ export const NEW_FEATURES = {
   'learning-sharing': { label: 'Sharing a learning with other agents', since: '2026-12-12' },
   'dashboard-redesign': { label: 'The new dashboard', since: '2026-12-12' },
   'ambient-background': { label: 'Background animation', since: '2026-12-12' },
+  // Round 8
+  'turnovers': { label: "Today's turnovers", since: '2026-12-12' },
+  'change-requests': { label: 'Change requests in the chat and the bell', since: '2026-12-12' },
+  'guest-sidebar': { label: 'Guest details beside the chat', since: '2026-12-12' },
+  'needs-attention': { label: 'The Needs attention queue', since: '2026-12-12' },
+  'stay-offers': { label: 'Extra-night and late-checkout offers', since: '2026-12-12' },
+  'composer-snippets': { label: 'Snippets filled in for the booking', since: '2026-12-12' },
+  'stay-presets': { label: 'Ready-made stay messages', since: '2026-12-12' },
+  'fees-and-claims': { label: 'Fees and claims', since: '2026-12-12' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

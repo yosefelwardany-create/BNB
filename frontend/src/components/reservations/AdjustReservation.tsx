@@ -244,7 +244,16 @@ export function AdjustReservation({ reservationId, onClose }: { reservationId: s
                   </dl>
                 </section>
 
-                <AlterationRequests reservationId={reservationId} variant="full" />
+                <AlterationRequests
+                  reservationId={reservationId}
+                  variant="full"
+                  booking={{
+                    check_in: data.reservation.check_in,
+                    check_out: data.reservation.check_out,
+                    guests: data.reservation.guests,
+                    currency: data.booked.currency,
+                  }}
+                />
 
                 {canEdit && data.reservation.can_adjust && (
                   <section className="adjust__section" aria-label="New dates, guests or price">

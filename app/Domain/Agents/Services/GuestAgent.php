@@ -6,10 +6,12 @@ namespace App\Domain\Agents\Services;
 
 use App\Domain\Agents\DataObjects\AgentAnswer;
 use App\Domain\Agents\DataObjects\AgentBrief;
+use App\Domain\Agents\DataObjects\ThreadFiles;
 use App\Domain\Agents\Enums\AgentAudience;
 use App\Domain\Agents\Enums\AgentCapability;
 use App\Domain\Guests\Models\Guest;
 use App\Domain\Integrations\Contracts\AIProviderInterface;
+use App\Domain\Integrations\DataObjects\AIAttachment;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\Registries\AIProviderRegistry;
@@ -17,6 +19,7 @@ use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
+use App\Domain\Users\Services\AccessControl;
 
 /**
  * The agent that answers a guest's question about one property.
@@ -67,6 +70,7 @@ class GuestAgent
         AgentAudience $audience = AgentAudience::Guest,
         ?User $asker = null,
         ?Guest $guest = null,
+        ?ThreadFiles $files = null,
     ): AgentAnswer {
         $brief = AgentBrief::fromSettings($property->settings);
         $provider = $this->providerFor($property, $brief);
@@ -100,6 +104,15 @@ class GuestAgent
             unset($facts['management_actions'][AgentCapability::SendMessage->value]);
         }
 
+        // A manager asking about a booking or a guest sees the photos and
+        // files in their conversations, behind the same permission as the
+        // quoted thread: kept copies only, nothing fetched to answer.
+        if ($audience === AgentAudience::Operator && $files === null && isset($stay['guest_conversation'])) {
+            $files = new ThreadFiles($aboutGuest !== null
+                ? $this->guestFiles($guest, $asker)
+                : ($reservation === null ? [] : app(AttachmentContext::class)->forReservation($reservation)));
+        }
+
         $context = new AIMessageContext(
             messages: [...$history, ['role' => 'guest', 'body' => $question]],
             reservation: $stay,
@@ -107,6 +120,7 @@ class GuestAgent
             guestName: $guestName,
             guestLanguage: $brief->languages[0] ?? 'en',
             organizationVoice: $this->voice($brief, $withheld),
+            attachments: $files->files ?? [],
         );
 
         // Classification gates guest auto-send only. Manager chat neither
@@ -124,6 +138,7 @@ class GuestAgent
                 $this->examplesFor($property, $question, $withheld, $audience),
                 aboutBooking: $audience === AgentAudience::Operator && $stay !== [] && $aboutGuest === null,
                 aboutGuest: $aboutGuest !== null,
+                photos: $audience === AgentAudience::Guest ? $files?->guidance : null,
             ),
         );
 
@@ -186,6 +201,7 @@ class GuestAgent
         ?string $guestName = null,
         ?string $heldDraft = null,
         int $count = 3,
+        ?ThreadFiles $files = null,
     ): AIReplySuggestions {
         $brief = AgentBrief::fromSettings($property->settings);
         $provider = $this->providerFor($property, $brief);
@@ -198,10 +214,11 @@ class GuestAgent
             guestName: $guestName,
             guestLanguage: $brief->languages[0] ?? 'en',
             organizationVoice: $this->voice($brief, $withheld),
+            attachments: $files->files ?? [],
         );
 
         $lines = [
-            $this->instruction($brief, null, $withheld, AgentAudience::Guest, $this->examplesFor($property, $question, $withheld, AgentAudience::Guest)),
+            $this->instruction($brief, null, $withheld, AgentAudience::Guest, $this->examplesFor($property, $question, $withheld, AgentAudience::Guest), photos: $files?->guidance),
             sprintf(
                 'A member of staff is about to answer this guest, because you did not. Offer them exactly %d different replies '
                 .'to choose from. Each must be complete and ready to send as it stands, and answer only from the facts provided. '
@@ -308,8 +325,11 @@ class GuestAgent
             return null;
         }
 
-        $history = $messages
+        $earlier = $messages
             ->reject(fn ($message): bool => $message->getKey() === $latest->getKey())
+            ->values();
+
+        $history = $earlier
             ->map(fn ($message): array => [
                 'role' => $message->direction === 'inbound' ? 'guest' : 'host',
                 'body' => (string) $message->body,
@@ -323,6 +343,37 @@ class GuestAgent
             reservation: $conversation->reservation,
             history: $history,
             guestName: $conversation->guest?->fullName(),
+            // Asked for by a person, in their request: kept copies only,
+            // nothing fetched from the channel while they wait.
+            files: app(AttachmentContext::class)->forThread(
+                $conversation,
+                [...$earlier->map(fn ($message): string => (string) $message->getKey())->all(), (string) $latest->getKey()],
+                fetch: false,
+            ),
+        );
+    }
+
+    /**
+     * What earlier readings saw in a guest's files, on the properties this
+     * person may see, with the guest's own contact details blanked out like
+     * everything else in that chat.
+     *
+     * @return list<AIAttachment>
+     */
+    private function guestFiles(Guest $guest, ?User $asker): array
+    {
+        $restricted = $asker === null ? [] : app(AccessControl::class)->restrictedPropertyIds($asker);
+
+        return array_map(
+            fn (AIAttachment $file): AIAttachment => $file->text === null ? $file : new AIAttachment(
+                id: $file->id,
+                origin: $file->origin,
+                filename: $file->filename,
+                mediaType: $file->mediaType,
+                text: $this->guestContext->redact($file->text, $guest),
+                note: 'only what an earlier reading saw is shown in this chat',
+            ),
+            app(AttachmentContext::class)->forGuest($guest, $restricted),
         );
     }
 
@@ -339,6 +390,7 @@ class GuestAgent
         ?string $examples = null,
         bool $aboutBooking = false,
         bool $aboutGuest = false,
+        ?string $photos = null,
     ): string {
         $lines = $audience === AgentAudience::Operator
             ? [
@@ -398,6 +450,12 @@ class GuestAgent
 
         if ($audience === AgentAudience::Guest && $intent !== null) {
             $lines[] = sprintf('The question appears to be about %s.', str_replace('_', ' ', $intent));
+        }
+
+        // What an earlier reading saw in the guest's newest photo: the
+        // property's own how-to, or how to answer a photo of damage.
+        if ($audience === AgentAudience::Guest && $photos !== null && trim($photos) !== '') {
+            $lines[] = trim($photos);
         }
 
         return implode("\n", $lines);

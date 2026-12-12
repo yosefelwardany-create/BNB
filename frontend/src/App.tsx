@@ -37,8 +37,10 @@ import {
   ScheduledTemplatesPage,
   SettingsPage,
   SiteEditorPage,
+  TurnoversPage,
   WebsitesPage,
 } from '@/routes/pages'
+import { HomeRoute } from '@/components/turnovers/HomeRoute'
 import { RouteBoundary } from '@/routes/RouteBoundary'
 import { prefetchAtStartup, rememberSession } from '@/routes/prefetch'
 
@@ -210,12 +212,13 @@ function TenantRoutes() {
         {session?.is_platform_admin === true && <Route path="/websites" element={<WebsitesPage />} />}
         {/* The old console's address. Everything it did lives in the workspace now. */}
         <Route path="/platform/*" element={<Navigate to="/" replace />} />
-        <Route path="/" element={<DashboardPage />} />
+        <Route path="/" element={<HomeRoute dashboard={<DashboardPage />} />} />
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/reservations" element={<ReservationsPage />} />
         <Route path="/inbox" element={<InboxPage />} />
         <Route path="/inbox/scheduled-templates" element={<ScheduledTemplatesPage />} />
         <Route path="/operations" element={<OperationsPage />} />
+        <Route path="/turnovers" element={<TurnoversPage />} />
         <Route path="/properties" element={<PropertiesPage />} />
         <Route path="/agent" element={<AgentsPage />} />
         <Route path="/guests" element={<GuestsPage />} />

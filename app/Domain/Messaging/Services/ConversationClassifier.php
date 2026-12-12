@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domain\Messaging\Services;
 
+use App\Domain\Agents\Services\AttachmentContext;
 use App\Domain\Integrations\Contracts\AIProviderInterface;
+use App\Domain\Integrations\DataObjects\AIAttachment;
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\Registries\AIProviderRegistry;
@@ -249,6 +251,7 @@ final class ConversationClassifier
                 messages: array_values(array_map(fn (string $body): array => ['role' => 'guest', 'body' => $body], $shown)),
                 reservation: ['status' => $conversation->reservation?->status?->value],
                 quoteEvidence: true,
+                attachments: $this->filesOf($conversation, $shown),
             ));
         } catch (Throwable $exception) {
             // The reason only: never the guest's words.
@@ -267,6 +270,34 @@ final class ConversationClassifier
             'reasons' => $reasons,
             'evidence' => $span === null ? [] : array_fill_keys(array_keys($reasons), $span),
         ];
+    }
+
+    /**
+     * The guest's photos on the messages shown: kept copies of the newest,
+     * what an earlier reading saw of the rest. Nothing is fetched from a
+     * channel to file a thread, and a file that cannot be had is left out
+     * rather than costing the thread its topics.
+     *
+     * @param  array<string, string>  $shown  by message id
+     * @return list<AIAttachment>
+     */
+    private function filesOf(Conversation $conversation, array $shown): array
+    {
+        try {
+            return app(AttachmentContext::class)->forThread(
+                $conversation,
+                array_map('strval', array_keys($shown)),
+                fetch: false,
+                bookingFiles: false,
+            )->files;
+        } catch (Throwable $exception) {
+            Log::warning('Thread files could not be gathered for classification.', [
+                'conversation_id' => $conversation->getKey(),
+                'error' => $exception::class,
+            ]);
+
+            return [];
+        }
     }
 
     /**

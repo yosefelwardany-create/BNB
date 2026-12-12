@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Integrations\Providers\AI;
 
 use App\Domain\Integrations\Contracts\AIProviderInterface;
+use App\Domain\Integrations\Contracts\ReadsAttachments;
+use App\Domain\Integrations\DataObjects\AIAttachment;
+use App\Domain\Integrations\DataObjects\AIAttachmentReading;
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AICompletion;
 use App\Domain\Integrations\DataObjects\AILearningContext;
@@ -21,7 +24,7 @@ use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
  * assistance. Callers receive an explicit exception rather than silently
  * degraded output, so no feature can quietly pretend a model answered.
  */
-class NullAIProvider implements AIProviderInterface
+class NullAIProvider implements AIProviderInterface, ReadsAttachments
 {
     public function key(): string
     {
@@ -81,6 +84,18 @@ class NullAIProvider implements AIProviderInterface
     public function proposeLearnings(AILearningContext $context): AILearningResult
     {
         throw $this->unavailable();
+    }
+
+    /**
+     * Not read, and said so: a reading row that says why is what the thread
+     * shows, rather than an error nobody can act on.
+     */
+    public function readAttachment(AIAttachment $file, array $hints = []): AIAttachmentReading
+    {
+        return AIAttachmentReading::notRead(
+            $this->key(),
+            sprintf('AI assistance is not enabled for this organization, so no vision-capable AI is configured and the %s was not read.', $file->noun()),
+        );
     }
 
     private function unavailable(): AIProviderUnavailableException
