@@ -81,6 +81,7 @@ use App\Domain\Reservations\Models\ReservationGuest;
 use App\Domain\Reservations\Models\ReservationNight;
 use App\Domain\Reservations\Models\ReservationRevision;
 use App\Domain\Reservations\Models\ReservationStatusChange;
+use App\Domain\Reviews\Models\GuestReview;
 use App\Domain\Reviews\Models\Review;
 use App\Domain\Upsells\Models\UpsellOrder;
 use App\Domain\Upsells\Models\UpsellProduct;
@@ -211,6 +212,7 @@ return [
 
     // Reviews, documents & integrations
     'review' => Review::class,
+    'guest_review' => GuestReview::class,
     'document' => Document::class,
     'integration_connection' => IntegrationConnection::class,
     'webhook_endpoint' => WebhookEndpoint::class,

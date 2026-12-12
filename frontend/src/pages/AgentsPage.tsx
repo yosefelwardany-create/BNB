@@ -201,6 +201,7 @@ export function AgentsPage() {
           mayConfigure={mayConfigure}
           inboxItemsVisible={hub.data?.meta.inbox_items_visible ?? false}
           switches={hub.data?.meta.switches ?? []}
+          settings={hub.data?.meta.settings}
         />
 
         {selected !== null && (

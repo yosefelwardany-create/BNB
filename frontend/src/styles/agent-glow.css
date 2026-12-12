@@ -1,0 +1,85 @@
+/*
+ * The agent answering a guest on its own: a soft ring around its face on the
+ * inbox row and in the thread's header.
+ *
+ * The ring is a pseudo-element behind the face that breathes in opacity and
+ * scale only, so it stays on the compositor and costs no layout; its colour
+ * is the focus ring's, which both themes already tune for contrast. Faces of
+ * agents that are not answering (paused, handed over, switched off) have no
+ * ring at all. Less motion: a still ring.
+ */
+
+.agent-glow {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  border-radius: 50%;
+  isolation: isolate;
+}
+
+.agent-glow--on::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px var(--ring),
+    0 0 6px 2px var(--ring-glow);
+  opacity: 0.35;
+  transform: scale(0.92);
+  animation: agent-glow 2.5s var(--ease-out, ease-in-out) infinite alternate;
+  will-change: opacity, transform;
+  pointer-events: none;
+}
+
+@keyframes agent-glow {
+  from {
+    opacity: 0.3;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-glow--on::before {
+    animation: none !important;
+    opacity: 0.8;
+    transform: none;
+    will-change: auto;
+  }
+}
+
+/* The thread header's agent: a face and a name beside the guest's. */
+.thread-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.thread-agent .property-card__agent-avatar {
+  width: 20px;
+  height: 20px;
+  font-size: 0.65rem;
+}
+.thread-agent--on {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--ring) 45%, var(--border));
+}
+.thread-agent__name { min-width: 0; }
+
+@media (max-width: 640px) {
+  /* A phone keeps the title's room: the face alone says it. */
+  .thread-agent__name { display: none; }
+  .thread-agent { padding: 2px; max-width: none; }
+}

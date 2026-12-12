@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Message, ThreadTranslation } from '@/api/types'
 import { FlaggedText } from './FlaggedText'
-import { colourOf, describe, marksIn, type Flag } from './flags'
+import { colourOf, describe, markClass, marksIn, type Flag } from './flags'
 
 /**
  * A message's words in the language the inbox reads in, with what was really
@@ -61,9 +61,11 @@ export function MessageText({
             <FlaggedText message={message} flags={flags} />
           ) : whole !== null ? (
             <mark
-              className={`flag-mark flag-mark--whole flag-mark--${colourOf(whole)}`}
+              className={`${markClass(whole)} flag-mark--whole`}
               data-flags={whole.key}
+              data-label={whole.label}
               title={describe(whole)}
+              tabIndex={-1}
             >
               {translated.text}
             </mark>
@@ -81,6 +83,7 @@ export function MessageText({
             <span
               className={`translation-note__marks flag-mark--${colourOf(words[0].flags[0])}`}
               data-flags={tagged.join(' ')}
+              tabIndex={-1}
             >
               Marked words are in the original
             </span>

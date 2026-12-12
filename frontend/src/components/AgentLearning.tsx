@@ -8,6 +8,7 @@ import type {
   LearningRun,
 } from '@/api/learning'
 import { Chip } from '@/components/Chip'
+import { ShareLearning } from '@/components/ShareLearning'
 import { formatDay, formatMoment } from '@/lib/datetime'
 import { diffWords } from '@/lib/textDiff'
 
@@ -77,6 +78,8 @@ const SKIPPED: Record<string, string> = {
 export function AgentLearning({ propertyId }: { propertyId: string }) {
   const queryClient = useQueryClient()
   const [showDecided, setShowDecided] = useState(false)
+  // The entry an approval just wrote, offered to the other agents.
+  const [learned, setLearned] = useState<{ entryId: string; topic: string } | null>(null)
 
   const settings = useQuery({
     queryKey: ['agent-learning', propertyId, 'settings'],
@@ -125,6 +128,21 @@ export function AgentLearning({ propertyId }: { propertyId: string }) {
           />
         )}
 
+        {learned !== null && (
+          <div className="notice share-offer" role="status">
+            <span className="small">
+              Added &ldquo;{learned.topic}&rdquo; to this agent&rsquo;s knowledge base. Other agents may need it too;
+              nothing is added to them unless you choose.
+            </span>
+            <span className="row wrap">
+              <ShareLearning propertyId={propertyId} entryId={learned.entryId} topic={learned.topic} />
+              <button type="button" className="btn btn--sm btn--ghost" onClick={() => setLearned(null)}>
+                Dismiss
+              </button>
+            </span>
+          </div>
+        )}
+
         <div className="row row--between">
           <h3 className="small">Proposals</h3>
           <label className="small row gap-1">
@@ -151,7 +169,10 @@ export function AgentLearning({ propertyId }: { propertyId: string }) {
               propertyId={propertyId}
               proposal={proposal}
               mayManage={mayManage}
-              onDecided={() => {
+              onDecided={(decided) => {
+                if (decided?.status === 'approved' && decided.applied_entry_id != null) {
+                  setLearned({ entryId: decided.applied_entry_id, topic: decided.topic })
+                }
                 refresh()
                 // An approval writes the knowledge base shown further down.
                 void queryClient.invalidateQueries({ queryKey: ['property-knowledge', propertyId] })
@@ -307,7 +328,7 @@ function ProposalCard({
   propertyId: string
   proposal: LearningProposal
   mayManage: boolean
-  onDecided: () => void
+  onDecided: (decided?: LearningProposal) => void
 }) {
   const [rejecting, setRejecting] = useState(false)
   const [because, setBecause] = useState('')
@@ -315,10 +336,10 @@ function ProposalCard({
 
   const approve = useMutation({
     mutationFn: () =>
-      api.post(`properties/${propertyId}/agent/learning/proposals/${proposal.id}/approve`, {
+      api.post<{ data: LearningProposal }>(`properties/${propertyId}/agent/learning/proposals/${proposal.id}/approve`, {
         guest_safe: guestSafe,
       }),
-    onSuccess: onDecided,
+    onSuccess: (response) => onDecided(response?.data),
   })
 
   const reject = useMutation({
@@ -326,7 +347,7 @@ function ProposalCard({
       api.post(`properties/${propertyId}/agent/learning/proposals/${proposal.id}/reject`, {
         because: because.trim() === '' ? undefined : because.trim(),
       }),
-    onSuccess: onDecided,
+    onSuccess: () => onDecided(),
   })
 
   const status = PROPOSAL_STATUS[proposal.status] ?? { label: proposal.status, colour: 'slate' as const }

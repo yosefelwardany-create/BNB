@@ -23,12 +23,21 @@ namespace App\Domain\Users\Support;
  *    feature they have used. Only ever added to (see {@see seen()}), so two
  *    tabs each putting a different label away never undo each other; the
  *    labels themselves, and when they lapse, live in the browser.
+ *  - `temperature_unit`: how the dashboard writes the weather where the
+ *    properties are. `auto` (the default) follows the account's country, so
+ *    an account in the United States reads °F and nearly everybody else °C;
+ *    `c` or `f` is this person's own choice.
+ *  - `background_animation`: the faint moving background behind the screens.
+ *    On unless this person turns it off; a system asking for reduced motion
+ *    always gets the still version whatever this says.
  */
 final class DisplayPreferences
 {
     public const DATE_STYLES = ['medium', 'long', 'dmy', 'mdy'];
 
     public const CLOCKS = ['24h', '12h'];
+
+    public const TEMPERATURE_UNITS = ['auto', 'c', 'f'];
 
     /**
      * Every page the owner workspace's sidebar links to: `NAVIGATION` in
@@ -50,14 +59,21 @@ final class DisplayPreferences
     /** A label's key: a short plain name such as "inbox-translation". */
     public const FEATURE_KEY = '/^[a-z0-9][a-z0-9-]{0,59}$/';
 
-    public const DEFAULTS = ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => [], 'seen_features' => []];
+    public const DEFAULTS = [
+        'date_style' => 'medium',
+        'clock' => '24h',
+        'pinned_nav' => [],
+        'seen_features' => [],
+        'temperature_unit' => 'auto',
+        'background_animation' => true,
+    ];
 
     /**
      * The stored choices with anything missing or unknown filled from the
      * defaults, so a client always receives every key.
      *
      * @param  array<string, mixed>|null  $stored
-     * @return array{date_style: string, clock: string, pinned_nav: list<string>, seen_features: list<string>}
+     * @return array{date_style: string, clock: string, pinned_nav: list<string>, seen_features: list<string>, temperature_unit: string, background_animation: bool}
      */
     public static function resolve(?array $stored): array
     {
@@ -70,6 +86,10 @@ final class DisplayPreferences
                 ? $stored['clock'] : self::DEFAULTS['clock'],
             'pinned_nav' => self::pinned($stored['pinned_nav'] ?? []),
             'seen_features' => self::seen($stored['seen_features'] ?? []),
+            'temperature_unit' => in_array($stored['temperature_unit'] ?? null, self::TEMPERATURE_UNITS, true)
+                ? $stored['temperature_unit'] : self::DEFAULTS['temperature_unit'],
+            'background_animation' => is_bool($stored['background_animation'] ?? null)
+                ? $stored['background_animation'] : self::DEFAULTS['background_animation'],
         ];
     }
 

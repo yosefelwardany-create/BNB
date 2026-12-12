@@ -38,3 +38,28 @@ export function useToday(timezone: string): string {
   // A different organization's timezone counts from the moment it is asked for.
   return day.timezone === timezone ? day.date : dateInTimezone(new Date(), timezone)
 }
+
+/**
+ * The current time, moved on as each minute turns rather than some seconds
+ * into it, for a clock somebody reads ("16:20" must not still say 16:19 at
+ * 16:20:40). One timer per component, re-armed for the next boundary.
+ */
+export function useMinute(): Date {
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    let timer = 0
+    const arm = () => {
+      const wait = 60_000 - (Date.now() % 60_000) + 50
+      timer = window.setTimeout(() => {
+        setNow(new Date())
+        arm()
+      }, wait)
+    }
+    arm()
+
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  return now
+}

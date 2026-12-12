@@ -7,6 +7,7 @@ namespace App\Domain\Channels\Services;
 use App\Domain\Channels\Models\ChannelAccount;
 use App\Domain\Channels\Models\ChannelListing;
 use App\Domain\Channels\Models\SyncJob;
+use App\Domain\Channels\Support\ChannelCancellationPolicy;
 use App\Domain\Guests\Services\GuestDirectory;
 use App\Domain\Guests\Support\GuestName;
 use App\Domain\Integrations\Contracts\AcknowledgesReservations;
@@ -554,6 +555,10 @@ class ReservationImporter
                     // Channex's booking id, which its revisions and change
                     // requests are filed under.
                     'channex_booking_id' => self::channexBookingIdOf($payload),
+                    // The cancellation policy the channel named, if it named
+                    // one; the inbox reads it
+                    // ({@see \App\Domain\Reservations\Services\CancellationStanding}).
+                    'cancellation_policy' => ChannelCancellationPolicy::fromRevision($payload->raw),
                 ], static fn (mixed $value): bool => $value !== null),
                 'metadata' => array_filter([
                     'import_conflict' => $conflict,
@@ -605,6 +610,14 @@ class ReservationImporter
 
         if ($bookingId !== null && ($reservation->source_metadata['channex_booking_id'] ?? null) !== $bookingId) {
             $reservation->forceFill(['source_metadata' => array_merge($reservation->source_metadata ?? [], ['channex_booking_id' => $bookingId])])->save();
+        }
+
+        // A policy named on a later revision is kept too; one never named
+        // leaves whatever was kept alone.
+        $policy = ChannelCancellationPolicy::fromRevision($payload->raw);
+
+        if ($policy !== null && ($reservation->source_metadata['cancellation_policy'] ?? null) !== $policy) {
+            $reservation->forceFill(['source_metadata' => array_merge($reservation->source_metadata ?? [], ['cancellation_policy' => $policy])])->save();
         }
 
         // The booking as it was, written down before anything below changes

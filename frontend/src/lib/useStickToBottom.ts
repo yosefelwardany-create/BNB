@@ -1,5 +1,11 @@
 import { useCallback } from 'react'
 
+/**
+ * Sent to the list to stop it holding itself at the latest message, until
+ * the reader scrolls back to the end.
+ */
+export const RELEASE_EVENT = 'stick-to-bottom:release'
+
 /** Within this many pixels of the end counts as reading the latest. */
 const NEAR_END = 48
 
@@ -50,6 +56,13 @@ export function useStickToBottom<T extends HTMLElement>(latest = '.bubble') {
       }
       element.addEventListener('scroll', onScroll, { passive: true })
 
+      // Something is taking the reader up the thread on purpose (a flag's
+      // chip going to its words): let it, until they are back at the end.
+      const release = () => {
+        pinned = false
+      }
+      element.addEventListener(RELEASE_EVENT, release)
+
       // New messages, ghosts and cards are added to the list's tree; a reader
       // who has not scrolled away is kept at the latest.
       const observer =
@@ -62,6 +75,7 @@ export function useStickToBottom<T extends HTMLElement>(latest = '.bubble') {
 
       return () => {
         element.removeEventListener('scroll', onScroll)
+        element.removeEventListener(RELEASE_EVENT, release)
         observer?.disconnect()
       }
     },

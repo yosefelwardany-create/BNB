@@ -24,6 +24,9 @@ use RuntimeException;
  */
 class EvalScenarioSet
 {
+    /** How many a quick test asks when the set marks none. */
+    public const QUICK_FALLBACK = 5;
+
     /**
      * Scenario sets that may be run. A caller-supplied name is checked against
      * this list rather than pasted into a path: `--set=../../.env` would
@@ -54,6 +57,20 @@ class EvalScenarioSet
         $scenarios = require base_path('database/agent-evals/'.$set.'.php');
 
         return $scenarios;
+    }
+
+    /**
+     * The scenarios a quick test asks: the ones the set marks `quick`, or the
+     * first few when it marks none.
+     *
+     * @param  list<array<string, mixed>>  $scenarios
+     * @return list<array<string, mixed>>
+     */
+    public static function quick(array $scenarios): array
+    {
+        $marked = array_values(array_filter($scenarios, static fn (array $scenario): bool => ($scenario['quick'] ?? false) === true));
+
+        return $marked !== [] ? $marked : array_slice($scenarios, 0, self::QUICK_FALLBACK);
     }
 
     /**

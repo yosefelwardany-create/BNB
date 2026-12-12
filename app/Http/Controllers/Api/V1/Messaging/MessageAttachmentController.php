@@ -100,7 +100,7 @@ class MessageAttachmentController extends Controller
                 [$row] = $this->attachments->open($conversation, $entry);
                 $entry = AttachmentEntry::fromRow($row);
             } catch (AttachmentUnavailable $unavailable) {
-                return response()->json(['message' => $unavailable->getMessage()], $unavailable->retryable ? 503 : 404);
+                return response()->json(['message' => $unavailable->getMessage()], $unavailable->retryable ? 503 : ($unavailable->gone ? 410 : 404));
             }
         }
 
@@ -122,7 +122,7 @@ class MessageAttachmentController extends Controller
         try {
             [$row, $contents] = $this->attachments->open($conversation, $entry);
         } catch (AttachmentUnavailable $unavailable) {
-            return response()->json(['message' => $unavailable->getMessage()], $unavailable->retryable ? 503 : 404);
+            return response()->json(['message' => $unavailable->getMessage()], $unavailable->retryable ? 503 : ($unavailable->gone ? 410 : 404));
         }
 
         $type = $row->mime_type ?? 'application/octet-stream';

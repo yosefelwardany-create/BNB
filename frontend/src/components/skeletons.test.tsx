@@ -60,14 +60,18 @@ describe('first loads', () => {
       'GET reservations': never,
       'GET conversations/summary': never,
       'GET conversations/attention': never,
+      'GET dashboard/summary': never,
+      'GET dashboard/locations': never,
     })
 
     renderWithProviders(<DashboardPage />)
 
-    expect(await screen.findByText('Arrivals, next 7 days')).toBeInTheDocument()
-    // Three figures, each a shape rather than a dash.
-    expect(document.querySelectorAll('.stat__value .skeleton--value')).toHaveLength(3)
+    // Each status card's figure is a shape rather than a dash.
+    expect(await screen.findByRole('heading', { name: 'Arrivals' })).toBeInTheDocument()
+    expect(document.querySelectorAll('.tile .skeleton--value').length).toBeGreaterThanOrEqual(3)
     expect(screen.queryByText('—')).not.toBeInTheDocument()
     expect(document.querySelectorAll('.skeleton-table').length).toBeGreaterThanOrEqual(2)
+    // And the places strip holds its room while the weather is on its way.
+    expect(await screen.findByLabelText('Local time and weather')).toHaveAttribute('aria-busy', 'true')
   })
 })

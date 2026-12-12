@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NotebookPen, Pencil, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/api/client";
 import type { PropertyKnowledgeEntry } from "@/api/types";
+import { ShareLearning } from "@/components/ShareLearning";
 import { formatDay } from "@/lib/datetime";
 
 /**
@@ -13,6 +14,9 @@ import { formatDay } from "@/lib/datetime";
  * something in the chat, and every colleague's chat reads it. One entry per
  * topic, so a correction replaces the old fact rather than sitting beside it.
  * Staff only: none of it reaches a guest.
+ *
+ * An entry can be shared with other agents ("Share"), after a preview and a
+ * confirm; one that arrived that way says where from, by whom and when.
  */
 export function PropertyKnowledgeBase({
     propertyId,
@@ -119,10 +123,28 @@ export function PropertyKnowledgeBase({
                                     {entry.updated_at !== null &&
                                         ` · ${formatDay(entry.updated_at)}`}
                                 </span>
+                                {entry.shared_from != null && (
+                                    <span className="small faint knowledge-entry__shared">
+                                        Shared from{" "}
+                                        {entry.shared_from.property_name ??
+                                            "another agent"}
+                                        {entry.shared_from.by !== null &&
+                                            ` by ${entry.shared_from.by}`}
+                                        {` · ${formatDay(entry.shared_from.at)}`}
+                                    </span>
+                                )}
                             </span>
 
                             {mayEdit && editing === null && (
                                 <span className="row">
+                                    <ShareLearning
+                                        propertyId={propertyId}
+                                        entryId={entry.id}
+                                        topic={entry.topic}
+                                        label="Share"
+                                        ariaLabel={`Share ${entry.topic} with other agents`}
+                                        className="btn btn--sm btn--ghost"
+                                    />
                                     <button
                                         type="button"
                                         className="btn btn--sm btn--ghost"

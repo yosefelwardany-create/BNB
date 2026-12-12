@@ -38,7 +38,7 @@ export function AttachButton({ files, disabled = false }: { files: ComposerFiles
           input.current?.click()
         }}
       >
-        <Paperclip size={14} aria-hidden /> Attach
+        <Paperclip size={14} aria-hidden /> <span className="composer-tool__text">Attach</span>
         <NewBadge feature="inbox-attachments" />
       </button>
       <input

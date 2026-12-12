@@ -28,7 +28,7 @@ class PropertyKnowledgeController extends Controller
 
         $entries = PropertyKnowledgeEntry::query()
             ->where('property_id', $property->getKey())
-            ->with(['updatedBy:id,first_name,last_name,email'])
+            ->with(['updatedBy:id,first_name,last_name,email', 'sharedFromProperty:id,name', 'sharedBy:id,first_name,last_name,email'])
             ->orderBy('topic_key')
             ->get();
 
@@ -120,6 +120,15 @@ class PropertyKnowledgeController extends Controller
             'source' => $entry->source,
             'updated_by' => $by === null ? null : (trim(($by->first_name ?? '').' '.($by->last_name ?? '')) ?: $by->email),
             'updated_at' => $entry->updated_at?->toIso8601String(),
+            // Where it came from, when a person shared it from another agent.
+            'shared_from' => $entry->shared_at === null ? null : [
+                'property_id' => $entry->shared_from_property_id,
+                'property_name' => $entry->relationLoaded('sharedFromProperty') ? $entry->sharedFromProperty?->name : null,
+                'by' => $entry->relationLoaded('sharedBy') && $entry->sharedBy !== null
+                    ? (trim(($entry->sharedBy->first_name ?? '').' '.($entry->sharedBy->last_name ?? '')) ?: null)
+                    : null,
+                'at' => $entry->shared_at->toIso8601String(),
+            ],
         ];
     }
 }

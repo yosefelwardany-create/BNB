@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Domain\Agents\Services\AgentOnDuty;
 use App\Domain\Agents\Services\ConversationPause;
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Messaging\Models\Conversation;
@@ -13,6 +14,7 @@ use App\Domain\Messaging\Support\AirbnbLink;
 use App\Domain\Messaging\Support\AttachmentLines;
 use App\Domain\Messaging\Support\HandoffEvidence;
 use App\Domain\Messaging\Support\ThreadTopics;
+use App\Domain\Reviews\Services\GuestReviews;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -25,6 +27,7 @@ class ConversationResource extends JsonResource
     {
         // The thread itself, as opened: the one payload with its messages.
         $thread = $this->relationLoaded('messages');
+        $onDuty = $this->agentOnDuty($request, $thread);
 
         return [
             'id' => $this->id,
@@ -82,6 +85,14 @@ class ConversationResource extends JsonResource
             // list does not show it, and it is worked out, not stored.
             'agent_pause' => $this->when($thread, fn (): ?array => app(ConversationPause::class)->state($this->resource)),
 
+            // Whether the property's agent is answering this guest on its own
+            // right now (on, not paused, nothing in its way), and in a few
+            // words why not. On the list, worked out for the page at once,
+            // and on the thread.
+            'agent_active' => $this->when($onDuty !== null, fn (): bool => $onDuty['active']),
+            'agent_state' => $this->when($onDuty !== null, fn (): string => $onDuty['code']),
+            'agent_state_reason' => $this->when($onDuty !== null, fn (): string => $onDuty['reason']),
+
             // What the thread is about, with why, so staff can trust the
             // filter: [{key: "money_claim", label: "Money claim", reason:
             // "Mentions refund"}]. Null until it has been classified.
@@ -118,9 +129,31 @@ class ConversationResource extends JsonResource
             // a channel that carries no files says so before anything is
             // uploaded. With the thread only.
             'attachments_support' => $this->when($thread, fn (): array => app(MessageAttachments::class)->support($this->resource)),
+            // With the thread: an Airbnb guest who has left and is waiting
+            // for our review of them, with the deadline and whether it can be
+            // posted from here (and why not). Null when they are not.
+            'pending_guest_review' => $this->when($thread, fn (): ?array => app(GuestReviews::class)->pendingFor($this->resource, $request->user())),
 
             'created_at' => $this->created_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Whether the agent is answering this guest: from the list's answers for
+     * its page when there are some, worked out for the opened thread, and
+     * left out of every other response.
+     *
+     * @return array{active: bool, code: string, reason: string}|null
+     */
+    private function agentOnDuty(Request $request, bool $thread): ?array
+    {
+        $page = $request->attributes->get(AgentOnDuty::REQUEST_KEY);
+
+        if (is_array($page) && isset($page[(string) $this->getKey()])) {
+            return $page[(string) $this->getKey()];
+        }
+
+        return $thread ? app(AgentOnDuty::class)->of($this->resource) : null;
     }
 
     /**

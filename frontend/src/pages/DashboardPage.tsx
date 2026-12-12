@@ -1,31 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import {
-  ArrowRight,
-  CalendarDays,
-  ClipboardList,
-  Inbox,
-  LogIn,
-  LogOut,
-  Sparkles,
-  Wallet,
-  type LucideIcon,
-} from 'lucide-react'
-import { arrivalsQuery, unpaidQuery } from '@/api/queries'
+import { dashboardSummaryQuery } from '@/api/dashboard'
+import { arrivalsQuery, inboxSummaryQuery, unpaidQuery } from '@/api/queries'
 import { AttentionCard } from '@/components/AttentionCard'
 import { Chip } from '@/components/Chip'
-import { CountUp } from '@/components/CountUp'
-import { QueryState, TableSkeleton, ValueSkeleton } from '@/components/QueryState'
+import { QueryState, TableSkeleton } from '@/components/QueryState'
+import { LocationStrip } from '@/components/dashboard/LocationStrip'
+import { QuickActions } from '@/components/dashboard/QuickActions'
+import { StatusCards } from '@/components/dashboard/StatusCards'
 import { useAuth } from '@/lib/auth'
 import { addCalendarDays, formatDate, formatMoney } from '@/lib/format'
-import { formatClock } from '@/lib/datetime'
-import { useToday } from '@/lib/useNow'
-import { usePrefetchRoute } from '@/routes/prefetch'
-import { usePreloadIntent } from '@/routes/usePreloadIntent'
+import { useMinute, useToday } from '@/lib/useNow'
 
 /**
- * The operational overview: who is arriving, who is leaving, and what is owed.
+ * The operational overview, action first.
+ *
+ * At the top, what to start (quick actions) and where the properties are
+ * (each place's local time and weather). Then the status cards, each a count
+ * somebody acts on that links to the list behind it, beside the bots'
+ * hand-overs that need a person now. Below the fold, the week ahead, who is
+ * arriving and what is owed.
  *
  * Every figure here is a live query against the API. Nothing on this screen is
  * illustrative — the week strip and the small bar charts are drawn from the
@@ -47,6 +42,12 @@ export function DashboardPage() {
   const owedCurrencies = new Set(owed.map((r) => r.financials.balance_due?.currency))
   const totalOwed = owed.reduce((sum, r) => sum + Number(r.financials.balance_due?.formatted ?? 0), 0)
   const currency = owed[0]?.financials.balance_due?.currency ?? session?.organization?.base_currency ?? 'CAD'
+  const owedTotal =
+    owed.length === 0
+      ? null
+      : owedCurrencies.size > 1
+        ? `${owed.length} bookings, in several currencies`
+        : `${formatMoney({ amount: 0, currency, formatted: String(totalOwed) })} across ${owed.length} booking${owed.length === 1 ? '' : 's'}`
   const largestOwed = Math.max(1, ...owed.map((r) => r.financials.balance_due?.amount ?? 0))
 
   // The next seven days, each with how many arrive and how many leave.
@@ -63,51 +64,24 @@ export function DashboardPage() {
   const shownArrivals =
     selectedDay === null ? arriving : arriving.filter((r) => r.stay.check_in_date === selectedDay)
 
-  if (!can('reservations.view')) {
-    return (
-      <>
-        <Hero firstName={session?.user.first_name} timezone={session?.organization?.timezone} today={today} />
+  const top = (
+    <>
+      <Hero firstName={session?.user.first_name} timezone={session?.organization?.timezone} today={today} />
+      <LocationStrip />
+      <div className={can('messages.view') ? 'dash-grid' : 'dash-grid dash-grid--single'}>
+        <StatusCards />
         {can('messages.view') && <AttentionCard />}
-        <div className="card">
-          <div className="empty">
-            <div className="empty__title">Welcome, {session?.user.first_name}</div>
-            <p>Your role does not include reservations. Use the menu to reach the areas you work in.</p>
-          </div>
-        </div>
-      </>
-    )
-  }
+      </div>
+    </>
+  )
+
+  // The same tree shape either way, so the top is never drawn afresh when
+  // the permissions arrive.
+  if (!can('reservations.view')) return <>{top}</>
 
   return (
     <>
-      <Hero firstName={session?.user.first_name} timezone={session?.organization?.timezone} today={today} />
-
-      {can('messages.view') && <AttentionCard />}
-
-      <div className="grid grid--stats" style={{ marginBottom: 18 }}>
-        <Kpi
-          icon={LogIn}
-          label="Arrivals, next 7 days"
-          value={arrivals.isLoading ? null : arriving.length}
-          series={week.map((day) => day.in)}
-        />
-        <Kpi
-          icon={LogOut}
-          label="Departures, next 7 days"
-          value={arrivals.isLoading ? null : departing.length}
-          series={week.map((day) => day.out)}
-        />
-        <Kpi
-          icon={Wallet}
-          label="Outstanding balances"
-          value={
-            unpaid.isLoading
-              ? null
-              : owedCurrencies.size > 1 ? 'Multiple currencies' : formatMoney({ amount: 0, currency, formatted: String(totalOwed) })
-          }
-          meta={unpaid.isLoading ? undefined : `${owed.length} booking(s)`}
-        />
-      </div>
+      {top}
 
       <section className="card" style={{ marginBottom: 18 }}>
         <div className="card__header">
@@ -227,6 +201,7 @@ export function DashboardPage() {
         <section className="card">
           <div className="card__header">
             <h2>Awaiting payment</h2>
+            {owedTotal !== null && <span className="small muted">{owedTotal}</span>}
           </div>
 
           <QueryState
@@ -283,28 +258,17 @@ function greeting(hour: number): string {
   return 'Good evening'
 }
 
-/** The time where the organization is, ticking once a minute. */
-function useClock(timezone: string | undefined) {
-  const [now, setNow] = useState(() => new Date())
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  let time: string
-  let hour: number
+/** The hour where the organization is, for the greeting. */
+function hourIn(now: Date, timezone: string | undefined): number {
   try {
-    time = formatClock(now, { timeZone: timezone })
-    hour = Number(
-      new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: timezone }).format(now),
-    )
+    return Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: timezone }).format(now))
   } catch {
-    time = formatClock(now)
-    hour = now.getHours()
+    return now.getHours()
   }
+}
 
-  return { time, hour }
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
 }
 
 function Hero({
@@ -316,111 +280,39 @@ function Hero({
   timezone: string | undefined
   today: string
 }) {
-  const { can, canAny } = useAuth()
-  const { time, hour } = useClock(timezone)
+  const { can } = useAuth()
+  const now = useMinute()
+  // Both read from the cache the cards fill; neither is asked for twice.
+  const summary = useQuery(dashboardSummaryQuery())
+  const inbox = useQuery({ ...inboxSummaryQuery(), enabled: can('messages.view') })
+  const stays = summary.data?.data.stays ?? null
+  const waiting = inbox.data?.data.awaiting_reply
 
-  const actions: { to: string; label: string; icon: LucideIcon; allowed: boolean }[] = [
-    { to: '/calendar', label: 'Check availability', icon: CalendarDays, allowed: can('calendar.view') },
-    { to: '/reservations', label: 'Find a booking', icon: ClipboardList, allowed: can('reservations.view') },
-    { to: '/inbox', label: 'Reply to guests', icon: Inbox, allowed: canAny(['messages.view', 'messages.send']) },
-    { to: '/operations', label: "Today's tasks", icon: Sparkles, allowed: can('tasks.view') },
-  ]
+  // One line that says what today holds, from figures the cards below show.
+  const parts: string[] = []
+  if (stays !== null) {
+    parts.push(`${plural(stays.arrivals_today, 'arrival', 'arrivals')} and ${plural(stays.departures_today, 'departure', 'departures')} today`)
+  }
+  if (waiting !== undefined) {
+    parts.push(waiting === 0 ? 'no guest waiting for a reply' : `${plural(waiting, 'guest', 'guests')} waiting for a reply`)
+  }
 
   return (
-    <section className="hero">
+    <section className="hero hero--compact">
       <div className="hero__leaves" aria-hidden="true" />
       <div className="hero__text">
         <div className="hero__eyebrow">
           {formatDate(today)} · {timezone}
         </div>
         <h1>
-          {greeting(hour)}, {firstName}
+          {greeting(hourIn(now, timezone))}, {firstName}
         </h1>
-        <p className="hero__lede">Here is who is arriving, who is leaving, and what is still owed.</p>
+        <p className="hero__lede">
+          {parts.length > 0 ? `${parts.join(' · ')}.` : 'Here is what needs you today.'}
+        </p>
 
-        <nav className="hero__actions" aria-label="Quick links">
-          {actions
-            .filter((action) => action.allowed)
-            .map((action) => (
-              <HeroAction key={action.to} to={action.to} label={action.label} icon={action.icon} />
-            ))}
-        </nav>
-      </div>
-
-      <div className="hero__clock" aria-label={`Local time ${time}`}>
-        <span className="hero__clock-time">{time}</span>
-        <span className="hero__clock-label">local time</span>
+        <QuickActions />
       </div>
     </section>
-  )
-}
-
-/** A quick link that gets its screen ready while the pointer rests on it. */
-function HeroAction({ to, label, icon: Icon }: { to: string; label: string; icon: LucideIcon }) {
-  const prefetchRoute = usePrefetchRoute()
-  const intent = usePreloadIntent((withData) => prefetchRoute(to, withData))
-
-  return (
-    <Link to={to} className="hero__action" {...intent}>
-      <Icon size={16} aria-hidden />
-      {label}
-      <ArrowRight size={14} className="hero__action-arrow" aria-hidden />
-    </Link>
-  )
-}
-
-function Kpi({
-  icon: Icon,
-  label,
-  value,
-  meta,
-  series,
-}: {
-  icon: LucideIcon
-  label: string
-  /** Null while it is on its way. */
-  value: string | number | null
-  meta?: string
-  series?: number[]
-}) {
-  const peak = Math.max(1, ...(series ?? []))
-
-  return (
-    <div className="card tilt">
-      <div className="card__body">
-        <div className="stat__label">
-          <span className="stat__icon" aria-hidden="true">
-            <Icon size={16} />
-          </span>
-          {label}
-        </div>
-        <div className="row row--between" style={{ alignItems: 'flex-end' }}>
-          <div>
-            <div className="stat__value">
-              {value === null ? (
-                <>
-                  <span className="sr-only">Loading…</span>
-                  <ValueSkeleton width="2.5ch" />
-                </>
-              ) : (
-                <CountUp value={value} />
-              )}
-            </div>
-            {meta !== undefined && <div className="stat__meta">{meta}</div>}
-          </div>
-          {series !== undefined && (
-            <div className="sparkbars" aria-hidden="true">
-              {series.map((point, index) => (
-                <span
-                  key={index}
-                  className="grow-bar"
-                  style={{ transform: `scaleY(${Math.max(0.08, point / peak)})`, animationDelay: `${300 + index * 40}ms` }}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
   )
 }

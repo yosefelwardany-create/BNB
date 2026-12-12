@@ -1,0 +1,174 @@
+/*
+ * The ambient background (components/AmbientBackground.tsx).
+ *
+ * One fixed layer under the whole shell, painted once. What moves are a dozen
+ * or so small elements, each on its own compositor layer and animated by
+ * transform and opacity only: no layout, no repaint and no filter once drawn.
+ * Faint by design, and behind every card, panel and line of text.
+ */
+
+/* While it is drawn the page's background is this layer's, not the body's
+   or the shell's, which would otherwise be painted over it. */
+:root.ambient-on body,
+.ambient-on .shell { background: transparent; }
+
+.ambient {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+/* A morning in the woods: the shell's own lime glow, patches of sunlight
+   through the canopy, and a green tint that gathers towards the bottom of
+   the page. Painted once: none of this moves. */
+.ambient--light {
+  background:
+    radial-gradient(1200px 500px at 110% -10%, var(--accent-soft), transparent 60%),
+    radial-gradient(380px 300px at 30% 30%, rgb(238 243 200 / 55%), transparent 70%),
+    radial-gradient(460px 340px at 78% 62%, rgb(238 243 200 / 45%), transparent 70%),
+    radial-gradient(900px 520px at -8% 108%, rgb(107 122 22 / 9%), transparent 65%),
+    linear-gradient(180deg, transparent 45%, rgb(179 193 58 / 7%)),
+    var(--bg);
+}
+
+/* Night: the same glow, fainter, over a darker floor. */
+.ambient--dark {
+  background:
+    radial-gradient(1200px 500px at 110% -10%, var(--accent-soft), transparent 60%),
+    radial-gradient(1000px 420px at 40% 115%, rgb(68 88 12 / 16%), transparent 70%),
+    var(--bg);
+}
+
+/* Things move only where the page is: never behind the sidebar, which hides
+   them, nor the top bar, whose frosted glass would have to be redrawn. */
+.ambient__field {
+  position: absolute;
+  top: var(--topbar-height);
+  right: 0;
+  bottom: 0;
+  left: var(--sidebar-width);
+}
+.shell--collapsed .ambient__field { left: var(--sidebar-collapsed); }
+
+/* ---------- Day: drifting leaves and motes in the light ---------- */
+
+.ambient__mote {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--lime-200);
+  box-shadow: 0 0 6px 2px rgb(238 243 200 / 70%);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: ambient-mote var(--loop) ease-in-out var(--delay) infinite;
+}
+
+.ambient__leaf {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  opacity: 0.14;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M5 35C5 19 15 6 36 4c-2 19-12 31-31 31Z' fill='%23586440'/%3E%3Cpath d='M5 35 31 9' stroke='%23f5f6ee' stroke-opacity='.55' stroke-width='1.2'/%3E%3C/svg%3E") center / contain no-repeat;
+  will-change: transform;
+  animation: ambient-leaf-1 var(--loop) var(--ease-in-out) var(--delay) infinite alternate;
+}
+.ambient__leaf--2 { opacity: 0.11; animation-name: ambient-leaf-2; }
+.ambient__leaf--3 { opacity: 0.17; animation-name: ambient-leaf-3; }
+
+@keyframes ambient-mote {
+  0%, 100% { opacity: 0; transform: translate3d(0, 0, 0); }
+  30% { opacity: 0.55; transform: translate3d(14px, -22px, 0); }
+  60% { opacity: 0.25; transform: translate3d(-10px, -46px, 0); }
+  80% { opacity: 0.5; transform: translate3d(6px, -64px, 0); }
+}
+@keyframes ambient-leaf-1 {
+  from { transform: translate3d(0, 0, 0) rotate(-8deg); }
+  to { transform: translate3d(64px, 96px, 0) rotate(30deg); }
+}
+@keyframes ambient-leaf-2 {
+  from { transform: translate3d(0, 0, 0) rotate(14deg); }
+  to { transform: translate3d(-72px, 74px, 0) rotate(-22deg); }
+}
+@keyframes ambient-leaf-3 {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(34px, 44px, 0) rotate(18deg); }
+  100% { transform: translate3d(-22px, 104px, 0) rotate(-12deg); }
+}
+
+/* ---------- Night: fireflies over a line of trees ---------- */
+
+.ambient__firefly {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--lime-300);
+  box-shadow: 0 0 6px 2px rgb(208 223 115 / 50%), 0 0 16px 6px rgb(201 214 75 / 14%);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: ambient-fly-1 var(--loop) ease-in-out var(--delay) infinite;
+}
+.ambient__firefly--2 { animation-name: ambient-fly-2; }
+.ambient__firefly--3 { animation-name: ambient-fly-3; }
+
+.ambient__trees {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: clamp(80px, 17vh, 160px);
+  opacity: 0.6;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 160' preserveAspectRatio='xMinYMax meet'%3E%3Cpath d='M20 50L27 81L24 81L35 112L27 112L42 144L23 144L23 160L17 160L17 144L-2 144L13 112L5 112L16 81L13 81ZM58 90L63 110L60 110L68 130L63 130L73 150L61 150L61 160L55 160L55 150L43 150L53 130L48 130L56 110L53 110ZM96 20L105 60L100 60L113 99L105 99L122 139L99 139L99 160L93 160L93 139L70 139L87 99L79 99L92 60L87 60ZM150 70L157 96L153 96L163 121L157 121L170 146L153 146L153 160L147 160L147 146L130 146L143 121L137 121L147 96L143 96ZM196 40L204 74L200 74L211 108L204 108L219 142L199 142L199 160L193 160L193 142L173 142L188 108L181 108L192 74L188 74ZM250 80L256 103L253 103L261 125L256 125L267 148L253 148L253 160L247 160L247 148L233 148L244 125L239 125L247 103L244 103ZM290 10L299 52L295 52L309 95L299 95L318 138L293 138L293 160L287 160L287 138L262 138L281 95L271 95L285 52L281 52ZM340 60L347 88L344 88L354 117L347 117L361 145L343 145L343 160L337 160L337 145L319 145L333 117L326 117L336 88L333 88ZM384 85L389 106L387 106L395 128L389 128L400 149L387 149L387 160L381 160L381 149L368 149L379 128L373 128L381 106L379 106ZM430 30L438 67L434 67L447 104L438 104L455 140L433 140L433 160L427 160L427 140L405 140L422 104L413 104L426 67L422 67ZM470 72L476 97L473 97L482 122L476 122L488 147L473 147L473 160L467 160L467 147L452 147L464 122L458 122L467 97L464 97ZM0 160V146C40 138 80 150 120 144S200 136 240 146S320 152 360 142S440 138 480 146V160Z' fill='%230a0e08'/%3E%3C/svg%3E") left bottom / auto 100% repeat-x;
+}
+
+/* Each drifts a loop of a few dozen pixels, glowing and fading twice on
+   the way, in one animation. */
+@keyframes ambient-fly-1 {
+  0%, 100% { opacity: 0; transform: translate3d(0, 0, 0); }
+  15% { opacity: 0.7; transform: translate3d(16px, -12px, 0); }
+  30% { opacity: 0.1; transform: translate3d(38px, -26px, 0); }
+  50% { opacity: 0; transform: translate3d(24px, -50px, 0); }
+  65% { opacity: 0.6; transform: translate3d(4px, -58px, 0); }
+  80% { opacity: 0.15; transform: translate3d(-22px, -40px, 0); }
+}
+@keyframes ambient-fly-2 {
+  0%, 100% { opacity: 0; transform: translate3d(0, 0, 0); }
+  20% { opacity: 0.65; transform: translate3d(-24px, -10px, 0); }
+  35% { opacity: 0.05; transform: translate3d(-44px, -18px, 0); }
+  55% { opacity: 0; transform: translate3d(-30px, 14px, 0); }
+  72% { opacity: 0.7; transform: translate3d(-8px, 30px, 0); }
+  88% { opacity: 0.1; transform: translate3d(20px, 14px, 0); }
+}
+@keyframes ambient-fly-3 {
+  0%, 100% { opacity: 0; transform: translate3d(0, 0, 0); }
+  18% { opacity: 0.6; transform: translate3d(14px, 22px, 0); }
+  32% { opacity: 0.1; transform: translate3d(22px, 34px, 0); }
+  50% { opacity: 0; transform: translate3d(48px, 14px, 0); }
+  68% { opacity: 0.7; transform: translate3d(54px, -6px, 0); }
+  85% { opacity: 0.12; transform: translate3d(30px, -30px, 0); }
+}
+
+/* ---------- Still, and paused ---------- */
+
+/* Hidden tab: nothing runs. */
+.ambient[data-paused] * { animation-play-state: paused; }
+
+/* Less motion asked for: the same scene, holding still. Written twice so it
+   holds before the page's script has read the setting, too. */
+.ambient--still * { animation: none !important; }
+.ambient--still .ambient__firefly,
+.ambient--still .ambient__mote { opacity: 0.4; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient * { animation: none !important; }
+  .ambient .ambient__firefly,
+  .ambient .ambient__mote { opacity: 0.4; }
+}
+
+@media (max-width: 880px) {
+  .ambient__field { left: 0; }
+}

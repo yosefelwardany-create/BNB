@@ -12,6 +12,8 @@
  *   screens     calendar, operations board, inbox, reports
  *   agents      the Agents hub: the cast, the stage, link chips
  *   reservations  booking cards, and the private chat about one booking
+ *   dashboard  the action-first dashboard: places, status cards
+ *   ambient    the living background behind the shell
  *   motion     entrance choreography, and the reduced-motion switch
  */
 
@@ -22,6 +24,7 @@
 @import './screens.css';
 @import './site-editor.css';
 @import './agents.css';
+@import './agent-sharing.css';
 @import './reviews.css';
 @import './reservations.css';
 @import './flags.css';
@@ -34,4 +37,10 @@
 @import './inbox-agent.css';
 @import './attachments.css';
 @import './new-badge.css';
+@import './calendar-months.css';
+@import './agent-glow.css';
+@import './guest-review.css';
+@import './dashboard.css';
+@import './ambient.css';
+@import './inbox-tools.css';
 @import './motion.css';

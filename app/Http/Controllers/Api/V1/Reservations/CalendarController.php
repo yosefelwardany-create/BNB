@@ -11,6 +11,8 @@ use App\Domain\Availability\Events\CalendarDaysChanged;
 use App\Domain\Availability\Models\CalendarBlock;
 use App\Domain\Availability\Models\CalendarDay;
 use App\Domain\Availability\Services\AvailabilityEngine;
+use App\Domain\Availability\Services\CalendarListingSummary;
+use App\Domain\Availability\Support\CalendarBounds;
 use App\Domain\Availability\Support\CalendarWindow;
 use App\Domain\Listings\Models\Listing;
 use App\Domain\Pricing\Models\PropertyPricing;
@@ -18,9 +20,11 @@ use App\Domain\Pricing\Services\PricingEngine;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Properties\Models\Unit;
 use App\Domain\Reservations\Models\Reservation;
+use App\Domain\Reservations\Models\ReservationNight;
 use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,6 +51,19 @@ class CalendarController extends Controller
 
     /**
      * The multi-calendar: one row per listing, with a day-by-day state.
+     *
+     * It reaches twelve months back and twelve months ahead of the
+     * organization's today ({@see CalendarBounds}); a window reaching
+     * further is refused with a 422 naming the dates it may ask for, rather
+     * than cut short, because nights silently missing would read as free.
+     * A screen asks per visible window, and one request is still capped at
+     * MAX_DAYS nights.
+     *
+     * A night that is over carries `past: true` and the price that was in
+     * effect where Habitat kept one: what it was sold at for a booked night
+     * (`rate_source: booked`), else the manual price set on it (`manual`),
+     * else no price at all. Today's pricing rules say nothing about what a
+     * night went for last spring, so they are not run for it.
      */
     public function index(Request $request): JsonResponse
     {
@@ -62,50 +79,26 @@ class CalendarController extends Controller
             'portfolio_id' => ['sometimes', 'nullable', 'string'],
         ]);
 
+        $bounds = $this->bounds();
+        $refusal = $bounds->refusal(
+            CarbonImmutable::parse($data['from'])->startOfDay(),
+            CarbonImmutable::parse($data['to'])->startOfDay(),
+        );
+
+        if ($refusal !== null) {
+            throw ValidationException::withMessages($refusal);
+        }
+
         [$from, $to] = $this->window($data['from'], $data['to']);
 
         $restricted = $this->access->restrictedPropertyIds($this->currentUser());
 
-        $listings = Listing::query()
+        $listings = $this->visibleListings($from, $to, $restricted, $data)
             // The whole property is loaded rather than a column subset: the
             // availability engine reads inventory mode, rental kind and
             // capacity from it, and a partial select would fail on the first
             // field somebody forgot to list.
             ->with(['property', 'unitType', 'unit'])
-            /*
-             * Everything but archived — drafts included.
-             *
-             * This used to be published and paused only, which put the calendar
-             * and the booking engine into disagreement about what counts as
-             * inventory. The engine sells a draft listing quite happily, because
-             * a booking taken by hand is legitimate before anything is on sale;
-             * the calendar then showed no row for it at all, so a stay that
-             * existed and was paid for appeared nowhere.
-             *
-             * That is worse than a missing feature. A person reading the calendar
-             * sees those nights as free and sells them again. The engine would
-             * refuse the clash — availability is computed, not read off this
-             * screen — but only after somebody has promised the dates to a guest.
-             *
-             * Archived listings stay visible while a booking occupies this
-             * window. Retirement must not hide a real imported stay.
-             */
-            ->where(fn ($q) => $q->where('status', '!=', 'archived')
-                // A room synced from Hostex keeps its calendar when its only
-                // listing is archived. Once another listing has taken its
-                // place, the archived one is the same room twice.
-                ->orWhere(fn ($archived) => $archived
-                    ->whereHas('property', fn ($p) => $p->whereNotNull('settings->hostex->availability'))
-                    ->whereDoesntHave('property.listings', fn ($l) => $l->where('status', '!=', 'archived')))
-                ->orWhereIn('id', Reservation::query()->blocking()
-                    ->overlapping($from->toDateString(), $to->toDateString())->select('listing_id')))
-            ->when($restricted !== null, fn ($q) => $q->whereIn('property_id', $restricted))
-            ->when(! empty($data['property_ids']), fn ($q) => $q->whereIn('property_id', $data['property_ids']))
-            ->when(! empty($data['listing_ids']), fn ($q) => $q->whereIn('id', $data['listing_ids']))
-            ->when(! empty($data['portfolio_id']), fn ($q) => $q->whereHas(
-                'property',
-                fn ($p) => $p->where('portfolio_id', $data['portfolio_id']),
-            ))
             ->orderBy('name')
             ->limit(200)
             ->get();
@@ -131,16 +124,39 @@ class CalendarController extends Controller
         // pricing engine's nights end.
         $window = CalendarWindow::load($listings, $from, $to->addDay());
 
-        $rows = [];
+        // Each listing's nights first, so the prices past nights were sold
+        // at can be read for all of them at once.
+        $computed = [];
+        $pastBookings = [];
 
         foreach ($listings as $listing) {
             $days = $this->availability->calendar($listing, $from, $to, $window);
+            $over = $this->overBefore($listing, $bounds);
 
+            foreach ($days as $day) {
+                if ($day->date < $over) {
+                    foreach ($day->reservationIds as $id) {
+                        $pastBookings[$id] = true;
+                    }
+                }
+            }
+
+            $computed[] = [$listing, $days, $over];
+        }
+
+        $booked = $this->bookedRates(array_keys($pastBookings), $from, $to);
+
+        $rows = [];
+
+        foreach ($computed as [$listing, $days, $over]) {
             // Each night's price, worked out exactly as a channel is sent it,
             // so the grid shows what went out. The pricing engine counts
             // nights up to the day before its end, so it is given the day
-            // after the last one shown.
-            $rates = $this->pricing->rateCalendar($listing, $from, $to->addDay(), window: $window);
+            // after the last one shown. A window entirely in the past has
+            // nothing left to send and is not priced at all.
+            $rates = $to->toDateString() > $over
+                ? $this->pricing->rateCalendar($listing, $from, $to->addDay(), window: $window)
+                : [];
             $pricing = $window->pricing($listing);
 
             $rows[] = [
@@ -164,9 +180,11 @@ class CalendarController extends Controller
                 'floor' => $pricing?->floorIn($listing->currency)?->minorUnits,
                 'automatic_pricing' => $pricing?->isAutomatic() === true,
                 'inventory_scope' => $listing->inventoryScope(),
-                'days' => array_map(fn (DayAvailability $d): array => $d->toArray() + [
-                    'rate' => isset($rates[$d->date]) ? $rates[$d->date]->minorUnits : null,
-                ], $days),
+                'days' => array_map(fn (DayAvailability $d): array => $d->date < $over
+                    ? $this->pastDay($d, $listing, $booked)
+                    : $d->toArray() + [
+                        'rate' => isset($rates[$d->date]) ? $rates[$d->date]->minorUnits : null,
+                    ], $days),
                 'summary' => $this->summarise($days),
             ];
         }
@@ -174,11 +192,62 @@ class CalendarController extends Controller
         return response()->json([
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
+            'bounds' => $bounds->toArray(),
             'listings' => $rows,
             // The bookings and blocks behind the cells, so the calendar can
             // draw bars without a second round trip per listing.
             'reservations' => $this->reservationsIn($listings->pluck('property_id')->unique()->all(), $from, $to),
             'blocks' => $this->blocksIn($listings->pluck('property_id')->unique()->all(), $from, $to),
+        ]);
+    }
+
+    /**
+     * The listings the calendar's month view chooses between: the same
+     * listings the grid shows across the whole twelve months either side,
+     * each with one photo to recognise it by. No nights, no prices.
+     */
+    public function listings(): JsonResponse
+    {
+        $this->authorize('calendar.view');
+
+        $bounds = $this->bounds();
+        $restricted = $this->access->restrictedPropertyIds($this->currentUser());
+
+        $listings = $this->visibleListings($bounds->earliest(), $bounds->latest()->addDay(), $restricted, [])
+            // One photo per property, in one query (a limited eager load).
+            ->with(['property.coverPhoto'])
+            ->orderBy('name')
+            ->limit(200)
+            ->get();
+
+        return response()->json([
+            'data' => $listings->map(fn (Listing $listing): array => [
+                'listing_id' => $listing->getKey(),
+                'listing_name' => $listing->name,
+                'listing_status' => $listing->status->value,
+                'property_id' => $listing->property_id,
+                'property_name' => $listing->property?->displayName(),
+                'currency' => $listing->currency,
+                'timezone' => $listing->property?->timezone,
+                'photo_url' => $listing->property?->coverPhoto?->url(),
+            ])->values()->all(),
+            'meta' => ['bounds' => $bounds->toArray()],
+        ]);
+    }
+
+    /**
+     * The month view's sidebar for one listing: discounts, how long and how
+     * far ahead it may be booked, and its cancellation policy. Only facts
+     * Habitat holds; see {@see CalendarListingSummary}.
+     */
+    public function summary(Listing $listing, CalendarListingSummary $summary): JsonResponse
+    {
+        $this->authorize('calendar.view');
+        $listing->loadMissing('property');
+        $this->authorize('view', $listing->property);
+
+        return response()->json([
+            'data' => $summary->for($listing, $this->bounds()->today()),
         ]);
     }
 
@@ -247,6 +316,18 @@ class CalendarController extends Controller
         ]);
 
         [$from, $to] = $this->window($data['from'], $data['to'], inclusive: true);
+
+        // A night that is over stays as it was sold: the grid shows past
+        // nights read-only, and the server keeps them so for every caller.
+        $firstOpen = $this->overBefore($listing, $this->bounds());
+
+        if ($from->toDateString() < $firstOpen) {
+            throw ValidationException::withMessages(['from' => sprintf(
+                'Nights before %s are over and stay as they were: past nights are read-only. Start the change on %s or later.',
+                $firstOpen,
+                $firstOpen,
+            )]);
+        }
 
         $attributes = array_intersect_key($data, array_flip([
             'rate_override', 'minimum_nights', 'maximum_nights',
@@ -470,6 +551,143 @@ class CalendarController extends Controller
         }
 
         return [$start, $inclusive ? $end : $end];
+    }
+
+    /**
+     * The listings a calendar of these nights draws a row for.
+     *
+     * Everything but archived — drafts included. This used to be published
+     * and paused only, which put the calendar and the booking engine into
+     * disagreement about what counts as inventory. The engine sells a draft
+     * listing quite happily, because a booking taken by hand is legitimate
+     * before anything is on sale; the calendar then showed no row for it at
+     * all, so a stay that existed and was paid for appeared nowhere.
+     *
+     * That is worse than a missing feature. A person reading the calendar
+     * sees those nights as free and sells them again. The engine would
+     * refuse the clash — availability is computed, not read off this
+     * screen — but only after somebody has promised the dates to a guest.
+     *
+     * Archived listings stay visible while a booking occupies this window.
+     * Retirement must not hide a real imported stay.
+     *
+     * @param  list<string>|null  $restricted
+     * @param  array<string, mixed>  $filters
+     * @return Builder<Listing>
+     */
+    private function visibleListings(CarbonImmutable $from, CarbonImmutable $to, ?array $restricted, array $filters): Builder
+    {
+        return Listing::query()
+            ->where(fn ($q) => $q->where('status', '!=', 'archived')
+                // A room synced from Hostex keeps its calendar when its only
+                // listing is archived. Once another listing has taken its
+                // place, the archived one is the same room twice.
+                ->orWhere(fn ($archived) => $archived
+                    ->whereHas('property', fn ($p) => $p->whereNotNull('settings->hostex->availability'))
+                    ->whereDoesntHave('property.listings', fn ($l) => $l->where('status', '!=', 'archived')))
+                ->orWhereIn('id', Reservation::query()->blocking()
+                    ->overlapping($from->toDateString(), $to->toDateString())->select('listing_id')))
+            ->when($restricted !== null, fn ($q) => $q->whereIn('property_id', $restricted))
+            ->when(! empty($filters['property_ids']), fn ($q) => $q->whereIn('property_id', $filters['property_ids']))
+            ->when(! empty($filters['listing_ids']), fn ($q) => $q->whereIn('id', $filters['listing_ids']))
+            ->when(! empty($filters['portfolio_id']), fn ($q) => $q->whereHas(
+                'property',
+                fn ($p) => $p->where('portfolio_id', $filters['portfolio_id']),
+            ));
+    }
+
+    /** How far the calendar reaches, from the organization's today. */
+    private function bounds(): CalendarBounds
+    {
+        return CalendarBounds::for($this->organizationOrNull()?->timezone);
+    }
+
+    /**
+     * The first night of a listing that is not over yet. A night is over
+     * once it has passed on both the organization's clock, which the screen
+     * reads "today" from, and the property's own: a property behind the
+     * office still sells tonight for a few hours after the office's
+     * midnight, and is not locked before it has finished selling.
+     */
+    private function overBefore(Listing $listing, CalendarBounds $bounds): string
+    {
+        $organization = $bounds->today()->toDateString();
+        $zone = $listing->property?->timezone;
+
+        if ($zone === null || $zone === '') {
+            return $organization;
+        }
+
+        try {
+            $local = CarbonImmutable::now($zone)->toDateString();
+        } catch (\Throwable) {
+            return $organization;
+        }
+
+        return min($organization, $local);
+    }
+
+    /**
+     * What each booking was sold at, night by night, for the bookings on
+     * past nights: one read for the whole grid.
+     *
+     * @param  list<string>  $reservationIds
+     * @return array<string, array<string, array{amount: int, currency: string}>> reservation => date => rate
+     */
+    private function bookedRates(array $reservationIds, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $rates = [];
+
+        foreach (array_chunk($reservationIds, 1000) as $chunk) {
+            ReservationNight::query()
+                ->whereIn('reservation_id', $chunk)
+                ->where('stay_date', '>=', $from->toDateString())
+                ->where('stay_date', '<', $to->toDateString())
+                ->get(['reservation_id', 'stay_date', 'rate_amount', 'currency'])
+                ->each(function (ReservationNight $night) use (&$rates): void {
+                    $rates[(string) $night->reservation_id][$night->stay_date->toDateString()] = [
+                        'amount' => (int) $night->rate_amount,
+                        'currency' => (string) $night->currency,
+                    ];
+                });
+        }
+
+        return $rates;
+    }
+
+    /**
+     * A night that is over, with the price that was in effect where Habitat
+     * kept one. Read-only: nobody sells or reprices a night that has gone.
+     *
+     * @param  array<string, array<string, array{amount: int, currency: string}>>  $booked
+     * @return array<string, mixed>
+     */
+    private function pastDay(DayAvailability $day, Listing $listing, array $booked): array
+    {
+        $rate = null;
+        $source = null;
+
+        // A night one booking held: what that guest paid for it. With more
+        // than one (rooms of a type), there is no single price to show.
+        if (count($day->reservationIds) === 1) {
+            $sold = $booked[$day->reservationIds[0]][$day->date] ?? null;
+
+            if ($sold !== null && $sold['currency'] === $listing->currency) {
+                $rate = $sold['amount'];
+                $source = 'booked';
+            }
+        }
+
+        if ($rate === null && $day->rateOverride !== null) {
+            $rate = $day->rateOverride;
+            $source = 'manual';
+        }
+
+        return $day->toArray() + [
+            'rate' => $rate,
+            'past' => true,
+            'rate_source' => $source,
+        ];
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Messaging;
 
 use App\Domain\Agents\Models\ReplySuggestion;
+use App\Domain\Agents\Services\AgentOnDuty;
 use App\Domain\Agents\Services\BotReplyDiagnosis;
 use App\Domain\Agents\Services\HeldDrafts;
 use App\Domain\Agents\Services\ReplySuggestions;
@@ -71,7 +72,9 @@ class ConversationController extends Controller
                 ->selectRaw("settings->'agent'->>'bot_name' AS agent_bot_name")
                 ->selectRaw("settings->'agent'->>'bot_avatar' AS agent_bot_avatar")
                 ->selectRaw("settings->'agent'->>'bot_avatar_url' AS agent_bot_avatar_url")
-                ->selectRaw("settings->'agent'->>'enabled' AS agent_enabled"),
+                ->selectRaw("settings->'agent'->>'enabled' AS agent_enabled")
+                // And what says whether it is answering the guest on its own.
+                ->tap(fn ($query) => AgentOnDuty::selectSettings($query)),
             // The room: the booking's, else the one the thread is on.
             'listing:id,organization_id,name',
             'reservation:id,organization_id,listing_id,confirmation_code,source,external_reservation_id,external_confirmation_code,status,check_in_date,check_out_date',
@@ -164,7 +167,13 @@ class ConversationController extends Controller
             default => $query->orderByRaw('last_message_at DESC NULLS LAST')->orderByDesc('id'),
         };
 
-        return ConversationListResource::collection($query->paginate($this->perPage()));
+        $page = $query->paginate($this->perPage());
+
+        // Whether each row's agent is answering its guest, for the whole page
+        // at once rather than a query per row.
+        $request->attributes->set(AgentOnDuty::REQUEST_KEY, app(AgentOnDuty::class)->forList($page->getCollection()));
+
+        return ConversationListResource::collection($page);
     }
 
     /**

@@ -134,6 +134,50 @@ export function formatDay(value: DateInput, options: FormatOptions = {}): string
   return dateText(resolved.date, preferences.date_style, safeZone(resolved.zone))
 }
 
+/**
+ * A month as a heading: "December 2026", or "December" with `withYear` off.
+ * Takes any day of the month as a bare date ("2026-12-01"), read in UTC so
+ * the month never moves.
+ */
+export function formatMonth(value: DateInput, { withYear = true }: { withYear?: boolean } = {}): string {
+  if (!value) return '—'
+  const resolved = resolve(value)
+  if (!resolved) return '—'
+
+  return new Intl.DateTimeFormat('en-GB', {
+    month: 'long',
+    year: withYear ? 'numeric' : undefined,
+    timeZone: safeZone(resolved.zone),
+  }).format(resolved.date)
+}
+
+/**
+ * The names of the week's days for a calendar's header, starting from
+ * `weekStart` (0 is Sunday): "Sun", "Mon", ... or, `long`, "Sunday".
+ */
+export function weekdayNames(weekStart = 0, width: 'short' | 'long' = 'short'): string[] {
+  const format = new Intl.DateTimeFormat('en-GB', { weekday: width, timeZone: 'UTC' })
+
+  // 4 January 1970 was a Sunday.
+  return Array.from({ length: 7 }, (_, index) =>
+    format.format(new Date(Date.UTC(1970, 0, 4 + ((weekStart + index) % 7), 12))),
+  )
+}
+
+/**
+ * The day without its year, in the person's style: "19 Nov", "Tuesday,
+ * November 19", "19/11" or "11/19". For a place's own date beside its time,
+ * where the year is noise.
+ */
+export function formatDayShort(value: DateInput, options: FormatOptions = {}): string {
+  if (!value) return '—'
+  const resolved = resolve(value, options.timeZone)
+  if (!resolved) return '—'
+  const preferences = options.preferences ?? current
+
+  return dateText(resolved.date, preferences.date_style, safeZone(resolved.zone), false)
+}
+
 /** "16:20" or "4:20 PM". */
 export function formatClock(value: DateInput, options: FormatOptions = {}): string {
   if (!value) return '—'

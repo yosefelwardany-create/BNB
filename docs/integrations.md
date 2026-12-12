@@ -466,7 +466,11 @@ public or signed, and a channel's link and key never reach the browser.
   under that connection's own server (a guest cannot type a line that sends
   the key elsewhere), refuses an answer that is Channex data rather than a
   file, follows a redirect elsewhere without the key, and keeps a private
-  copy so the next view does not go back to Channex. It answers with the
+  copy so the next view does not go back to Channex. When that copy was on
+  the container's own disk and a deploy replaced it, the file is read from
+  Channex again; a file sent from here gets its Channex link from the pull
+  that brings it back, so it is read again the same way. A file with no
+  channel copy (a note's, an email's) answers `410` with the reason. It answers with the
   type the bytes are (never the type a name claims), `Content-Disposition`
   inline only for photos and PDFs, `X-Content-Type-Options: nosniff`,
   `Cache-Control: private, no-store`, `Content-Security-Policy: sandbox` and

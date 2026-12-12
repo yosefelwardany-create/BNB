@@ -5,6 +5,7 @@ import { BookOpen, GraduationCap, Inbox, Power, Sparkles, Users } from 'lucide-r
 import { api, ApiError } from '@/api/client'
 import type { AgentConfiguration, AgentHubEntry, AgentSwitchKey } from '@/api/types'
 import { AgentAvatar } from '@/components/AgentAvatar'
+import { PreapprovalAction, QuickTestAction, SyncKnowledgeAction } from '@/components/AgentQuickExtras'
 import {
   HUB_QUERY_KEY,
   SECTIONS,
@@ -18,6 +19,7 @@ import {
   type AgentSection,
 } from '@/lib/agentHub'
 import { toast } from '@/lib/toast'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * The chosen agent, centre stage.
@@ -26,7 +28,8 @@ import { toast } from '@/lib/toast'
  * character out of the row and wants to be sure it is the right one. Under it,
  * the six things people come here to do most, so the common errand — switch
  * it off for the night, see what it held back, tell it something new — takes
- * one click instead of a scroll through every setting.
+ * one click instead of a scroll through every setting. Beside them, letting it
+ * pre-approve inquiries, re-reading its documents now, and a quick test.
  */
 export function AgentStage({
   agent,
@@ -74,7 +77,9 @@ export function AgentStage({
               </button>
             )}
           </div>
-          <p className="agent-stage__summary">{summarise(agent)}</p>
+          <p className="agent-stage__summary">
+            {summarise(agent)} <NewBadge feature="agent-quick-actions" />
+          </p>
         </div>
       </div>
 
@@ -231,6 +236,8 @@ function QuickActions({
         <span className="agent-toggle" aria-hidden="true" />
       </button>
 
+      <PreapprovalAction agent={agent} configuration={configuration} mayConfigure={mayConfigure} />
+
       <div className="agent-quick__action agent-quick__action--select">
         <Users size={18} aria-hidden className="agent-quick__icon" />
         <span className="agent-quick__text">
@@ -288,6 +295,9 @@ function QuickActions({
           <span className="agent-quick__note">Its document and notes</span>
         </span>
       </button>
+
+      {mayConfigure && <SyncKnowledgeAction agent={agent} />}
+      {mayConfigure && <QuickTestAction agent={agent} />}
     </div>
   )
 }

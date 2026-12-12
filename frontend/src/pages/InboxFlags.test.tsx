@@ -81,7 +81,10 @@ describe('tags that lead to their words', () => {
 
     const mark = await screen.findByText('dirty', { selector: 'mark' })
 
-    expect(mark).toHaveClass('flag-mark', 'flag-mark--rose')
+    // Round 7: a complaint has its own colour and line (it was rose, like
+    // "Needs help" and money claims), and the mark starts with its name.
+    expect(mark).toHaveClass('flag-mark', 'flag-mark--indigo', 'flag-mark--line-double')
+    expect(mark).toHaveAttribute('data-label', 'Complaint')
     expect(mark).toHaveAttribute('title', 'Complaint: Mentions dirty')
     expect(mark).toHaveAccessibleDescription('Complaint: Mentions dirty')
   })

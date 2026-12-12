@@ -64,6 +64,8 @@ class ProfileController extends Controller
             // ones, never replacing them.
             'display.seen_features' => ['sometimes', 'array', 'max:50'],
             'display.seen_features.*' => ['string', 'regex:'.DisplayPreferences::FEATURE_KEY],
+            'display.temperature_unit' => ['sometimes', Rule::in(DisplayPreferences::TEMPERATURE_UNITS)],
+            'display.background_animation' => ['sometimes', 'boolean'],
             'email' => ['sometimes', 'email', 'max:255'],
             // Checked below rather than with `required_with`, so the failure
             // names the password rather than the email.
@@ -117,6 +119,12 @@ class ProfileController extends Controller
 
                 if (array_key_exists('seen_features', $display)) {
                     $display['seen_features'] = DisplayPreferences::seen($current['seen_features'], $display['seen_features']);
+                }
+
+                // Stored as a real true or false, whichever of the forms the
+                // validator accepts ("1", 0, true) arrived.
+                if (array_key_exists('background_animation', $display)) {
+                    $display['background_animation'] = filter_var($display['background_animation'], FILTER_VALIDATE_BOOLEAN);
                 }
 
                 $user->display_preferences = DisplayPreferences::resolve(array_merge($current, $display));

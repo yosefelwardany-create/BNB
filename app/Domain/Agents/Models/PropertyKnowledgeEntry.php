@@ -27,6 +27,7 @@ class PropertyKnowledgeEntry extends BaseModel
     protected $fillable = [
         'organization_id', 'property_id', 'topic', 'topic_key', 'content',
         'guest_safe', 'source', 'created_by_id', 'updated_by_id',
+        'shared_from_property_id', 'shared_from_entry_id', 'shared_by_id', 'shared_at',
     ];
 
     /**
@@ -41,7 +42,7 @@ class PropertyKnowledgeEntry extends BaseModel
 
     protected function casts(): array
     {
-        return ['guest_safe' => 'boolean'];
+        return ['guest_safe' => 'boolean', 'shared_at' => 'immutable_datetime'];
     }
 
     public function property(): BelongsTo
@@ -57,5 +58,16 @@ class PropertyKnowledgeEntry extends BaseModel
     public function updatedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'updated_by_id');
+    }
+
+    /** The property a person shared this from, when it came from another agent. */
+    public function sharedFromProperty(): BelongsTo
+    {
+        return $this->belongsTo(Property::class, 'shared_from_property_id');
+    }
+
+    public function sharedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'shared_by_id');
     }
 }

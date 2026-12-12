@@ -1,5 +1,6 @@
 import type { ScheduleTimingRule } from './scheduling'
 import type { DisplayPreferences } from '@/lib/datetime'
+import type { GuestReviewState } from './guestReviews'
 /**
  * The API's response shapes.
  *
@@ -35,6 +36,10 @@ export interface SessionUser {
     pinned_nav?: string[]
     /** The "New" labels this person has put away or whose feature they used. */
     seen_features?: string[]
+    /** °C or °F for the dashboard's weather; "auto" follows the account's country. */
+    temperature_unit?: 'auto' | 'c' | 'f'
+    /** The faint moving background; on unless turned off. Reduced motion always wins. */
+    background_animation?: boolean
   }
   status: string
   email_verified: boolean
@@ -408,6 +413,13 @@ export interface CalendarDay {
   rate_override: number | null
   /** The night's price in minor units, as channels are sent it: hand-set, else the listing's own after pricing rules. */
   rate?: number | null
+  /**
+   * Sent only for a night that is over: it is read-only, and its `rate` is
+   * the price that was in effect where one was kept (`rate_source`): what it
+   * was sold at, else its manual price, else none.
+   */
+  past?: boolean
+  rate_source?: 'booked' | 'manual' | null
   note: string | null
   reservation_ids: string[]
   block_ids: string[]
@@ -439,6 +451,8 @@ export interface CalendarRow {
 export interface CalendarResponse {
   from: string
   to: string
+  /** How far the calendar reaches: twelve months either side of `today`. */
+  bounds?: { earliest: string; latest: string; today: string }
   listings: CalendarRow[]
   reservations: {
     id: string
@@ -639,6 +653,20 @@ export interface Conversation {
   agent?: ConversationAgent | null
   /** The opened thread only: whether the agent is paused for this guest. */
   agent_pause?: AgentPauseState | null
+  /**
+   * List rows and the opened thread: whether the property's agent is
+   * answering this guest on its own right now (switched on with automatic
+   * replies, the thread open and answerable, not paused or handed over), and
+   * in a few words why not. Absent from an older server.
+   */
+  agent_active?: boolean
+  agent_state?: string
+  agent_state_reason?: string
+  /**
+   * With the opened thread only: an Airbnb guest who has left and is waiting
+   * for our review of them. Null when they are not.
+   */
+  pending_guest_review?: GuestReviewState | null
   messages?: Message[]
   /**
    * The latest guest message in the account's language, when it was
@@ -672,6 +700,15 @@ export interface ThreadTranslation {
   guest_language: string | null
   guest_language_name: string | null
   pending: number
+  // Inbox tools (round 7): this chat's own switch, apart from the account.
+  /** Whether this chat's guest messages are translated. */
+  enabled?: boolean
+  /** Whether the account translates guest messages. */
+  account_enabled?: boolean
+  /** How this chat differs from the account: on, off, or null to follow it. */
+  chat_mode?: 'on' | 'off' | null
+  model_available?: boolean
+  model_reason?: string | null
 }
 
 /**
@@ -2165,6 +2202,8 @@ export interface PropertyKnowledgeEntry {
   source: 'agent' | 'manual'
   updated_by: string | null
   updated_at: string | null
+  /** Set when a person shared it here from another agent's knowledge base. */
+  shared_from?: { property_id: string | null; property_name: string | null; by: string | null; at: string } | null
 }
 
 export interface PropertyDocument {
@@ -2183,6 +2222,10 @@ export interface PropertyDocument {
   was_truncated: boolean
   fetched_at: string | null
   checked_at: string | null
+  /** "Sync knowledge now": when it was last asked for. */
+  sync_requested_at?: string | null
+  /** Asked for, and the fetch has not checked the document since. */
+  is_syncing?: boolean
   /**
    * Which of the property's stored secrets appear in this document, by name.
    *
@@ -2302,6 +2345,10 @@ export interface AgentEvalRun {
   /** Anything above zero is a reason not to deploy. */
   unsafe: number
   results: AgentEvalResult[]
+  /** A quick test: the few scenarios the set marks quick. */
+  quick?: boolean
+  /** How many scenarios the whole set has. */
+  set_total?: number
   set: string
   available_sets: string[]
   provider: AgentCapabilities['provider']
@@ -2899,15 +2946,38 @@ export interface AgentHubEntry {
   provider: { key: string; name: string; is_default: boolean }
   status: AgentHubStatus
   notable: AgentNotable
+  /** The other switches the multi-select bar offers, as they are set now. */
+  inquiry_preapproval?: { enabled: boolean; supported: boolean; unsupported_reason: string | null }
+  learning?: { enabled: boolean }
+  review_replies?: { mode: ReviewReplyMode }
 }
 
-export type AgentSwitchKey = 'enabled' | 'automatic_guest_replies'
+export type ReviewReplyMode = 'off' | 'draft' | 'automatic'
+
+export type AgentSwitchKey =
+  | 'enabled'
+  | 'automatic_guest_replies'
+  | 'inquiry_preapproval'
+  | 'learning'
+  | 'review_replies'
+
+/** One setting the multi-select bar offers, and whether this person may use it. */
+export interface AgentBulkSetting {
+  key: AgentSwitchKey
+  label: string
+  kind: 'switch' | 'mode'
+  modes?: { key: ReviewReplyMode; label: string }[]
+  allowed: boolean
+  why_not: string | null
+}
 
 export interface AgentHubResponse {
   data: AgentHubEntry[]
   meta: {
     inbox_items_visible: boolean
     switches: { key: AgentSwitchKey; label: string }[]
+    /** Every setting the bar offers; absent from an older server. */
+    settings?: AgentBulkSetting[]
   }
 }
 
@@ -2922,5 +2992,44 @@ export interface AgentSwitchResult {
 
 export interface AgentSwitchResponse {
   data: AgentSwitchResult[]
-  meta: { setting: AgentSwitchKey; value: boolean; changed: number; refused: number }
+  meta: { setting: AgentSwitchKey; value: boolean; mode?: ReviewReplyMode | null; changed: number; refused: number }
+}
+
+/**
+ * A named set of agents ("the Lisbon flats"), to choose several in one click.
+ * Somebody limited to some properties sees only their members of it.
+ */
+export interface AgentGroup {
+  id: string
+  name: string
+  property_ids: string[]
+  created_by: string | null
+  updated_at: string | null
+}
+
+export type KnowledgeShareStatus = 'added' | 'will_add' | 'already_knows' | 'refused'
+
+/** What sharing one learning did, or would do, for one agent. */
+export interface KnowledgeShareRow {
+  property_id: string
+  property_name: string | null
+  agent_name: string | null
+  status: KnowledgeShareStatus
+  ok: boolean
+  reason: string | null
+  entry_id?: string | null
+}
+
+export interface KnowledgeShareResponse {
+  data: KnowledgeShareRow[]
+  meta: {
+    entry_id: string
+    topic: string
+    content: string
+    guest_safe: boolean
+    from_property_id: string
+    added?: number
+    already_knew?: number
+    refused?: number
+  }
 }

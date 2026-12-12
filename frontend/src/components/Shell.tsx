@@ -13,6 +13,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useSlideBetween } from '@/lib/slide'
 import { ChevronRight, GripVertical, Menu, PanelLeftClose, Pin, Search } from 'lucide-react'
 import { arrange, moveBy, pin, unpin } from '@/lib/pinnedNav'
+import { AmbientBackground } from '@/components/AmbientBackground'
 import { BrandMark } from '@/components/BrandMark'
 import { NewBadge } from '@/components/NewBadge'
 import { useNewFeature, type NewFeatureKey } from '@/lib/newFeatures'
@@ -120,6 +121,7 @@ export function Shell({
   footer,
   header,
   commands,
+  ambient = false,
   children,
 }: {
   brandSub?: string
@@ -134,6 +136,8 @@ export function Shell({
   footer: ReactNode
   header: ReactNode
   commands: Command[]
+  /** The living background behind the workspace (Settings > Display). */
+  ambient?: boolean
   children: ReactNode
 }) {
   const location = useLocation()
@@ -342,6 +346,7 @@ export function Shell({
 
   return (
     <div className={classes.join(' ')}>
+      {ambient && <AmbientBackground />}
       <TopProgress />
 
       <nav className="sidebar" aria-label="Main">

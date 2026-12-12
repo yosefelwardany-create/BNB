@@ -49,6 +49,18 @@ export const NEW_FEATURES = {
   'inbox-special-offer': { label: 'Special offer in the conversation header', since: '2026-12-11' },
   'inbox-attachments': { label: 'Photos and files in replies', since: '2026-12-11' },
   'inbox-row-room-agent': { label: 'Room and agent on each conversation', since: '2026-12-11' },
+  // Round 7
+  'inbox-booking-link': { label: 'Copy the Airbnb booking link', since: '2026-12-12' },
+  'inbox-suggest-listing': { label: 'Suggest another listing', since: '2026-12-12' },
+  'inbox-reservation-panel': { label: 'Reservation details and per-chat translation', since: '2026-12-12' },
+  'inbox-guest-review': { label: 'Reviewing a guest from the chat', since: '2026-12-12' },
+  'inbox-flag-jump': { label: 'Labelled flags that jump to the words', since: '2026-12-12' },
+  'calendar-months': { label: 'The month-by-month calendar', since: '2026-12-12' },
+  'agent-bulk-more': { label: 'More settings for several agents', since: '2026-12-12' },
+  'agent-quick-actions': { label: 'Quick actions for one agent', since: '2026-12-12' },
+  'learning-sharing': { label: 'Sharing a learning with other agents', since: '2026-12-12' },
+  'dashboard-redesign': { label: 'The new dashboard', since: '2026-12-12' },
+  'ambient-background': { label: 'Background animation', since: '2026-12-12' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

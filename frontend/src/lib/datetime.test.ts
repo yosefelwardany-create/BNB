@@ -5,6 +5,7 @@ import {
   formatCompact,
   formatCountdown,
   formatDay,
+  formatDayShort,
   formatMoment,
   fromZonedInput,
   setDisplayPreferences,
@@ -95,5 +96,22 @@ describe('busy lists and countdowns', () => {
     expect(formatCountdown('2026-11-18T15:05:00Z', now)).toBe('in 3 h 5 min')
     expect(formatCountdown('2026-11-18T12:00:20Z', now)).toBe('now')
     expect(formatCountdown('2026-11-18T11:00:00Z', now)).toBe('1 h ago')
+  })
+})
+
+describe('a place’s own day, without the year', () => {
+  it('follows the person’s date style', () => {
+    expect(formatDayShort(AT, { timeZone: 'UTC' })).toBe('19 Nov')
+
+    setDisplayPreferences({ date_style: 'long', clock: '24h' })
+    expect(formatDayShort(AT, { timeZone: 'UTC' })).toBe('Thursday, November 19')
+
+    setDisplayPreferences({ date_style: 'mdy', clock: '24h' })
+    expect(formatDayShort(AT, { timeZone: 'UTC' })).toBe('11/19')
+  })
+
+  it('is the day where the place is, not where the reader is', () => {
+    // 16:20 in London is already the next day in Auckland.
+    expect(formatDayShort(AT, { timeZone: 'Pacific/Auckland' })).toBe('20 Nov')
   })
 })

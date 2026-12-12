@@ -71,7 +71,7 @@ const NAVIGATION: { section: string; items: NavItem[]; foldedByDefault?: boolean
   {
     section: 'Operate',
     items: [
-      { to: '/', label: 'Dashboard', icon: Home, end: true, keywords: 'today home overview' },
+      { to: '/', label: 'Dashboard', icon: Home, end: true, isNew: 'dashboard-redesign', keywords: 'today home overview' },
       { to: '/calendar', label: 'Calendar', icon: CalendarDays, permissions: ['calendar.view'], keywords: 'availability' },
       { to: '/reservations', label: 'Reservations', icon: ClipboardList, permissions: ['reservations.view'], keywords: 'bookings stays' },
       { to: '/inbox', label: 'Inbox', icon: Inbox, permissions: ['messages.view', 'messages.send'], keywords: 'messages guests chat' },
@@ -282,6 +282,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       groups={groups}
       pins={pins}
       commands={commands}
+      ambient={session?.user.display?.background_animation !== false}
       header={
         <div className="topbar__org">
           {/* The account every screen below is about. For the platform owner

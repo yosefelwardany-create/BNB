@@ -61,6 +61,14 @@ use Throwable;
  * for them to read, edit and then send through the ordinary send. It sends
  * nothing itself.
  *
+ * ## One chat at a time
+ *
+ * A conversation can differ from the account (`conversations.translation_mode`):
+ * `on` translates that chat although the account does not, `off` hides the
+ * translations of that chat although the account translates. Null, which is
+ * every conversation until somebody flips the switch on it, follows the
+ * account. {@see targetFor()} is the one place that answers.
+ *
  * ## When there is no model
  *
  * Nothing is stored and nothing is faked. The local providers cannot
@@ -89,6 +97,12 @@ final class MessageTranslations
 
     /** The account chose not to translate guest messages. */
     public const OFF = 'off';
+
+    /** One chat translated although the account does not translate. */
+    public const CHAT_ON = 'on';
+
+    /** One chat not translated although the account translates. */
+    public const CHAT_OFF = 'off';
 
     public function __construct(
         private readonly AIProviderRegistry $providers,
@@ -129,6 +143,43 @@ final class MessageTranslations
         }
 
         return Languages::normalise($chosen) ?? $this->accountLanguage($organization);
+    }
+
+    /**
+     * The language one chat's guest messages are translated into, or null
+     * when that chat is not translated: the account's choice, unless somebody
+     * turned translation on or off for this chat alone.
+     */
+    public function targetFor(Organization $organization, ?Conversation $conversation): ?string
+    {
+        $mode = $conversation?->getAttribute('translation_mode');
+        $target = $this->target($organization);
+
+        if ($mode === self::CHAT_OFF) {
+            return null;
+        }
+
+        if ($mode === self::CHAT_ON && $target === null) {
+            return $this->accountLanguage($organization);
+        }
+
+        return $target;
+    }
+
+    /**
+     * What to store on the conversation for "translate this chat" being
+     * switched on or off: only how it differs from the account, so a chat
+     * that agrees with the account goes back to following it.
+     */
+    public function chatModeFor(Organization $organization, bool $enabled): ?string
+    {
+        $accountTranslates = $this->target($organization) !== null;
+
+        if ($enabled === $accountTranslates) {
+            return null;
+        }
+
+        return $enabled ? self::CHAT_ON : self::CHAT_OFF;
     }
 
     /**
@@ -214,7 +265,7 @@ final class MessageTranslations
             return;
         }
 
-        $target = $this->target($organization);
+        $target = $this->targetFor($organization, $this->conversationOf($message));
 
         if ($target === null || ! $this->available()) {
             return;
@@ -237,7 +288,7 @@ final class MessageTranslations
     public function queueForThread(Conversation $conversation): int
     {
         $organization = $this->tenancy->organization();
-        $target = $organization === null ? null : $this->target($organization);
+        $target = $organization === null ? null : $this->targetFor($organization, $conversation);
 
         if ($organization === null || $target === null || ! $this->available()) {
             return 0;
@@ -260,12 +311,14 @@ final class MessageTranslations
      * Translate one message, once, and keep the answer on it.
      *
      * Returns the status stored, or null when nothing was: no model, already
-     * answered, or another job holding the message.
+     * answered, another job holding the message, or a chat somebody turned
+     * translation off for. Pass the conversation when it is at hand; it is
+     * read otherwise.
      */
-    public function translate(Message $message): ?string
+    public function translate(Message $message, ?Conversation $conversation = null): ?string
     {
         $organization = $this->tenancy->organization();
-        $target = $organization === null ? null : $this->target($organization);
+        $target = $organization === null ? null : $this->targetFor($organization, $conversation ?? $this->conversationOf($message));
         $provider = $this->provider();
 
         if ($target === null || ! $provider->isLive()) {
@@ -335,7 +388,8 @@ final class MessageTranslations
     public function threadState(Conversation $conversation, Collection $messages): array
     {
         $organization = $this->tenancy->organization();
-        $target = $organization === null ? null : $this->target($organization);
+        $target = $organization === null ? null : $this->targetFor($organization, $conversation);
+        $accountTarget = $organization === null ? null : $this->target($organization);
         $available = $target !== null && $this->available();
 
         $guest = $target === null ? null : $this->guestLanguage($messages, $target);
@@ -355,6 +409,14 @@ final class MessageTranslations
             'guest_language' => $guest,
             'guest_language_name' => $guest === null ? null : $this->guestLanguageName($messages, $guest),
             'pending' => $pending,
+            // The per-chat switch: whether this chat is translated, whether
+            // the account translates, and how this chat differs (null when
+            // it follows the account).
+            'enabled' => $target !== null,
+            'account_enabled' => $accountTarget !== null,
+            'chat_mode' => $conversation->getAttribute('translation_mode'),
+            'model_available' => $this->available(),
+            'model_reason' => $this->unavailableReason(),
         ];
     }
 
@@ -374,7 +436,7 @@ final class MessageTranslations
         }
 
         if (($stored['at'] ?? null) !== $conversation->last_message_at->toIso8601String()
-            || ($stored['target_language'] ?? null) !== $this->target($organization)) {
+            || ($stored['target_language'] ?? null) !== $this->targetFor($organization, $conversation)) {
             return null;
         }
 
@@ -470,6 +532,27 @@ final class MessageTranslations
     // ------------------------------------------------------------------
     // Internals
     // ------------------------------------------------------------------
+
+    /**
+     * The message's conversation, for its per-chat translation choice: the
+     * loaded one when there is one, otherwise only the column that matters,
+     * read across accounts because a channel pull can run outside one.
+     */
+    private function conversationOf(Message $message): ?Conversation
+    {
+        if ($message->relationLoaded('conversation')) {
+            return $message->getRelation('conversation');
+        }
+
+        if ($message->conversation_id === null) {
+            return null;
+        }
+
+        return $this->tenancy->withoutScope(fn (): ?Conversation => Conversation::query()
+            ->where('organization_id', $message->organization_id)
+            ->whereKey($message->conversation_id)
+            ->first(['id', 'organization_id', 'translation_mode']));
+    }
 
     /**
      * The thread's latest guest messages, newest first.

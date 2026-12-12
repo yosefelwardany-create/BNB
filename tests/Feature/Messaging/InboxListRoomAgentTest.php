@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature\Messaging;
 
 use App\Domain\Agents\Services\AgentBriefStore;
+use App\Domain\Agents\Services\ConversationPause;
 use App\Domain\Listings\Models\Listing;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Services\ConversationService;
+use App\Domain\Messaging\Services\Handoffs;
+use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Organization\Models\Organization;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Reservations\DataObjects\ReservationRequest;
@@ -119,6 +122,59 @@ class InboxListRoomAgentTest extends TestCase
             ->assertJsonPath('meta.per_page', 25)));
 
         $this->assertSame($one, $ten);
+    }
+
+    public function test_whether_each_rows_agent_is_answering_costs_no_query_per_row(): void
+    {
+        // Rows of every kind the answer depends on: an agent answering, one
+        // paused by a person, one paused by a review risk the guest wrote
+        // about after it was let back in, and one handed to a person.
+        $make = function (int $i): void {
+            $property = Property::factory()->active()->create(['organization_id' => $this->organization->getKey(), 'currency' => 'CAD', 'base_rate' => 10000, 'max_occupancy' => 4]);
+            app(AgentBriefStore::class)->save($property, [
+                'bot_name' => 'Agent '.$i, 'enabled' => true, 'automatic_guest_replies' => true, 'auto_send' => ['amenity'], 'may_do' => ['send_message'],
+            ]);
+
+            foreach (['answering', 'paused', 'review_risk', 'handed'] as $kind) {
+                $thread = Conversation::query()->create([
+                    'organization_id' => $this->organization->getKey(), 'property_id' => $property->getKey(), 'participant_type' => 'guest',
+                    'channel' => 'channex', 'external_thread_id' => "thread-{$i}-{$kind}", 'status' => 'open', 'subject' => 'Stay',
+                ]);
+                $message = $this->conversations()->recordInbound($thread, ['body' => 'I am disappointed.'], dispatchEvent: false, allowAutomaticReply: false);
+
+                match ($kind) {
+                    'paused' => app(ConversationPause::class)->pause($thread->fresh(), $this->staff, 'Calling them.'),
+                    'review_risk' => $thread->fresh()->forceFill([
+                        'topics' => [ThreadTopics::REVIEW_RISK], 'topic_reasons' => [ThreadTopics::REVIEW_RISK => 'Unhappy tone'],
+                        'topic_evidence' => [ThreadTopics::REVIEW_RISK => ['message_id' => $message->getKey(), 'start' => 5, 'length' => 12, 'text' => 'disappointed']],
+                        'agent_resumed_at' => now()->subHour(), 'agent_resumed_by_id' => $this->staff->getKey(),
+                        'agent_resume_lifted' => ['handoff' => false, 'topics' => [ThreadTopics::REVIEW_RISK]],
+                    ])->save(),
+                    'handed' => app(Handoffs::class)->flag($thread->fresh(), 'Not sure about parking.'),
+                    default => null,
+                };
+            }
+        };
+
+        $make(1);
+        $this->getJson('/api/v1/conversations')->assertOk();
+        $four = count($this->queriesDuring(fn () => $this->getJson('/api/v1/conversations')->assertOk()->assertJsonCount(4, 'data')));
+
+        foreach (range(2, 5) as $i) {
+            $make($i);
+        }
+
+        $twenty = $this->queriesDuring(function (): void {
+            $rows = collect($this->getJson('/api/v1/conversations')->assertOk()->assertJsonCount(20, 'data')->json('data'));
+
+            $this->assertSame(
+                ['Agent is answering this guest' => 5, 'Paused by Test User' => 5, 'Paused: Review risk' => 5, 'Paused: handed to a person' => 5],
+                $rows->countBy('agent_state_reason')->sortKeys()->all(),
+            );
+            $this->assertSame(5, $rows->where('agent_active', true)->count());
+        });
+
+        $this->assertSame($four, count($twenty));
     }
 
     // ------------------------------------------------------------------

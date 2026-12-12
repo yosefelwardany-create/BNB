@@ -13,7 +13,12 @@ use RuntimeException;
  */
 class AttachmentUnavailable extends RuntimeException
 {
-    public function __construct(string $message, public readonly bool $retryable = false)
+    /**
+     * @param  bool  $gone  The file was here and is not any more, for good:
+     *                      kept on the server's own disk, which a deploy
+     *                      replaced, with no copy on the channel to read again.
+     */
+    public function __construct(string $message, public readonly bool $retryable = false, public readonly bool $gone = false)
     {
         parent::__construct($message);
     }

@@ -1,8 +1,8 @@
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { channelLabel } from '@/lib/channelLabel'
-import { LayoutGrid, Plus, Rows3 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { LayoutGrid, Plus, Rows3, X } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '@/api/client'
 import { reservationsQuery } from '@/api/queries'
 import type { AgentHubEntry, Reservation } from '@/api/types'
@@ -18,7 +18,7 @@ import { useRecordDialog } from '@/lib/useRecordDialog'
 import type { FieldSpec, RecordValues } from '@/components/RecordDialog'
 import { Segmented } from '@/components/Segmented'
 import { agentHubQuery, agentsByProperty } from '@/lib/agentHub'
-import { formatDateRange, formatMoney } from '@/lib/format'
+import { formatDate, formatDateRange, formatMoney } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { useListingOptions } from '@/lib/options'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
@@ -46,6 +46,25 @@ type View = 'cards' | 'table'
 
 const VIEW_KEY = 'habitat.reservations.view'
 
+/*
+ * The dashboard's cards link here for one day's arrivals or departures
+ * (?arriving=2026-12-12, ?departing=…), and its "New reservation" opens the
+ * form (?new=1). The day stays in the address, so the list can be shared or
+ * reloaded; it counts booked stays, as the card does, unless a status is
+ * chosen.
+ */
+type DayFilter = { kind: 'arriving' | 'departing'; date: string }
+
+const BOOKED = 'confirmed,checked_in,checked_out'
+
+function readDay(params: URLSearchParams): DayFilter | null {
+  for (const kind of ['arriving', 'departing'] as const) {
+    const date = params.get(kind)
+    if (date !== null && /^\d{4}-\d{2}-\d{2}$/.test(date)) return { kind, date }
+  }
+  return null
+}
+
 function readView(): View {
   try {
     return localStorage.getItem(VIEW_KEY) === 'table' ? 'table' : 'cards'
@@ -60,6 +79,23 @@ export function ReservationsPage() {
 
   const { options: listings } = useListingOptions()
   const dialog = useRecordDialog<never>()
+  const [params, setParams] = useSearchParams()
+
+  // The form is open while the address asks for it (?new=1, from the
+  // dashboard) or once the button is pressed; closing it clears both.
+  const creating = dialog.isOpen || (params.get('new') === '1' && can('reservations.create'))
+  const closeCreate = useCallback(() => {
+    dialog.close()
+    setParams(
+      (current) => {
+        if (!current.has('new')) return current
+        const next = new URLSearchParams(current)
+        next.delete('new')
+        return next
+      },
+      { replace: true },
+    )
+  }, [dialog, setParams])
 
   const fields: FieldSpec[] = useMemo(
     () => [
@@ -193,7 +229,7 @@ export function ReservationsPage() {
         },
       }),
     onSuccess: () => {
-      dialog.close()
+      closeCreate()
       void queryClient.invalidateQueries({ queryKey: ['reservations'] })
     },
   })
@@ -226,13 +262,36 @@ export function ReservationsPage() {
   // "Adjust reservation": the booked rate, a new price, and what to send.
   const [adjusting, setAdjusting] = useState<string | null>(null)
 
-  const [search, setSearch] = useState('')
+  // A link from elsewhere (a stay on the calendar) may name the booking.
+  const [search, setSearch] = useState(() => params.get('search') ?? '')
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
 
+  const day = readDay(params)
+
+  function clearDay() {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('arriving')
+        next.delete('departing')
+        return next
+      },
+      { replace: true },
+    )
+    setPage(1)
+  }
+
   // Asked for once typing pauses, not once per keystroke.
   const term = useDebouncedValue(search.trim())
-  const query = useQuery(reservationsQuery({ search: term, status, page }))
+  const query = useQuery(
+    reservationsQuery({
+      search: term,
+      status: day !== null && status === '' ? BOOKED : status,
+      page,
+      ...(day === null ? {} : day.kind === 'arriving' ? { arriving_on: day.date } : { departing_on: day.date }),
+    }),
+  )
 
   const reservations = query.data?.data ?? NONE
   const meta = query.data?.meta
@@ -298,7 +357,7 @@ export function ReservationsPage() {
         )}
       </div>
 
-      {dialog.isOpen && (
+      {creating && (
         <RecordDialog
           title="New booking"
           description="A booking taken somewhere this platform is not connected to. The dates are checked against the calendar, so a clash is refused rather than double-sold."
@@ -307,7 +366,7 @@ export function ReservationsPage() {
           pending={create.isPending}
           error={create.error}
           onSubmit={(values) => create.mutate(values)}
-          onClose={dialog.close}
+          onClose={closeCreate}
         />
       )}
 
@@ -347,6 +406,22 @@ export function ReservationsPage() {
             }}
           />
         </div>
+
+        {day !== null && (
+          <div className="field">
+            <span className="field__label">{day.kind === 'arriving' ? 'Arriving' : 'Leaving'}</span>
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={clearDay}
+              title={status === '' ? 'Booked stays only. Choose a status to see others.' : undefined}
+              aria-label={`${day.kind === 'arriving' ? 'Arriving' : 'Leaving'} ${formatDate(day.date)}: show every date`}
+            >
+              {formatDate(day.date)}
+              <X size={14} aria-hidden />
+            </button>
+          </div>
+        )}
 
         <div className="field">
           <span className="field__label">Status</span>

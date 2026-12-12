@@ -56,22 +56,29 @@ import { HeldDraftCard } from '@/components/inbox/HeldDraftCard'
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
 import { inquiryAnsweredLine, inquiryAwaitsAnswer } from '@/components/inbox/inquiry'
 import { SpecialOfferButton } from '@/components/inbox/SpecialOffer'
+import { GuestReviewCard } from '@/components/inbox/GuestReview'
 import { AgentPauseBar } from '@/components/inbox/AgentPauseBar'
 import { LearningPrompt } from '@/components/inbox/LearningPrompt'
 import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
 import { ThreadList } from '@/components/inbox/ThreadList'
 import { ENQUIRIES } from '@/components/inbox/topics'
-import { FlagChip } from '@/components/inbox/FlaggedText'
+import { FlagChip, FlagLegend } from '@/components/inbox/FlaggedText'
+import { ThreadAgentChip } from '@/components/inbox/AgentOnDuty'
 import { MessageText } from '@/components/inbox/TranslatedText'
 import { TranslationPreview, type ReplyPreview } from '@/components/inbox/ReplyTranslation'
 import { MessageAttachments } from '@/components/inbox/MessageAttachments'
 import { AttachButton, PendingFiles } from '@/components/inbox/ComposerAttachments'
 import { useComposerFiles } from '@/lib/useComposerFiles'
-import { markedFlags, NEEDS_HELP, threadFlags, type Flag } from '@/components/inbox/flags'
+import { flagCounts, NEEDS_HELP, pointsElsewhere, threadFlags, type Flag } from '@/components/inbox/flags'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { AlterationRequests } from '@/components/reservations/AlterationRequests'
 import { NewBadge } from '@/components/NewBadge'
+// Inbox tools (round 7): the stay beside the thread, booking links, other listings.
+import { conversationStayQuery } from '@/api/inboxTools'
+import { ReservationPanel } from '@/components/inbox/ReservationPanel'
+import { BookingLinkTools } from '@/components/inbox/BookingLinkTools'
+import { SuggestListingButton, SuggestListingDialog, SuggestListingNotice } from '@/components/inbox/SuggestListing'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -128,7 +135,7 @@ const SENDER_CHIPS: Record<MessageSender['kind'], { label: string; colour: strin
  * reload opens the same inbox; the sort is also remembered for next time.
  */
 export function InboxPage() {
-  const { can } = useAuth()
+  const { can, session } = useAuth()
   const queryClient = useQueryClient()
 
   // A notification links to /inbox?conversation=<id>; that thread opens.
@@ -312,6 +319,24 @@ export function InboxPage() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
     void queryClient.invalidateQueries({ queryKey: ['conversations'] })
   }
+
+  // --- Inbox tools (round 7) ---------------------------------------------
+  // The stay beside the thread: booking details, cancellation standing, the
+  // listing's booking link (read with the thread, so copying it happens
+  // inside the click) and whether the listing asked about is free.
+  const stay = useQuery(conversationStayQuery(activeId))
+  const stayData = stay.data?.data.conversation_id === activeId ? stay.data?.data : undefined
+  // "Suggest another listing", open for the thread it was opened on.
+  const [suggestingFor, setSuggestingFor] = useState<string | null>(null)
+
+  /** A link or a suggestion put into the reply, after what is written. Never sent from here. */
+  function insertIntoReply(text: string) {
+    setReplyPreview(null)
+    setAgentAnswer(null)
+    setDraft((current) => (current.trim() === '' ? text : `${current.replace(/\s+$/, '')}\n\n${text}`))
+    window.requestAnimationFrame(() => composer.current?.focus())
+  }
+  // -------------------------------------------------------------------------
 
   // Split when the list arrives; a refetch moves one across the line.
   const upcoming = useMemo(() => splitScheduled(scheduled.data?.data ?? [], new Date()), [scheduled.data])
@@ -525,7 +550,8 @@ export function InboxPage() {
 
   // The thread's tags, and which of them have words in it to mark and go to.
   const flags = useMemo(() => threadFlags(conversation), [conversation])
-  const marked = useMemo(() => markedFlags(conversation?.messages ?? [], flags), [conversation?.messages, flags])
+  // How many marks each tag has in the thread: its chip counts through them.
+  const marked = useMemo(() => flagCounts(conversation?.messages ?? [], flags), [conversation?.messages, flags])
 
   /*
    * After a person sends a draft the agent wrote, ask whether there is
@@ -926,6 +952,14 @@ export function InboxPage() {
                   <span className="strong truncate" title={conversation?.title}>
                     {conversation?.title}
                   </span>
+                  {/* The property's agent, glowing while it answers this guest. */}
+                  {conversation?.participant_type === 'guest' && (
+                    <ThreadAgentChip
+                      agent={conversation.property?.agent}
+                      active={conversation.agent_active}
+                      reason={conversation.agent_state_reason}
+                    />
+                  )}
                   {conversation?.reservation != null && ENQUIRIES.includes(conversation.reservation.status) && (
                     <Chip label={conversation.reservation.status_label} colour="sky" />
                   )}
@@ -1009,17 +1043,40 @@ export function InboxPage() {
                   the thread, so here it is the chip alone.
                 */}
                 {flags.length > 0 && (
-                  <div className="row wrap inbox__topics" aria-label="What this conversation is about">
+                  <div key={activeId} className="row wrap inbox__topics" aria-label="What this conversation is about">
                     {flags.map((flag) => (
                       <span key={flag.key} className="row small">
-                        <FlagChip flag={flag} marked={marked.has(flag.key)} />
+                        <FlagChip
+                          flag={flag}
+                          marked={marked.has(flag.key)}
+                          count={marked.get(flag.key)}
+                          elsewhere={pointsElsewhere(conversation?.messages ?? [], flag)}
+                          onLoad={() => queryClient.refetchQueries({ queryKey: ['conversation', activeId] })}
+                        />
                         {flag.key !== NEEDS_HELP && flag.reason !== null && (
                           <span className="faint">{flag.reason}</span>
                         )}
                       </span>
                     ))}
+                    {marked.size > 0 && <FlagLegend flags={flags.filter((flag) => marked.has(flag.key))} />}
                     {marked.size > 0 && <NewBadge feature="flag-highlights" />}
                   </div>
+                )}
+
+                {/*
+                  Inbox tools (round 7): the booking, its cancellation standing,
+                  "Translate this chat". Part of the header, so the panel stays
+                  a header, one scrolling conversation and the composer.
+                */}
+                {activeId !== null && conversation?.participant_type === 'guest' && (
+                  <ReservationPanel
+                    conversationId={activeId}
+                    stay={stayData}
+                    loading={stay.isLoading}
+                    translation={threadTranslation}
+                    userId={session?.user.id}
+                    onTranslationChanged={refreshThread}
+                  />
                 )}
               </header>
 
@@ -1036,6 +1093,16 @@ export function InboxPage() {
               )}
 
               {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
+
+              {/* Inbox tools (round 7): other listings free for the guest's dates. */}
+              {activeId !== null && suggestingFor === activeId && (
+                <SuggestListingDialog
+                  conversationId={activeId}
+                  stay={stayData}
+                  onInsert={can('messages.send') ? insertIntoReply : null}
+                  onClose={() => setSuggestingFor(null)}
+                />
+              )}
 
               {/*
                 Remounted per conversation, so each one opens at its latest
@@ -1187,7 +1254,21 @@ export function InboxPage() {
                       </div>
                     )}
 
+                    {/* An Airbnb guest who has left, waiting for our review of them. */}
+                    {activeId !== null && (
+                      <GuestReviewCard
+                        key={activeId}
+                        state={conversation?.pending_guest_review}
+                        timeZone={conversation?.property?.timezone ?? null}
+                      />
+                    )}
+
                     {suggestionsUnder === null && suggestionCards('banner')}
+
+                    {/* Inbox tools (round 7): the listing asked about is taken for these dates. */}
+                    {activeId !== null && stayData?.requested.checked === true && stayData.requested.available === false && (
+                      <SuggestListingNotice stay={stayData} onOpen={() => setSuggestingFor(activeId)} />
+                    )}
                   </div>
                 </div>
               </div>
@@ -1361,6 +1442,13 @@ export function InboxPage() {
                         </button>
                       )}
                       <AttachButton files={composerFiles} disabled={thread.data === undefined} />
+                      {/* Inbox tools (round 7): put a booking link or another listing into the reply. */}
+                      {!isNote && conversation?.participant_type === 'guest' && (
+                        <>
+                          <BookingLinkTools stay={stayData} loading={stay.isLoading} onInsert={insertIntoReply} />
+                          {activeId !== null && <SuggestListingButton onOpen={() => setSuggestingFor(activeId)} />}
+                        </>
+                      )}
                     </div>
 
                     <div className="row">
@@ -1375,9 +1463,13 @@ export function InboxPage() {
                           type="button"
                           className={scheduling ? 'btn btn--sm' : 'btn btn--sm btn--ghost'}
                           aria-pressed={scheduling}
+                          title={scheduling ? 'Send now instead' : 'Schedule this message'}
                           onClick={() => setScheduling((on) => !on)}
                         >
-                          <CalendarClock size={14} aria-hidden /> {scheduling ? 'Send now instead' : 'Schedule'}
+                          <CalendarClock size={14} aria-hidden />{' '}
+                          <span className="composer-tool__text composer-tool__text--narrow">
+                            {scheduling ? 'Send now instead' : 'Schedule'}
+                          </span>
                         </button>
                       )}
 

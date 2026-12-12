@@ -136,6 +136,7 @@ explaining its permission model. The areas:
 | `people.php` | Guests, owners, ownerships, agreements, owner portal access |
 | `operations.php` | Tasks, checklists, recurrences, teams, vendors |
 | `messaging.php` | Conversations, messages, templates, automation, agent drafts |
+| `inbox-tools.php` | A thread's stay (booking, cancellation standing), other free listings to suggest, "Translate this chat", each listing's Airbnb booking link |
 | `finance.php` | Payments, refunds, schedules, expenses, statements, payouts |
 | `channels.php` | Channel accounts, mappings, sync log |
 | `revenue.php` | Rate plans, pricing rules, fees, taxes, promotions, analytics |
