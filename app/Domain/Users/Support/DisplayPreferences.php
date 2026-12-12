@@ -44,7 +44,7 @@ final class DisplayPreferences
      * frontend/src/components/AppLayout.tsx, which a test holds this to.
      */
     public const NAV_PATHS = [
-        '/', '/calendar', '/reservations', '/inbox', '/operations',
+        '/', '/calendar', '/reservations', '/inbox', '/operations', '/turnovers',
         '/properties', '/agent', '/guests', '/owners', '/reviews', '/channels', '/pricing',
         '/financials', '/revenue', '/reports',
         '/accounts', '/websites', '/team', '/settings',

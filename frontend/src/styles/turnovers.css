@@ -1,0 +1,408 @@
+/*
+ * Today's turnovers (pages/TurnoversPage.tsx, components/turnovers/*).
+ *
+ * Phone first: one column of cards a cleaner reads with one hand at 360–430px,
+ * big tap targets, nothing that scrolls sideways. On a desktop it is the same
+ * column, centred. Colours are the theme's tokens, so light and dark follow.
+ */
+
+.turnovers-page {
+  width: min(640px, 100%);
+  min-width: 0;
+  margin: 0 auto;
+}
+
+.turnovers-page__header { margin-bottom: 12px; }
+.turnovers-page__header h1 { overflow-wrap: anywhere; }
+
+.turnovers-page__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.turnovers-page__controls .segmented { max-width: 100%; }
+.turnovers-page__named { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.turnovers-page__summary { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* ---------- The list ---------- */
+
+.turnovers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+.turnover {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  scroll-margin: 80px 0;
+}
+
+.turnover--highlight {
+  border-color: var(--lime-600);
+  box-shadow: 0 0 0 3px var(--ring-glow, var(--accent-soft)), var(--shadow-sm);
+}
+
+.turnover--ready { background: color-mix(in oklab, var(--emerald-subtle) 45%, var(--surface)); }
+
+.turnover__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.turnover__photo {
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  flex: none;
+}
+
+.turnover__photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.turnover__photo--placeholder {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(var(--seed, 0deg), var(--accent-soft), var(--surface-2));
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 20px;
+}
+
+.turnover__title { min-width: 0; }
+.turnover__title h2 {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.turnover__unit { color: var(--text-muted); font-weight: 500; }
+.turnover__when { margin: 2px 0 0; }
+
+.turnover__flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------- Out / next in ---------- */
+
+.turnover__moves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.turnover__move {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.turnover__move dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.turnover__move dd { margin: 4px 0 0; display: grid; gap: 2px; min-width: 0; }
+.turnover__time { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.turnover__who { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+
+/* ---------- The window between them ---------- */
+
+.turnover__window {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.turnover__window svg { flex: none; margin-top: 2px; }
+
+.turnover__window--tight {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--rose-subtle);
+  color: var(--rose);
+  font-weight: 500;
+}
+
+/* ---------- What changed, what to know ---------- */
+
+.turnover__changes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.turnover__changes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--sky-subtle);
+}
+
+.turnover__changes svg { flex: none; margin-top: 2px; color: var(--sky); }
+
+.turnover__notes { display: grid; gap: 10px; }
+.turnover__note-group { display: grid; gap: 6px; min-width: 0; }
+
+.turnover__note-heading {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.turnover__tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+
+.turnover__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--amber-subtle);
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.turnover__tag svg { flex: none; color: var(--amber); }
+
+.turnover__note {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--border-strong);
+  border-radius: 0 var(--radius-xs, 4px) var(--radius-xs, 4px) 0;
+  background: var(--bg-subtle);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.turnover__note-label { font-weight: 600; }
+
+/* ---------- The clean, and the button ---------- */
+
+.turnover__foot {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.turnover__foot p { margin: 0; }
+.turnover__task { overflow-wrap: anywhere; }
+
+.turnover__cta { width: 100%; justify-content: center; gap: 8px; }
+
+.turnover__ready {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--emerald);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* ---------- Mark unit ready ---------- */
+
+.ready-sheet { width: min(520px, 100%); }
+
+.ready-sheet__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ready-sheet__heading { min-width: 0; }
+.ready-sheet__heading p { overflow-wrap: anywhere; }
+
+.ready-sheet__body { display: grid; gap: 16px; }
+.ready-sheet__section { margin: 0; min-width: 0; }
+.ready-sheet__lede { margin: 0 0 10px; font-size: 14px; }
+
+.ready-sheet__pickers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ready-sheet__pick {
+  position: relative;
+  min-height: 44px;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+/* The real input, out of sight but focusable: its label is the button. */
+.ready-sheet__file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
+
+.ready-sheet__pick:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.ready-sheet__pick:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+
+.ready-sheet__previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ready-sheet__preview { position: relative; min-width: 0; }
+
+.ready-sheet__thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.ready-sheet__thumb--name {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.ready-sheet__remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ready-sheet__remove:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.ready-sheet__checklist {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ready-sheet__checklist legend { padding: 0 4px; font-weight: 600; font-size: 13.5px; }
+
+.ready-sheet__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  min-height: 40px;
+}
+
+.ready-sheet__item--check { justify-content: flex-start; cursor: pointer; }
+.ready-sheet__item--check input { width: 20px; height: 20px; flex: none; }
+.ready-sheet__item-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.ready-sheet__tick { color: var(--emerald); flex: none; }
+
+.ready-sheet__body textarea { width: 100%; min-width: 0; font-size: 16px; }
+
+.ready-sheet__error { margin: 0 0 4px; font-weight: 600; }
+.ready-sheet__blockers { margin: 4px 0; padding-left: 18px; }
+.ready-sheet__error ~ p { margin: 4px 0 0; }
+
+.ready-sheet__footer {
+  display: grid;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+}
+
+.ready-sheet__why { margin: 0; }
+.ready-sheet__confirm { width: 100%; justify-content: center; gap: 8px; }
+
+/* On a phone the dialog is a sheet from the bottom, clear of the home bar. */
+@media (max-width: 560px) {
+  .ready-sheet__backdrop {
+    align-items: end;
+    place-items: end stretch;
+    padding: 0;
+  }
+
+  .ready-sheet {
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .ready-sheet__footer { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (max-width: 400px) {
+  .turnover { padding: 12px; }
+  .turnover__moves { gap: 8px; }
+  .turnover__move { padding: 8px 10px; }
+  .ready-sheet__pickers { grid-template-columns: minmax(0, 1fr); }
+}
