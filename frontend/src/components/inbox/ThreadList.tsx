@@ -9,6 +9,7 @@ import { channelLabel } from '@/lib/channelLabel'
 import { formatCompact } from '@/lib/datetime'
 import { observeRectOrAssume } from '@/lib/virtual'
 import { ENQUIRIES, TOPIC_COLOURS } from './topics'
+import { AttentionPills } from './AttentionPills'
 import { NewBadge } from '@/components/NewBadge'
 
 /**
@@ -155,12 +156,18 @@ const ThreadRow = memo(function ThreadRow({
       <div className="row mt-1 wrap">
         {item.channel !== null && <Chip label={channelLabel(item.source_channel ?? item.channel)} colour="slate" />}
 
-        {item.needs_human != null && <Chip label="Needs help" colour="rose" />}
+        {/* In the "Needs attention" queue: why, most urgent first, in place
+            of the chips that would say the same again. */}
+        <AttentionPills reasons={item.attention_reasons} timeZone={item.property?.timezone} />
+
+        {item.needs_human != null && !hasReason(item, 'needs_help') && <Chip label="Needs help" colour="rose" />}
 
         {/* What the thread is about; the reason is on the thread. */}
-        {(item.topics ?? []).map((topic) => (
-          <Chip key={topic.key} label={topic.label} colour={TOPIC_COLOURS[topic.key] ?? 'slate'} />
-        ))}
+        {(item.topics ?? [])
+          .filter((topic) => !hasReason(item, topic.key))
+          .map((topic) => (
+            <Chip key={topic.key} label={topic.label} colour={TOPIC_COLOURS[topic.key] ?? 'slate'} />
+          ))}
 
         {/* An inquiry or pre-approval: a guest asking, not booked. */}
         {item.reservation != null && ENQUIRIES.includes(item.reservation.status) && (
@@ -169,7 +176,7 @@ const ThreadRow = memo(function ThreadRow({
 
         {/* How long a guest has been waiting, stated rather than
             left to be worked out from a timestamp. */}
-        {item.is_awaiting_reply && item.minutes_waiting !== null && (
+        {item.is_awaiting_reply && item.minutes_waiting !== null && !hasReason(item, 'waiting') && (
           <Chip
             label={`Waiting ${formatWait(item.minutes_waiting)}`}
             colour={item.minutes_waiting > 240 ? 'rose' : 'amber'}
@@ -179,6 +186,10 @@ const ThreadRow = memo(function ThreadRow({
     </button>
   )
 })
+
+function hasReason(item: Conversation, key: string): boolean {
+  return (item.attention_reasons ?? []).some((reason) => reason.key === key)
+}
 
 /**
  * Which room the guest is booked in (else the property) and the property's

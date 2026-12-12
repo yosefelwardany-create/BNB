@@ -22,6 +22,7 @@ use App\Domain\Messaging\Services\MessageAttachments;
 use App\Domain\Messaging\Services\MessageTranslations;
 use App\Domain\Messaging\Services\RoomlessConversations;
 use App\Domain\Messaging\Support\AttachmentTypes;
+use App\Domain\Messaging\Support\AttentionQueue;
 use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Services\AccessControl;
@@ -85,9 +86,12 @@ class ConversationController extends Controller
         // Every conversation unless a filter narrows it: "needs reply" is a
         // view staff choose, not the only one there is.
         $filter = $request->string('filter', 'all')->toString();
+        // "Needs attention": urgent threads first, each with why (round 8).
+        $attention = $filter === AttentionQueue::FILTER ? new AttentionQueue(GoLive::at()) : null;
 
         match (true) {
             $filter === 'all' => null,
+            $attention !== null => $attention->filter($query),
             $filter === 'unread' => $query->unread(),
             $filter === 'awaiting_reply' => $query->inbox()->awaitingReply(),
             $filter === 'needs_help' => $query->needsHuman(),
@@ -153,7 +157,8 @@ class ConversationController extends Controller
         // Newest activity on top, like the Airbnb inbox, whatever has been
         // read or answered. Waiting longest and unread first are views staff
         // choose. The id settles ties so pages never repeat or skip a row.
-        match ($request->string('sort', 'recent')->toString()) {
+        match ($attention !== null ? AttentionQueue::FILTER : $request->string('sort', 'recent')->toString()) {
+            AttentionQueue::FILTER => $attention?->withReasons($query),
             'oldest' => $query->orderBy('last_message_at')->orderBy('id'),
             'waiting' => $query
                 ->orderByRaw('CASE WHEN last_outbound_at IS NULL OR last_inbound_at > last_outbound_at THEN 0 ELSE 1 END')
@@ -248,6 +253,8 @@ class ConversationController extends Controller
             ->selectSub($count($visible()->notFiled()->withTopic(ThreadTopics::REVIEW_RISK)), ThreadTopics::REVIEW_RISK)
             // The dashboard's "needs immediate staff intervention".
             ->selectSub($count($visible()->needsAttention($goLive)), 'attention')
+            // The inbox's "Needs attention" queue (round 8), wider than the above.
+            ->selectSub($count((new AttentionQueue($goLive))->filter($visible())), AttentionQueue::FILTER)
             // The number an operations manager actually watches: how long
             // the guest who has waited longest has been waiting.
             ->selectSub($visible()->inbox()->awaitingReply()->toBase()->selectRaw('min(last_inbound_at)'), 'oldest_waiting')
@@ -271,6 +278,7 @@ class ConversationController extends Controller
                 ThreadTopics::CHANGE_REQUEST => (int) $row->{ThreadTopics::CHANGE_REQUEST},
                 ThreadTopics::REVIEW_RISK => (int) $row->{ThreadTopics::REVIEW_RISK},
                 'attention' => (int) $row->attention,
+                AttentionQueue::FILTER => (int) $row->{AttentionQueue::FILTER},
                 'longest_wait_minutes' => $oldest === null ? null : (int) $oldest->diffInMinutes(now()),
             ],
         ]);

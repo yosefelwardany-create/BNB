@@ -1,0 +1,169 @@
+/*
+ * Round 8 in the inbox: the guest sidebar beside a thread, the "Needs
+ * attention" queue's pills, and offers for the guest's own stay.
+ */
+
+/* ---------- Guest sidebar ---------- */
+
+/* Wide (1200px and up): a column on the right of the thread. It takes
+   width from the header, the conversation and the composer alike, never
+   height, so the conversation keeps all of its. */
+.inbox__thread.inbox__thread--context {
+  --guest-sidebar-width: clamp(260px, 30%, 320px);
+  padding-right: var(--guest-sidebar-width);
+}
+
+.inbox__thread > .guest-sidebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: var(--guest-sidebar-width, min(340px, 92%));
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-left: 1px solid var(--border);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  background: var(--surface);
+}
+
+/* Narrower: a drawer over the conversation, never pushing it. */
+.inbox__thread > .guest-sidebar--overlay {
+  z-index: 6;
+  width: min(340px, 92%);
+  box-shadow: var(--shadow-lg);
+  animation: guest-sidebar-in var(--dur-2) var(--ease-out) both;
+}
+@keyframes guest-sidebar-in {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inbox__thread > .guest-sidebar--overlay { animation: none; }
+}
+
+.guest-sidebar__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.guest-sidebar__avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent-subtle);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.guest-sidebar__who { flex: 1 1 auto; min-width: 0; }
+.guest-sidebar__close { flex: none; padding: 4px 6px; }
+
+.guest-sidebar__section {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.guest-sidebar__section:last-child { border-bottom: 0; }
+.guest-sidebar__where { margin-bottom: 6px; overflow-wrap: anywhere; }
+
+.guest-sidebar__facts { display: grid; gap: 4px; margin: 0; }
+.guest-sidebar__facts > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.guest-sidebar__facts dt { flex: none; font-size: 12px; color: var(--text-faint); }
+.guest-sidebar__facts dd { margin: 0; font-size: 13px; text-align: right; overflow-wrap: anywhere; }
+.guest-sidebar__due { color: var(--amber); font-weight: 600; }
+.guest-sidebar__zone { margin: 6px 0 0; }
+
+.guest-sidebar__change .strong { display: inline-flex; align-items: center; gap: 6px; }
+.guest-sidebar__change .btn { padding: 2px 8px; font-size: 12.5px; }
+.guest-sidebar__line { margin-top: 4px; overflow-wrap: anywhere; }
+
+.guest-sidebar__arrival { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.guest-sidebar__arrival > svg { flex: none; }
+.guest-sidebar__arrival--ok { color: var(--emerald); }
+.guest-sidebar__arrival--warn { color: var(--amber); font-weight: 600; }
+
+.guest-sidebar__label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.guest-sidebar__notes { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guest-sidebar__notes-editor { display: grid; gap: 6px; }
+.guest-sidebar__notes-editor textarea { width: 100%; min-height: 64px; max-height: 30vh; resize: vertical; }
+.guest-sidebar__error { margin: 0; color: var(--rose); }
+.guest-sidebar__translate { margin-top: auto; }
+
+/* ---------- "Needs attention" pills ---------- */
+
+.attention-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.attention-pill { white-space: nowrap; }
+/* In the thread's title line they shorten rather than add a line. */
+.attention-pills--header { flex: 0 1 auto; flex-wrap: nowrap; overflow: hidden; }
+
+/* ---------- Offers for the stay ---------- */
+
+/* The composer's chip: the gift icon, its words only where the composer is
+   wide enough to hold them on the same row as the other tools. */
+.stay-upsell { display: inline-flex; align-items: center; min-width: 0; }
+.stay-upsell__chip { color: var(--amber); }
+@container composer (max-width: 1039px) {
+  .stay-upsell__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+/* With an offer in the row, the other tools show their icons only a little
+   sooner, so the row never wraps onto a second line because of it. */
+@container composer (max-width: 779px) {
+  .inbox__composer .row:has(> .stay-upsell) .composer-tool__text:not(.composer-tool__text--narrow) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+
+/* On a phone-sized composer there is no room on the row; the offers are in
+   the guest details drawer instead. */
+@container composer (max-width: 359px) {
+  .stay-upsell { display: none; }
+}
+
+/* The sidebar's offers. */
+.stay-offers__list { display: grid; gap: 8px; margin: 0 0 6px; padding: 0; list-style: none; }
+.stay-offers__offer {
+  justify-content: flex-start;
+  max-width: 100%;
+  padding: 3px 8px;
+  text-align: left;
+  white-space: normal;
+  border: 1px solid var(--border);
+}
+.stay-offers p { margin: 0; }
+.stay-offers__discount { display: grid; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.stay-offers__discount input { width: 6em; }
+.stay-offers__error { color: var(--rose); }
