@@ -62,14 +62,14 @@ import { LearningPrompt } from '@/components/inbox/LearningPrompt'
 import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
 import { ThreadList } from '@/components/inbox/ThreadList'
 import { ENQUIRIES } from '@/components/inbox/topics'
-import { FlagChip } from '@/components/inbox/FlaggedText'
+import { FlagChip, FlagLegend } from '@/components/inbox/FlaggedText'
 import { ThreadAgentChip } from '@/components/inbox/AgentOnDuty'
 import { MessageText } from '@/components/inbox/TranslatedText'
 import { TranslationPreview, type ReplyPreview } from '@/components/inbox/ReplyTranslation'
 import { MessageAttachments } from '@/components/inbox/MessageAttachments'
 import { AttachButton, PendingFiles } from '@/components/inbox/ComposerAttachments'
 import { useComposerFiles } from '@/lib/useComposerFiles'
-import { markedFlags, NEEDS_HELP, threadFlags, type Flag } from '@/components/inbox/flags'
+import { flagCounts, NEEDS_HELP, pointsElsewhere, threadFlags, type Flag } from '@/components/inbox/flags'
 import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { AlterationRequests } from '@/components/reservations/AlterationRequests'
@@ -527,7 +527,8 @@ export function InboxPage() {
 
   // The thread's tags, and which of them have words in it to mark and go to.
   const flags = useMemo(() => threadFlags(conversation), [conversation])
-  const marked = useMemo(() => markedFlags(conversation?.messages ?? [], flags), [conversation?.messages, flags])
+  // How many marks each tag has in the thread: its chip counts through them.
+  const marked = useMemo(() => flagCounts(conversation?.messages ?? [], flags), [conversation?.messages, flags])
 
   /*
    * After a person sends a draft the agent wrote, ask whether there is
@@ -1019,15 +1020,22 @@ export function InboxPage() {
                   the thread, so here it is the chip alone.
                 */}
                 {flags.length > 0 && (
-                  <div className="row wrap inbox__topics" aria-label="What this conversation is about">
+                  <div key={activeId} className="row wrap inbox__topics" aria-label="What this conversation is about">
                     {flags.map((flag) => (
                       <span key={flag.key} className="row small">
-                        <FlagChip flag={flag} marked={marked.has(flag.key)} />
+                        <FlagChip
+                          flag={flag}
+                          marked={marked.has(flag.key)}
+                          count={marked.get(flag.key)}
+                          elsewhere={pointsElsewhere(conversation?.messages ?? [], flag)}
+                          onLoad={() => queryClient.refetchQueries({ queryKey: ['conversation', activeId] })}
+                        />
                         {flag.key !== NEEDS_HELP && flag.reason !== null && (
                           <span className="faint">{flag.reason}</span>
                         )}
                       </span>
                     ))}
+                    {marked.size > 0 && <FlagLegend flags={flags.filter((flag) => marked.has(flag.key))} />}
                     {marked.size > 0 && <NewBadge feature="flag-highlights" />}
                   </div>
                 )}
