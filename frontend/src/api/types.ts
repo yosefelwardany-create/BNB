@@ -639,6 +639,15 @@ export interface Conversation {
   agent?: ConversationAgent | null
   /** The opened thread only: whether the agent is paused for this guest. */
   agent_pause?: AgentPauseState | null
+  /**
+   * List rows and the opened thread: whether the property's agent is
+   * answering this guest on its own right now (switched on with automatic
+   * replies, the thread open and answerable, not paused or handed over), and
+   * in a few words why not. Absent from an older server.
+   */
+  agent_active?: boolean
+  agent_state?: string
+  agent_state_reason?: string
   messages?: Message[]
   /**
    * The latest guest message in the account's language, when it was

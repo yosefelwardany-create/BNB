@@ -65,9 +65,14 @@ class ConversationPause
      * person's pause, then the topics, then a hand-off (often the result of
      * one of the others, so said last).
      *
+     * `$evidenceTimes` is when the guest wrote each topic's words, when the
+     * caller has already read them for many threads at once (the inbox list,
+     * {@see AgentOnDuty}); left out, they are read here.
+     *
+     * @param  array<string, CarbonImmutable>|null  $evidenceTimes
      * @return list<array{kind: 'manual'|'topic'|'handoff', key: string, label: string, detail: string|null, text: string, since: string|null}>
      */
-    public function reasons(Conversation $conversation): array
+    public function reasons(Conversation $conversation, ?array $evidenceTimes = null): array
     {
         if (! $this->applies($conversation)) {
             return [];
@@ -83,7 +88,7 @@ class ConversationPause
             $reasons[] = $this->reason('manual', 'manual', $label, $note, $conversation->agent_paused_at);
         }
 
-        foreach ($this->standingTopics($conversation) as $topic => $since) {
+        foreach ($this->standingTopics($conversation, $evidenceTimes) as $topic => $since) {
             $reasons[] = $this->reason('topic', $topic, ThreadTopics::LABELS[$topic], $this->clean($conversation->topic_reasons[$topic] ?? null), $since);
         }
 
@@ -236,9 +241,10 @@ class ConversationPause
      * A topic lifted when the agent was let back in stands again only when
      * the guest writes about it again afterwards.
      *
+     * @param  array<string, CarbonImmutable>|null  $known
      * @return array<string, CarbonImmutable|null>
      */
-    private function standingTopics(Conversation $conversation): array
+    private function standingTopics(Conversation $conversation, ?array $known = null): array
     {
         $present = array_values(array_intersect(self::TOPICS, array_filter((array) $conversation->topics, 'is_string')));
 
@@ -246,7 +252,7 @@ class ConversationPause
             return [];
         }
 
-        $times = $this->evidenceTimes($conversation, $present);
+        $times = $known ?? $this->evidenceTimes($conversation, $present);
         $resumed = $conversation->agent_resumed_at;
         $lifted = (array) ($conversation->agent_resume_lifted['topics'] ?? []);
         $standing = [];

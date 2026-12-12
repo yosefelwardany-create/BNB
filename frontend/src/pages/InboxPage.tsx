@@ -62,6 +62,7 @@ import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
 import { ThreadList } from '@/components/inbox/ThreadList'
 import { ENQUIRIES } from '@/components/inbox/topics'
 import { FlagChip } from '@/components/inbox/FlaggedText'
+import { ThreadAgentChip } from '@/components/inbox/AgentOnDuty'
 import { MessageText } from '@/components/inbox/TranslatedText'
 import { TranslationPreview, type ReplyPreview } from '@/components/inbox/ReplyTranslation'
 import { MessageAttachments } from '@/components/inbox/MessageAttachments'
@@ -926,6 +927,14 @@ export function InboxPage() {
                   <span className="strong truncate" title={conversation?.title}>
                     {conversation?.title}
                   </span>
+                  {/* The property's agent, glowing while it answers this guest. */}
+                  {conversation?.participant_type === 'guest' && (
+                    <ThreadAgentChip
+                      agent={conversation.property?.agent}
+                      active={conversation.agent_active}
+                      reason={conversation.agent_state_reason}
+                    />
+                  )}
                   {conversation?.reservation != null && ENQUIRIES.includes(conversation.reservation.status) && (
                     <Chip label={conversation.reservation.status_label} colour="sky" />
                   )}
