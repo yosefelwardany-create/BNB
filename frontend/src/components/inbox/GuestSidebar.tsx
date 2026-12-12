@@ -99,9 +99,8 @@ export function GuestSidebar({
           {data?.guest?.initials ?? '·'}
         </span>
         <div className="guest-sidebar__who">
-          <div className="strong truncate">
-            {data?.guest?.name ?? (context.isLoading ? 'Loading…' : 'Guest')} <NewBadge feature="guest-sidebar" />
-          </div>
+          <div className="strong truncate">{data?.guest?.name ?? (context.isLoading ? 'Loading…' : 'Guest')}</div>
+          <NewBadge feature="guest-sidebar" />
           {data?.guest != null && (data.guest.language !== null || data.guest.country_code !== null) && (
             <div className="small faint">
               {[data.guest.country_code, data.guest.language?.toUpperCase()].filter(Boolean).join(' · ')}

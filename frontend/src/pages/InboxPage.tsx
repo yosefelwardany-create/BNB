@@ -1499,9 +1499,13 @@ export function InboxPage() {
                           className="btn btn--sm"
                           onClick={() => askAgent.mutate()}
                           disabled={askAgent.isPending}
+                          title="Ask the agent to draft a reply"
                         >
-                          <Bot size={14} aria-hidden />
-                          {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
+                          <Bot size={14} aria-hidden />{' '}
+                          {/* Round 8: on a narrow composer only the icon shows, so the row stays one line. */}
+                          <span className="composer-tool__text composer-tool__text--ask">
+                            {askAgent.isPending ? 'Drafting…' : 'Ask the agent'}
+                          </span>
                         </button>
                       )}
                       <AttachButton files={composerFiles} disabled={thread.data === undefined} />

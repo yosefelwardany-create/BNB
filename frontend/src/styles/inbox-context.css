@@ -167,3 +167,23 @@
 .stay-offers__discount { display: grid; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
 .stay-offers__discount input { width: 6em; }
 .stay-offers__error { color: var(--rose); }
+
+/*
+ * Round 8 added two composer tools (Snippets, the stay offer). On a composer
+ * narrower than ~600px "Ask the agent" shows as its icon alone, so the tools,
+ * Schedule and Send keep to one line and the conversation keeps its height.
+ * The words stay in the button's accessible name.
+ */
+@container composer (max-width: 599px) {
+  .composer-tool__text--ask {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
