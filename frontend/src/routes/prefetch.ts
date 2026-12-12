@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { currentAuth } from '@/api/client'
+import { dashboardSummaryQuery } from '@/api/dashboard'
 import {
   arrivalsQuery,
   attentionQuery,
@@ -48,6 +49,9 @@ export function prefetchRouteData(path: string, client: QueryClient, context: Pr
 
   switch (path.split(/[?#]/)[0]?.replace(/\/+$/, '') || '/') {
     case '/':
+      // The status cards: one answer, each card already sized to what this
+      // person may see.
+      void client.prefetchQuery(dashboardSummaryQuery())
       if (can('reservations.view')) {
         void client.prefetchQuery(arrivalsQuery(today))
         void client.prefetchQuery(unpaidQuery())

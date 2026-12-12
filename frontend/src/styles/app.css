@@ -12,6 +12,7 @@
  *   screens     calendar, operations board, inbox, reports
  *   agents      the Agents hub: the cast, the stage, link chips
  *   reservations  booking cards, and the private chat about one booking
+ *   dashboard  the action-first dashboard: places, status cards
  *   motion     entrance choreography, and the reduced-motion switch
  */
 
@@ -34,4 +35,5 @@
 @import './inbox-agent.css';
 @import './attachments.css';
 @import './new-badge.css';
+@import './dashboard.css';
 @import './motion.css';

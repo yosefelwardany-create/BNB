@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReservationsPage } from '@/pages/ReservationsPage'
@@ -374,5 +374,70 @@ describe('adjusting a booking', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Adjust reservation' })
     expect(await within(dialog).findByText('600.00 ÷ 4 nights = 150.00')).toBeInTheDocument()
     expect(within(dialog).getByText('Airbnb sends the change request to the guest; Habitat cannot place it for you.')).toBeInTheDocument()
+  })
+})
+
+describe('arriving from the dashboard', () => {
+  function renderAt(route: string, permissions: string[] = ['*']) {
+    const server = stubApi({
+      'GET auth/me': { body: session({ permissions }) },
+      'GET organization/announcements': { body: { data: [], meta: { maintenance_notice: null } } },
+      'GET reservations': { body: page([]) },
+      'GET listings': { body: page([listing()]) },
+    })
+    renderWithProviders(<ReservationsPage />, { route })
+
+    return server
+  }
+
+  const lastList = (server: ReturnType<typeof stubApi>) => server.callsTo('GET', 'reservations').at(-1)?.query
+
+  it('lists one day’s arrivals, booked stays as the card counts them, until the day is cleared', async () => {
+    const server = renderAt('/reservations?arriving=2030-03-10')
+
+    const day = await screen.findByRole('button', { name: 'Arriving 10 Mar 2030: show every date' })
+    await vi.waitFor(() => expect(lastList(server)?.get('arriving_on')).toBe('2030-03-10'))
+    expect(lastList(server)?.get('status')).toBe('confirmed,checked_in,checked_out')
+
+    await userEvent.click(day)
+
+    await vi.waitFor(() => expect(lastList(server)?.get('arriving_on')).toBeNull())
+    expect(lastList(server)?.get('status')).toBeNull()
+    expect(screen.queryByRole('button', { name: /show every date/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps the day when a status is chosen, and asks for that status instead', async () => {
+    const server = renderAt('/reservations?departing=2030-03-11')
+
+    expect(await screen.findByRole('button', { name: 'Leaving 11 Mar 2030: show every date' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Cancelled' }))
+
+    await vi.waitFor(() => expect(lastList(server)?.get('status')).toBe('cancelled,no_show'))
+    expect(lastList(server)?.get('departing_on')).toBe('2030-03-11')
+  })
+
+  it('ignores a day it cannot read', async () => {
+    const server = renderAt('/reservations?arriving=tomorrow')
+
+    await vi.waitFor(() => expect(server.callsTo('GET', 'reservations').length).toBeGreaterThan(0))
+    expect(lastList(server)?.get('arriving_on')).toBeNull()
+    expect(screen.queryByRole('button', { name: /show every date/ })).not.toBeInTheDocument()
+  })
+
+  it('opens the new-booking form when "New reservation" was pressed', async () => {
+    renderAt('/reservations?new=1')
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent('New booking')
+
+    // Closed, it stays closed: the address no longer asks for it.
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('does not open it for somebody who may not create bookings', async () => {
+    renderAt('/reservations?new=1', ['reservations.view'])
+
+    expect(await screen.findByText(/booking\(s\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

@@ -156,6 +156,9 @@ export interface ReservationsView {
   search: string
   status: string
   page: number
+  /** Only stays that start, or end, on this day (YYYY-MM-DD). */
+  arriving_on?: string
+  departing_on?: string
 }
 
 export const reservationsQuery = (view: ReservationsView) =>
@@ -165,6 +168,8 @@ export const reservationsQuery = (view: ReservationsView) =>
       api.get<Paginated<Reservation>>('reservations', {
         search: view.search || undefined,
         status: view.status || undefined,
+        arriving_on: view.arriving_on,
+        departing_on: view.departing_on,
         page: view.page,
         per_page: 25,
         sort: 'check_in_date',
