@@ -29,6 +29,8 @@ import { Segmented } from '@/components/Segmented'
 import { formatMoney } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import { airbnbLinksQuery } from '@/api/inboxTools'
+import { ListingAirbnbLink } from '@/components/properties/ListingAirbnbLink'
 
 // The API's own list, so the interface cannot offer a type the server refuses.
 const PROPERTY_TYPES = [
@@ -804,6 +806,10 @@ function ListingsPanel({ property }: { property: Property }) {
       }),
   })
 
+  // Each listing's Airbnb booking link, to copy; changed by whoever may change the property.
+  const airbnbLinks = useQuery({ ...airbnbLinksQuery(property.id), enabled: can('properties.view') })
+  const linkFor = (listingId: string) => airbnbLinks.data?.data.find((link) => link.listing_id === listingId)
+
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['property-listings', property.id] })
     // The pickers on the reservation and channel forms read the same records.
@@ -901,6 +907,7 @@ function ListingsPanel({ property }: { property: Property }) {
                   <td>
                     {listing.title || listing.name}
                     {listing.is_primary && <span className="small faint"> · primary</span>}
+                    {!archived && <ListingAirbnbLink listingId={listing.id} link={linkFor(listing.id)} />}
                   </td>
                   <td className="small muted">{listing.status}</td>
                   <td className="numeric small">{formatMoney(listing.pricing.base_rate)}</td>

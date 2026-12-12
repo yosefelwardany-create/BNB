@@ -72,6 +72,11 @@ import { OpenOnAirbnb } from '@/components/GuestLinks'
 import { AdjustReservation } from '@/components/reservations/AdjustReservation'
 import { AlterationRequests } from '@/components/reservations/AlterationRequests'
 import { NewBadge } from '@/components/NewBadge'
+// Inbox tools (round 7): the stay beside the thread, booking links, other listings.
+import { conversationStayQuery } from '@/api/inboxTools'
+import { ReservationPanel } from '@/components/inbox/ReservationPanel'
+import { BookingLinkTools } from '@/components/inbox/BookingLinkTools'
+import { SuggestListingButton, SuggestListingDialog, SuggestListingNotice } from '@/components/inbox/SuggestListing'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -128,7 +133,7 @@ const SENDER_CHIPS: Record<MessageSender['kind'], { label: string; colour: strin
  * reload opens the same inbox; the sort is also remembered for next time.
  */
 export function InboxPage() {
-  const { can } = useAuth()
+  const { can, session } = useAuth()
   const queryClient = useQueryClient()
 
   // A notification links to /inbox?conversation=<id>; that thread opens.
@@ -312,6 +317,24 @@ export function InboxPage() {
     void queryClient.invalidateQueries({ queryKey: ['conversation', activeId] })
     void queryClient.invalidateQueries({ queryKey: ['conversations'] })
   }
+
+  // --- Inbox tools (round 7) ---------------------------------------------
+  // The stay beside the thread: booking details, cancellation standing, the
+  // listing's booking link (read with the thread, so copying it happens
+  // inside the click) and whether the listing asked about is free.
+  const stay = useQuery(conversationStayQuery(activeId))
+  const stayData = stay.data?.data.conversation_id === activeId ? stay.data?.data : undefined
+  // "Suggest another listing", open for the thread it was opened on.
+  const [suggestingFor, setSuggestingFor] = useState<string | null>(null)
+
+  /** A link or a suggestion put into the reply, after what is written. Never sent from here. */
+  function insertIntoReply(text: string) {
+    setReplyPreview(null)
+    setAgentAnswer(null)
+    setDraft((current) => (current.trim() === '' ? text : `${current.replace(/\s+$/, '')}\n\n${text}`))
+    window.requestAnimationFrame(() => composer.current?.focus())
+  }
+  // -------------------------------------------------------------------------
 
   // Split when the list arrives; a refetch moves one across the line.
   const upcoming = useMemo(() => splitScheduled(scheduled.data?.data ?? [], new Date()), [scheduled.data])
@@ -1021,6 +1044,22 @@ export function InboxPage() {
                     {marked.size > 0 && <NewBadge feature="flag-highlights" />}
                   </div>
                 )}
+
+                {/*
+                  Inbox tools (round 7): the booking, its cancellation standing,
+                  "Translate this chat". Part of the header, so the panel stays
+                  a header, one scrolling conversation and the composer.
+                */}
+                {activeId !== null && conversation?.participant_type === 'guest' && (
+                  <ReservationPanel
+                    conversationId={activeId}
+                    stay={stayData}
+                    loading={stay.isLoading}
+                    translation={threadTranslation}
+                    userId={session?.user.id}
+                    onTranslationChanged={refreshThread}
+                  />
+                )}
               </header>
 
               {activeId !== null && conversation?.participant_type === 'guest' && (
@@ -1036,6 +1075,16 @@ export function InboxPage() {
               )}
 
               {adjusting !== null && <AdjustReservation reservationId={adjusting} onClose={() => setAdjusting(null)} />}
+
+              {/* Inbox tools (round 7): other listings free for the guest's dates. */}
+              {activeId !== null && suggestingFor === activeId && (
+                <SuggestListingDialog
+                  conversationId={activeId}
+                  stay={stayData}
+                  onInsert={can('messages.send') ? insertIntoReply : null}
+                  onClose={() => setSuggestingFor(null)}
+                />
+              )}
 
               {/*
                 Remounted per conversation, so each one opens at its latest
@@ -1188,6 +1237,11 @@ export function InboxPage() {
                     )}
 
                     {suggestionsUnder === null && suggestionCards('banner')}
+
+                    {/* Inbox tools (round 7): the listing asked about is taken for these dates. */}
+                    {activeId !== null && stayData?.requested.checked === true && stayData.requested.available === false && (
+                      <SuggestListingNotice stay={stayData} onOpen={() => setSuggestingFor(activeId)} />
+                    )}
                   </div>
                 </div>
               </div>
@@ -1361,6 +1415,13 @@ export function InboxPage() {
                         </button>
                       )}
                       <AttachButton files={composerFiles} disabled={thread.data === undefined} />
+                      {/* Inbox tools (round 7): put a booking link or another listing into the reply. */}
+                      {!isNote && conversation?.participant_type === 'guest' && (
+                        <>
+                          <BookingLinkTools stay={stayData} loading={stay.isLoading} onInsert={insertIntoReply} />
+                          {activeId !== null && <SuggestListingButton onOpen={() => setSuggestingFor(activeId)} />}
+                        </>
+                      )}
                     </div>
 
                     <div className="row">
