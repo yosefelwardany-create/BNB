@@ -2,7 +2,7 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { channelLabel } from '@/lib/channelLabel'
 import { LayoutGrid, Plus, Rows3 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '@/api/client'
 import { reservationsQuery } from '@/api/queries'
 import type { AgentHubEntry, Reservation } from '@/api/types'
@@ -226,7 +226,9 @@ export function ReservationsPage() {
   // "Adjust reservation": the booked rate, a new price, and what to send.
   const [adjusting, setAdjusting] = useState<string | null>(null)
 
-  const [search, setSearch] = useState('')
+  // A link from elsewhere (a stay on the calendar) may name the booking.
+  const [params] = useSearchParams()
+  const [search, setSearch] = useState(() => params.get('search') ?? '')
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
 

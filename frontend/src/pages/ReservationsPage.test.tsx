@@ -376,3 +376,20 @@ describe('adjusting a booking', () => {
     expect(within(dialog).getByText('Airbnb sends the change request to the guest; Habitat cannot place it for you.')).toBeInTheDocument()
   })
 })
+
+describe('a link to one booking', () => {
+  // The calendar's month view opens a stay here by its confirmation code.
+  it('starts the search from the address', async () => {
+    const server = stubApi({
+      'GET auth/me': { body: session({ permissions: ['*'] }) },
+      'GET organization/announcements': { body: { data: [], meta: { maintenance_notice: null } } },
+      'GET reservations': { body: page([]) },
+      'GET listings': { body: page([listing()]) },
+    })
+
+    renderWithProviders(<ReservationsPage />, { route: '/reservations?search=HB-000101' })
+
+    expect(await screen.findByDisplayValue('HB-000101')).toBeInTheDocument()
+    expect(server.callsTo('GET', 'reservations')[0]?.query.get('search')).toBe('HB-000101')
+  })
+})
