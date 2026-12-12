@@ -153,12 +153,22 @@ class MessageAttachments
     public function open(Conversation $conversation, AttachmentEntry $entry): array
     {
         if ($entry->row !== null && $entry->row->isStored()) {
-            return [$entry->row, null];
+            if (AttachmentStorage::stillHas((string) $entry->row->path)) {
+                return [$entry->row, null];
+            }
+
+            // Kept on the server's own disk, which a deploy has replaced: the
+            // row stops claiming a copy, and the channel's is read again.
+            $entry->row->forceFill(['disk' => null, 'path' => null, 'thumbnail_path' => null])->save();
         }
 
         $reference = $entry->row?->external_reference ?? $entry->reference;
 
         if ($reference === null) {
+            if ($entry->row?->source === MessageAttachment::SOURCE_UPLOAD) {
+                throw new AttachmentUnavailable(AttachmentStorage::LOST_IN_DEPLOY, gone: true);
+            }
+
             throw new AttachmentUnavailable('This file is no longer kept here.');
         }
 
@@ -357,6 +367,17 @@ class MessageAttachments
             throw ValidationException::withMessages(['attachment_ids' => 'One of those files is no longer waiting to be sent: it was sent already, removed, or belongs to another conversation. Attach it again.']);
         }
 
+        // Waiting on the server's own disk through a deploy, which replaced
+        // it: refused now, rather than sent to the guest as an empty file.
+        foreach ($rows as $row) {
+            if (! $row->isStored() || ! AttachmentStorage::stillHas((string) $row->path)) {
+                throw ValidationException::withMessages(['attachment_ids' => sprintf(
+                    '%s was lost when the server was replaced by a deploy, so nothing was sent. Attach it again.',
+                    $row->name ?? 'A file',
+                )]);
+            }
+        }
+
         return collect($ids)->map(fn (string $id): MessageAttachment => $rows[$id])->values();
     }
 
@@ -457,6 +478,39 @@ class MessageAttachments
     }
 
     /**
+     * Where the channel keeps a file sent from here, as the pull that brings
+     * it back says, so it is read from there if this server's copy is lost.
+     * Only fills a file that has no channel link yet.
+     *
+     * @param  list<array<string, mixed>>  $files  as an adapter gives them
+     */
+    public function rememberChannelCopy(ChannelAccount $account, string $externalMessageId, array $files): void
+    {
+        $references = array_values(array_filter(
+            array_map(static fn (array $file): mixed => $file['reference'] ?? null, $files),
+            static fn (mixed $reference): bool => is_string($reference) && $reference !== '',
+        ));
+
+        if ($references === []) {
+            return;
+        }
+
+        MessageAttachment::query()
+            ->where('external_message_id', $externalMessageId)
+            ->where('source', MessageAttachment::SOURCE_UPLOAD)
+            ->whereNull('external_reference')
+            ->whereHas('conversation', fn ($query) => $query->where('channel_account_id', $account->getKey()))
+            ->orderBy('position')
+            ->get()
+            ->each(function (MessageAttachment $file, int $index) use ($references): void {
+                // Each file travels as its own message: one link for one file.
+                if (isset($references[$index])) {
+                    $file->forceFill(['external_reference' => $references[$index]])->save();
+                }
+            });
+    }
+
+    /**
      * Whether the channel message with this id is one of the files sent from
      * here, so its copy on the next pull is not taken for a new message.
      */
@@ -509,6 +563,7 @@ class MessageAttachments
         $everything = array_values(array_unique(array_values(AttachmentTypes::SERVED)));
         $problem = AttachmentStorage::problem();
         $reply = ['allowed' => true, 'reason' => null, 'types' => $everything];
+        $channelKeepsSentFiles = false;
 
         if ($problem !== null) {
             $reply = ['allowed' => false, 'reason' => $problem, 'types' => []];
@@ -517,6 +572,7 @@ class MessageAttachments
 
             if ($adapter instanceof CarriesMessageFiles && $adapter->supports(ChannelAdapterInterface::CAPABILITY_MESSAGE_ATTACHMENTS)) {
                 $reply['types'] = $adapter->attachmentTypes();
+                $channelKeepsSentFiles = true;
             } else {
                 $name = $adapter?->displayName() ?? $conversation->channel;
                 $reply = [
@@ -538,7 +594,7 @@ class MessageAttachments
                 : ['allowed' => false, 'reason' => $problem, 'types' => []],
             'max_files' => AttachmentTypes::MAX_FILES,
             'max_bytes' => AttachmentTypes::MAX_BYTES,
-            'notice' => AttachmentStorage::notice(),
+            'notice' => AttachmentStorage::notice($channelKeepsSentFiles),
         ];
     }
 

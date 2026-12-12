@@ -188,8 +188,26 @@ Any S3-compatible service works; set `AWS_ENDPOINT` and
 
 Photos and files on guest messages (passports, payment screenshots, what staff
 attach to a reply) use their own `attachments` disk, never the website images'
-public `media` bucket. Without these they stay on the container's disk and are
-lost at the next deploy (the inbox composer says so):
+public `media` bucket. Without these they stay on the container's disk, which
+every deploy replaces (the inbox composer says so). What survives a deploy
+without the bucket, and what does not:
+
+- **A guest's files from Channex**: survive. Channex keeps them, and a copy
+  lost with the container is read again from Channex (with the connection's
+  key, never by the browser) the next time someone opens it.
+- **Files sent to a guest through Channex**: survive once the next messages
+  pull has brought them back (within minutes), because that pull records
+  where Channex keeps each one. Before that pull, they are only on the
+  container's disk.
+- **Files on internal notes, files waiting in the composer, files sent by
+  email, and anything on Hostex or a simulated channel**: lost at the next
+  deploy. Nothing else holds a copy. The thread says so plainly ("This file was
+  kept on the server's own disk, and a deploy has since replaced it…"), and a
+  waiting file lost this way is refused at send rather than sent empty.
+
+Channex's file links cannot be given to the browser directly: they need the
+connection's API key. Airbnb's own copies are not reachable through Channex.
+So the private bucket is still what makes every file outlast a deploy:
 
 ```
 ATTACHMENTS_DISK=r2                 # or s3

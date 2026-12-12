@@ -64,15 +64,41 @@ final class AttachmentStorage
         return null;
     }
 
+    /** Why a file kept on the server's own disk cannot be shown any more. */
+    public const LOST_IN_DEPLOY = 'This file was kept on the server\'s own disk, and a deploy has since replaced it. Set up the private file bucket (ATTACHMENTS_DISK) so files outlast deploys.';
+
     /**
      * What the composer says about keeping files, or null when nothing needs
      * saying.
+     *
+     * @param  bool  $channelKeepsSentFiles  Replies here go through a channel
+     *                                       that keeps its own copy of each
+     *                                       file (Channex), which is read
+     *                                       again if this server's is lost.
      */
-    public static function notice(): ?string
+    public static function notice(bool $channelKeepsSentFiles = false): ?string
     {
-        return self::problem() ?? (self::isDurable()
-            ? null
-            : 'Files are kept on the server\'s own disk, which is replaced at every deploy: a file attached here is lost at the next one. Set ATTACHMENTS_DISK and a private bucket to keep them.');
+        if (($problem = self::problem()) !== null) {
+            return $problem;
+        }
+
+        if (self::isDurable()) {
+            return null;
+        }
+
+        return $channelKeepsSentFiles
+            ? 'Files sent to the guest stay available through Channex after a deploy. Files on notes and files not yet sent are kept on the server\'s own disk, which is replaced at every deploy: set ATTACHMENTS_DISK and a private bucket to keep those too.'
+            : 'Files are kept on the server\'s own disk, which is replaced at every deploy: a file attached here is lost at the next one. Set ATTACHMENTS_DISK and a private bucket to keep them.';
+    }
+
+    /**
+     * Whether a kept copy is still where its row says. Asked only of the
+     * server's own disk, which a deploy replaces; a bucket keeps what it is
+     * given, and asking it would cost a request on every file shown.
+     */
+    public static function stillHas(string $path): bool
+    {
+        return self::isDurable() || self::disk()->exists($path);
     }
 
     /**

@@ -194,6 +194,68 @@ class MessageAttachmentsTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_a_guests_file_lost_with_the_servers_disk_is_read_again_from_the_channel(): void
+    {
+        $conversation = $this->channexConversation();
+        $message = $this->guestWrites($conversation, "Payment done\nAttachment: ".self::BASE.'/attachments/receipt.jpg');
+        $jpeg = $this->jpeg();
+
+        Http::fake([self::BASE.'/attachments/receipt.jpg' => Http::response($jpeg, 200, ['Content-Type' => 'image/jpeg'])]);
+
+        $this->asStaff()->get('/api/v1/conversations/'.$conversation->getKey().'/attachments/'.$message->getKey().'-0')->assertOk();
+        $row = MessageAttachment::query()->sole();
+        $lost = (string) $row->path;
+
+        // A deploy replaces the server's own disk: the kept copy is gone.
+        Storage::disk(AttachmentStorage::DISK)->delete($lost);
+
+        $response = $this->asStaff()->get('/api/v1/conversations/'.$conversation->getKey().'/attachments/'.$row->getKey());
+
+        $response->assertOk();
+        $this->assertSame($jpeg, $response->streamedContent());
+        Http::assertSentCount(2);
+
+        // Kept again, and asked for once more only when lost again.
+        $row->refresh();
+        $this->assertNotNull($row->path);
+        Storage::disk(AttachmentStorage::DISK)->assertExists((string) $row->path);
+        $this->asStaff()->get('/api/v1/conversations/'.$conversation->getKey().'/attachments/'.$row->getKey())->assertOk();
+        Http::assertSentCount(2);
+    }
+
+    public function test_a_notes_file_lost_with_the_servers_disk_says_why_instead_of_failing_quietly(): void
+    {
+        $conversation = $this->channexConversation();
+        $file = $this->uploaded($conversation, 'key-safe.png', $this->png());
+        $this->asStaff()->postJson('/api/v1/conversations/'.$conversation->getKey().'/notes', ['attachment_ids' => [$file->getKey()]])->assertCreated();
+
+        Storage::disk(AttachmentStorage::DISK)->delete((string) $file->fresh()->path);
+
+        $this->asStaff()->get('/api/v1/conversations/'.$conversation->getKey().'/attachments/'.$file->getKey())
+            ->assertStatus(410)
+            ->assertJsonPath('message', 'This file was kept on the server\'s own disk, and a deploy has since replaced it. Set up the private file bucket (ATTACHMENTS_DISK) so files outlast deploys.');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_a_waiting_file_lost_with_the_servers_disk_is_refused_before_anything_is_sent(): void
+    {
+        $conversation = $this->channexConversation();
+        $file = $this->uploaded($conversation, 'menu.pdf', $this->pdf());
+
+        Storage::disk(AttachmentStorage::DISK)->delete((string) $file->path);
+
+        $this->asStaff()->postJson('/api/v1/conversations/'.$conversation->getKey().'/messages', [
+            'body' => 'Here is the menu.',
+            'attachment_ids' => [$file->getKey()],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.attachment_ids.0', 'menu.pdf was lost when the server was replaced by a deploy, so nothing was sent. Attach it again.');
+
+        Http::assertNothingSent();
+        $this->assertNull($file->fresh()->message_id);
+    }
+
     public function test_a_file_whose_link_said_nothing_is_shown_for_what_it_is_once_read(): void
     {
         $conversation = $this->channexConversation();
@@ -515,6 +577,15 @@ class MessageAttachmentsTest extends TestCase
             ->assertJsonPath('data.attachments_support.reply.allowed', true)
             ->assertJsonPath('data.attachments_support.reply.types', ['image/jpeg', 'image/png', 'application/pdf'])
             ->assertJsonPath('data.attachments_support.max_files', 5)
+            ->assertJsonPath('data.attachments_support.notice', 'Files sent to the guest stay available through Channex after a deploy. Files on notes and files not yet sent are kept on the server\'s own disk, which is replaced at every deploy: set ATTACHMENTS_DISK and a private bucket to keep those too.');
+    }
+
+    public function test_a_conversation_without_a_channel_copy_is_told_its_files_do_not_outlast_a_deploy(): void
+    {
+        $conversation = $this->conversations->open(['property_id' => $this->property->getKey(), 'participant_type' => 'guest', 'subject' => 'Direct']);
+
+        $this->asStaff()->getJson('/api/v1/conversations/'.$conversation->getKey())
+            ->assertOk()
             ->assertJsonPath('data.attachments_support.notice', 'Files are kept on the server\'s own disk, which is replaced at every deploy: a file attached here is lost at the next one. Set ATTACHMENTS_DISK and a private bucket to keep them.');
     }
 

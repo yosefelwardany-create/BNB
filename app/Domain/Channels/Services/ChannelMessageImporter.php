@@ -120,7 +120,13 @@ class ChannelMessageImporter
                 // A file sent from here travels as its own channel message
                 // and comes back on the next pull. It is already on the reply
                 // that carried it, not a new message from the host.
-                if (app(MessageAttachments::class)->isSentFromHere($account, $payload->externalMessageId)) {
+                $kept = app(MessageAttachments::class);
+
+                if ($kept->isSentFromHere($account, $payload->externalMessageId)) {
+                    // ...and says where the channel keeps it, so it is read
+                    // from there if this server's copy is ever lost.
+                    $kept->rememberChannelCopy($account, $payload->externalMessageId, $payload->files);
+
                     return $this->decline('already_known');
                 }
             }

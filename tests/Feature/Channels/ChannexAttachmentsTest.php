@@ -234,6 +234,47 @@ class ChannexAttachmentsTest extends TestCase
         $this->assertSame(1, MessageAttachment::query()->count());
     }
 
+    public function test_a_sent_photo_keeps_channexs_copy_and_is_read_from_it_once_the_servers_disk_lost_it(): void
+    {
+        $conversation = $this->pulledConversation();
+        $photo = $this->jpeg();
+        $file = $this->attach($conversation, 'door-code.jpg', $photo);
+        $this->fakeSending();
+
+        $this->actingAsUser($this->staff, $this->organization)
+            ->postJson('/api/v1/conversations/'.$conversation->getKey().'/messages', [
+                'body' => 'The door code is on this photo.',
+                'attachment_ids' => [$file],
+            ])->assertCreated();
+
+        $this->fakeChannex(messages: [
+            $this->message('m-1', 'Can we check in early?', 'guest', now()->subHours(2)),
+            $this->message('sent-1', 'The door code is on this photo.', 'property', now()->subMinute()),
+            $this->message('sent-2', '', 'property', now()->subMinute(), ['/attachments/att-1']),
+        ]);
+        $this->app->make(ChannelPuller::class)->pull($this->account->fresh());
+
+        // The pull that brings the photo back says where Channex keeps it.
+        $row = MessageAttachment::query()->findOrFail($file);
+        $this->assertSame(self::BASE.'/attachments/att-1', $row->external_reference);
+        $this->assertSame(1, MessageAttachment::query()->count());
+
+        // A deploy replaces the server's own disk; the photo is read from Channex.
+        Storage::disk(AttachmentStorage::DISK)->delete((string) $row->path);
+        $this->swapHttp();
+        Http::preventStrayRequests();
+        Http::fake([self::BASE.'/attachments/att-1' => Http::response($photo, 200, ['Content-Type' => 'image/jpeg'])]);
+
+        $response = $this->actingAsUser($this->staff, $this->organization)
+            ->get('/api/v1/conversations/'.$conversation->getKey().'/attachments/'.$file);
+
+        $response->assertOk();
+        $this->assertSame($photo, $response->streamedContent());
+        Http::assertSent(fn (Request $request): bool => $request->url() === self::BASE.'/attachments/att-1'
+            && $request->header('user-api-key') === ['test-key-not-real']);
+        Storage::disk(AttachmentStorage::DISK)->assertExists((string) $row->fresh()->path);
+    }
+
     public function test_a_photo_alone_is_sent_without_an_empty_message_before_it(): void
     {
         $conversation = $this->pulledConversation();
