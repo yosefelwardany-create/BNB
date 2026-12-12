@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Braces, MessageSquareText, Pencil, Plus, TriangleAlert, X } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import { NewBadge } from '@/components/NewBadge'
 import type { PickerTemplate, RenderedSnippet, SavedReply, Vocabulary } from '@/api/snippets'
 import { useAuth } from '@/lib/auth'
 import { PLACEHOLDER, placeholdersIn, rememberUnfilled, useUnfilledReasons } from '@/lib/snippets'
@@ -109,6 +110,7 @@ export function SnippetPicker({
         title="Put a quick reply or a template into the reply, filled in for this booking"
       >
         <MessageSquareText size={14} aria-hidden /> <span className="composer-tool__text composer-snippets__label">Snippets</span>
+        <NewBadge feature="composer-snippets" />
       </button>
       {open &&
         createPortal(

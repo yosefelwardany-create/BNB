@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { CalendarClock, KeyRound, PanelRight, StickyNote, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
+import { NewBadge } from '@/components/NewBadge'
 import { guestContextQuery, saveGuestNotes, type ArrivalStatus, type GuestContext } from '@/api/guestContext'
 import type { ThreadTranslation } from '@/api/types'
 import { ChatTranslationSwitch } from '@/components/inbox/ReservationPanel'
@@ -98,7 +99,9 @@ export function GuestSidebar({
           {data?.guest?.initials ?? '·'}
         </span>
         <div className="guest-sidebar__who">
-          <div className="strong truncate">{data?.guest?.name ?? (context.isLoading ? 'Loading…' : 'Guest')}</div>
+          <div className="strong truncate">
+            {data?.guest?.name ?? (context.isLoading ? 'Loading…' : 'Guest')} <NewBadge feature="guest-sidebar" />
+          </div>
           {data?.guest != null && (data.guest.language !== null || data.guest.country_code !== null) && (
             <div className="small faint">
               {[data.guest.country_code, data.guest.language?.toUpperCase()].filter(Boolean).join(' · ')}

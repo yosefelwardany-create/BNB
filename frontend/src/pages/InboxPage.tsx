@@ -839,6 +839,7 @@ export function InboxPage() {
                 }}
               >
                 {option.label}
+                {option.value === 'needs_attention' && <NewBadge feature="needs-attention" />}
                 {typeof count === 'number' && count > 0 && (
                   <span
                     className={

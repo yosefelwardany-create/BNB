@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarCheck, DoorOpen, Sunrise, type LucideIcon } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import { NewBadge } from '@/components/NewBadge'
 import type { ScheduledTemplate } from '@/api/scheduling'
 import type { StayPreset } from '@/api/snippets'
 import { usePropertyOptions } from '@/lib/options'
@@ -38,7 +39,9 @@ export function StayPresets() {
   return (
     <section className="stay-presets" aria-labelledby="stay-presets-title">
       <div className="stay-presets__intro">
-        <h2 id="stay-presets-title">Ready-made stay messages</h2>
+        <h2 id="stay-presets-title">
+          Ready-made stay messages <NewBadge feature="stay-presets" />
+        </h2>
         <p className="small muted">
           Filled in for each booking with the unit&apos;s name, door code, Wi-Fi, parking and times. Added switched
           off: read it, then switch it on for the property when you are ready.

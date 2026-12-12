@@ -77,7 +77,7 @@ const NAVIGATION: { section: string; items: NavItem[]; foldedByDefault?: boolean
       { to: '/reservations', label: 'Reservations', icon: ClipboardList, permissions: ['reservations.view'], keywords: 'bookings stays' },
       { to: '/inbox', label: 'Inbox', icon: Inbox, permissions: ['messages.view', 'messages.send'], keywords: 'messages guests chat' },
       { to: '/operations', label: 'Operations', icon: Sparkles, permissions: ['tasks.view'], keywords: 'cleaning tasks housekeeping board' },
-      { to: '/turnovers', label: 'Turnovers', icon: SprayCan, permissions: ['tasks.view', 'tasks.view_own'], keywords: 'cleaning turnover checkout check-in housekeeping today ready cleaner photos' },
+      { to: '/turnovers', label: 'Turnovers', icon: SprayCan, permissions: ['tasks.view', 'tasks.view_own'], isNew: 'turnovers', keywords: 'cleaning turnover checkout check-in housekeeping today ready cleaner photos' },
     ],
   },
   {

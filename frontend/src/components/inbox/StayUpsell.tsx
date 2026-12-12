@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Gift } from 'lucide-react'
 import { ApiError } from '@/api/client'
+import { NewBadge } from '@/components/NewBadge'
 import { saveGapNightDiscount, stayUpsellsQuery, type StayOffer } from '@/api/guestContext'
 import { formatDayShort } from '@/lib/datetime'
 import { formatMoney } from '@/lib/format'
@@ -72,6 +73,7 @@ export function StayUpsellButton({
         onClick={() => draft(best, onInsert)}
       >
         <Gift size={14} aria-hidden /> <span className="composer-tool__text stay-upsell__text">{label}</span>
+        <NewBadge feature="stay-offers" />
       </button>
     </span>
   )

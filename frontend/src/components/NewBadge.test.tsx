@@ -5,6 +5,7 @@ import type { SessionUser } from '@/api/types'
 import { AppLayout } from '@/components/AppLayout'
 import { NewBadge } from '@/components/NewBadge'
 import { SuggestListingButton } from '@/components/inbox/SuggestListing'
+import { LogChangeRequest } from '@/components/changeRequests/LogChangeRequest'
 import { isFresh, NEW_FOR_DAYS, resetSeenFeatures } from '@/lib/newFeatures'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
@@ -187,6 +188,35 @@ describe('New labels', () => {
     expect(opened).toHaveBeenCalledOnce()
     expect(screen.getByRole('button', { name: 'Suggest listing' })).toBeInTheDocument()
     await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['inbox-suggest-listing'] } }]))
+  })
+
+  it("marks Today's turnovers in the sidebar until it is opened", async () => {
+    const user = userEvent.setup()
+    const seen = ['pinned-nav', 'dashboard-redesign']
+    const server = stubApi({
+      'GET auth/me': { body: session({ permissions: ['tasks.view', 'calendar.view'], user: userWho(seen) }) },
+      'PATCH auth/profile': { body: { data: userWho([...seen, 'turnovers']) } },
+    })
+    renderWithProviders(
+      <AppLayout>
+        <p>content</p>
+      </AppLayout>,
+      { route: '/calendar' },
+    )
+
+    await user.click(await screen.findByRole('link', { name: /^Turnovers\s*New$/ }))
+
+    expect(screen.getByRole('link', { name: 'Turnovers' })).toBeInTheDocument()
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['turnovers'] } }]))
+  })
+
+  it('marks "Log a change request" until it is first used', async () => {
+    const user = userEvent.setup()
+    const server = renderBadge(<LogChangeRequest reservationId="res_1" />)
+
+    await user.click(await screen.findByRole('button', { name: /^Log a change request\s*New$/ }))
+
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['change-requests'] } }]))
   })
 
   it('says how to pin a page until the first one is pinned', async () => {

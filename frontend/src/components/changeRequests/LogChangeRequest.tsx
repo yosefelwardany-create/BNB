@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import { NewBadge } from '@/components/NewBadge'
 import { CHANGE_KINDS, type ChangeKind, type ChangeRequest } from '@/api/changeRequests'
 import { toast } from '@/lib/toast'
 
@@ -66,6 +67,7 @@ export function LogChangeRequest({
     return (
       <button type="button" className="btn btn--sm" onClick={() => { log.reset(); setOpen(true) }}>
         <Plus size={14} aria-hidden /> Log a change request
+        <NewBadge feature="change-requests" />
       </button>
     )
   }

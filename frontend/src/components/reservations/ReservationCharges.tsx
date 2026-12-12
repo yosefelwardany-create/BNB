@@ -19,6 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import { NewBadge } from '@/components/NewBadge'
 import type { MessageAttachment, Reservation } from '@/api/types'
 import {
   feeClaimsKey,
@@ -91,7 +92,9 @@ export function ReservationCharges({
   return (
     <section className="fee-claims" aria-labelledby={`fee-claims-${reservationId}`}>
       <header className="fee-claims__header">
-        <h3 id={`fee-claims-${reservationId}`}>Fees &amp; claims</h3>
+        <h3 id={`fee-claims-${reservationId}`}>
+          Fees &amp; claims <NewBadge feature="fees-and-claims" />
+        </h3>
         {mayChange && meta !== undefined && (
           <button type="button" className="btn btn--sm" onClick={() => setEditing('new')}>
             <Plus size={14} aria-hidden /> Add
