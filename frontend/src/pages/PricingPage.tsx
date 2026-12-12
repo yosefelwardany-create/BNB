@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { SlidersHorizontal, X } from 'lucide-react'
 import { ApiError, api } from '@/api/client'
@@ -75,7 +76,9 @@ import { cachePatch, nightKey, useManualPrices, type ManualPriceChange, type Man
  *  - Amounts are typed in the property's currency and sent as minor units.
  */
 export function PricingPage() {
-  const [chosen, setChosen] = useState<string | null>(null)
+  // A link from elsewhere (the calendar's month view) may name the property.
+  const [params] = useSearchParams()
+  const [chosen, setChosen] = useState<string | null>(() => params.get('property'))
   const [listingId, setListingId] = useState<string | null>(null)
   // Kept here so saving (which remounts the editor) does not reset it.
   const [span, setSpan] = useState<PreviewSpan>(14)
@@ -86,7 +89,8 @@ export function PricingPage() {
   })
 
   const list = properties.data?.data ?? []
-  const propertyId = chosen ?? list[0]?.id ?? null
+  // One named by a link counts only once it is one of this person's properties.
+  const propertyId = (chosen !== null && list.some((property) => property.id === chosen) ? chosen : null) ?? list[0]?.id ?? null
 
   const detail = useQuery({
     queryKey: ['pricing-property', propertyId, listingId],

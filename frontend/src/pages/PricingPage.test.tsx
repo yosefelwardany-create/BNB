@@ -751,3 +751,39 @@ describe('Pricing in the navigation', () => {
     expect(screen.queryByRole('link', { name: 'Pricing' })).not.toBeInTheDocument()
   })
 })
+
+describe('a link to one property', () => {
+  const OTHER = 'prop_2'
+  const list = {
+    body: {
+      data: [
+        { id: PROPERTY, name: 'Harbour Flat', currency: 'EUR', timezone: 'Europe/Lisbon', mode: 'off', floor: null },
+        { id: OTHER, name: 'Old Mill', currency: 'EUR', timezone: 'Europe/Lisbon', mode: 'off', floor: null },
+      ],
+    },
+  }
+
+  // The calendar's month view links its Pricing row to the listing's property.
+  it('opens the property the address names', async () => {
+    const page = detail()
+    const server = stub(['revenue.view'], page, {
+      'GET pricing/properties': list,
+      [`GET pricing/properties/${OTHER}`]: { body: { data: page } },
+      [`GET pricing/properties/${OTHER}/changes`]: { body: { data: [], meta: { current_page: 1, last_page: 1, per_page: 25, total: 0 } } },
+      [`GET pricing/properties/${OTHER}/preview`]: { body: { data: PREVIEW } },
+      [`GET pricing/properties/${OTHER}/draft-preview`]: { body: { data: draftPreview(page) } },
+    })
+    renderWithProviders(<PricingPage />, { route: `/pricing?property=${OTHER}` })
+
+    await waitFor(() => expect(server.callsTo('GET', `pricing/properties/${OTHER}`).length).toBeGreaterThan(0))
+    expect(server.callsTo('GET', `pricing/properties/${PROPERTY}`)).toHaveLength(0)
+  })
+
+  it('falls back to the first property for one that is not this person’s', async () => {
+    const server = stub(['revenue.view'], detail(), { 'GET pricing/properties': list })
+    renderWithProviders(<PricingPage />, { route: '/pricing?property=prop_elsewhere' })
+
+    await waitFor(() => expect(server.callsTo('GET', `pricing/properties/${PROPERTY}`).length).toBeGreaterThan(0))
+    expect(server.callsTo('GET', 'pricing/properties/prop_elsewhere')).toHaveLength(0)
+  })
+})
