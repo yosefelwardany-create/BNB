@@ -681,6 +681,8 @@ export interface Conversation {
   translation?: ThreadTranslation
   /** What the composer may attach here. With the opened thread only. */
   attachments_support?: AttachmentsSupport
+  /** List rows in the "Needs attention" queue only: why each is there. */
+  attention_reasons?: AttentionReason[]
 }
 
 /**
@@ -900,7 +902,21 @@ export interface InboxSummary {
   review_risk?: number
   /** Conversations needing a person now: the dashboard's attention card. */
   attention?: number
+  /** The inbox's "Needs attention" queue (absent from an older server). */
+  needs_attention?: number
   longest_wait_minutes: number | null
+}
+
+/**
+ * Why a thread is in the inbox's "Needs attention" queue, for its pill: a
+ * hand-over, an urgent topic, a change request, an arrival today without
+ * the code sent, or a guest waiting (with how long).
+ */
+export interface AttentionReason {
+  key: 'needs_help' | 'complaint' | 'money_claim' | 'review_risk' | 'pending_change' | 'arrival' | 'waiting'
+  label: string
+  since?: string
+  minutes?: number
 }
 
 /** One row of the dashboard's "needs immediate staff intervention" card. */
