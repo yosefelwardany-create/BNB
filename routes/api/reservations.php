@@ -105,6 +105,11 @@ Route::prefix('reservations')->name('reservations.')->group(function (): void {
 
     Route::post('{reservation}/alteration-requests/{alterationRequest}/resolve', [AlterationRequestController::class, 'resolve'])
         ->middleware(['permission:reservations.update', 'permission:messages.send'])->name('alteration-requests.resolve');
+
+    // A change the guest asked for by message, logged from the thread.
+    // Changes nothing, so reading the booking and the inbox is enough.
+    Route::post('{reservation}/alteration-requests', [AlterationRequestController::class, 'store'])
+        ->middleware(['permission:reservations.view', 'permission:messages.view'])->name('alteration-requests.store');
 });
 
 Route::prefix('calendar')->name('calendar.')->group(function (): void {
