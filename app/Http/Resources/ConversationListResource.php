@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Domain\Agents\DataObjects\AgentBrief;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Support\AttentionQueue;
 use App\Domain\Properties\Models\Property;
 use Illuminate\Http\Request;
 
@@ -68,6 +69,14 @@ class ConversationListResource extends ConversationResource
         };
 
         $row['agent'] = $property === null ? null : $this->agentOf($property);
+
+        // In the "Needs attention" view, why each thread is there, read with
+        // the rows (round 8).
+        $attention = AttentionQueue::reasonsOf($this->resource);
+
+        if ($attention !== null) {
+            $row['attention_reasons'] = $attention;
+        }
 
         unset($row['messages']);
 
