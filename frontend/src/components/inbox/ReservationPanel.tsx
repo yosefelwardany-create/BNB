@@ -89,7 +89,7 @@ function summary(reservation: StayReservation, cancellation: CancellationStandin
     )
   }
 
-  return `${parts.join(' · ')} · ${zoneLabel(zone)}`
+  return `${parts.join(' · ')} · Times in ${zoneLabel(zone)}`
 }
 
 function ReservationDetails({ reservation }: { reservation: StayReservation }) {
@@ -160,7 +160,6 @@ function ReservationDetails({ reservation }: { reservation: StayReservation }) {
         <dt>Status</dt>
         <dd>{reservation.status_label}</dd>
       </div>
-      <p className="small faint reservation-panel__zone">Times in {zoneLabel(zone)}, the property’s clock.</p>
     </dl>
   )
 }
@@ -314,5 +313,10 @@ function readOpen(key: string): boolean {
   }
   if (stored !== null) return stored !== 'folded'
 
-  return !(typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 640px)').matches)
+  // Folded to begin with on a phone and on a laptop-height screen, where the
+  // open details would take the room the conversation needs; the one line
+  // still says the status, the dates, the nights and the refund standing.
+  if (typeof window.matchMedia !== 'function') return true
+
+  return !window.matchMedia('(max-width: 640px)').matches && !window.matchMedia('(max-height: 999px)').matches
 }

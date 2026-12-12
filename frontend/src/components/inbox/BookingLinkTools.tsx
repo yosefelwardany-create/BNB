@@ -91,8 +91,9 @@ export function BookingLinkTools({
         aria-expanded={open}
         aria-controls={open ? 'booking-link-tools' : undefined}
         onClick={() => (open ? close(false) : setOpen(true))}
+        title="Copy this listing's Airbnb booking link"
       >
-        <Link2 size={14} aria-hidden /> Booking link
+        <Link2 size={14} aria-hidden /> <span className="composer-tool__text">Booking link</span>
         <NewBadge feature="inbox-booking-link" />
       </button>
       {open &&

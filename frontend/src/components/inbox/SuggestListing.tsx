@@ -48,8 +48,8 @@ export function SuggestListingNotice({
 
 export function SuggestListingButton({ onOpen }: { onOpen: () => void }) {
   return (
-    <button type="button" className="btn btn--sm btn--ghost" onClick={onOpen}>
-      <House size={14} aria-hidden /> Suggest listing
+    <button type="button" className="btn btn--sm btn--ghost" onClick={onOpen} title="Suggest another available listing">
+      <House size={14} aria-hidden /> <span className="composer-tool__text">Suggest listing</span>
       <NewBadge feature="inbox-suggest-listing" />
     </button>
   )

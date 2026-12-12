@@ -27,7 +27,8 @@
 }
 
 .reservation-panel__toggle {
-  flex: 1 1 260px;
+  /* The summary shortens before the translation switch has to wrap. */
+  flex: 1 1 120px;
   min-width: 0;
   display: inline-flex;
   align-items: center;
@@ -60,6 +61,12 @@
   display: grid;
   gap: 8px;
   padding: 6px 0 2px;
+  /* Open, the details keep to a share of the window and scroll within it,
+     so the conversation below always keeps its room and the page never
+     grows a scroll of its own. */
+  max-height: min(24vh, 220px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .reservation-panel__grid {
@@ -87,6 +94,51 @@
 .reservation-panel__stage--full { color: var(--emerald); }
 .reservation-panel__stage--partial { color: var(--amber); }
 .reservation-panel__stage--none { color: var(--text-muted); }
+
+/* ---------- The composer's tools ---------- */
+
+/* "Attach", "Booking link" and "Suggest listing" keep the composer's
+   buttons on one row: where the composer is narrow they show their icon
+   only, and keep their words for screen readers and as a tooltip. */
+.inbox__composer { container: composer / inline-size; }
+/* Narrower still (a small laptop), Schedule shows its icon only too. */
+@container composer (max-width: 519px) {
+  .composer-tool__text--narrow {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+/* A "New" label on a composer button sits on its corner, so it takes no
+   room in the row while it lasts and the row does not move when it goes. */
+.inbox__composer .btn:has(> .new-badge) { overflow: visible; }
+.inbox__composer .btn > .new-badge {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  margin: 0;
+  padding: 0 5px;
+  font-size: 9px;
+  line-height: 14px;
+  pointer-events: none;
+}
+@container composer (max-width: 719px) {
+  .composer-tool__text:not(.composer-tool__text--narrow) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
 
 /* ---------- Booking link popover ---------- */
 

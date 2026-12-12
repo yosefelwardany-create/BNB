@@ -1463,9 +1463,13 @@ export function InboxPage() {
                           type="button"
                           className={scheduling ? 'btn btn--sm' : 'btn btn--sm btn--ghost'}
                           aria-pressed={scheduling}
+                          title={scheduling ? 'Send now instead' : 'Schedule this message'}
                           onClick={() => setScheduling((on) => !on)}
                         >
-                          <CalendarClock size={14} aria-hidden /> {scheduling ? 'Send now instead' : 'Schedule'}
+                          <CalendarClock size={14} aria-hidden />{' '}
+                          <span className="composer-tool__text composer-tool__text--narrow">
+                            {scheduling ? 'Send now instead' : 'Schedule'}
+                          </span>
                         </button>
                       )}
 

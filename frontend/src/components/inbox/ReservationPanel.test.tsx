@@ -133,6 +133,25 @@ describe('ReservationPanel', () => {
     }
   })
 
+  it('opens folded on a laptop-height screen, so the conversation keeps its room, and stays open once opened', async () => {
+    const user = userEvent.setup()
+    const matchMedia = vi.fn((query: string) => ({ matches: query === '(max-height: 999px)', media: query }) as MediaQueryList)
+    vi.stubGlobal('matchMedia', matchMedia)
+    try {
+      renderPanel()
+
+      const toggle = screen.getByRole('button', { name: /Reservation/ })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+      await user.click(toggle)
+
+      expect(screen.getByText('Check-in')).toBeInTheDocument()
+      expect(localStorage.getItem('habitat.inbox.reservation-panel:usr_1')).toBe('open')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('turns translation on for this chat only, and sends nothing', async () => {
     const user = userEvent.setup()
     const { server, onTranslationChanged } = renderPanel()
