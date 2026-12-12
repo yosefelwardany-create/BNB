@@ -13,12 +13,15 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A guest's own request to change a confirmed Airbnb booking, as Channex
- * relays it (an `alteration_request` live-feed event).
+ * A request to change a booking: the guest's own Airbnb change request, as
+ * Channex relays it (an `alteration_request` live-feed event, origin
+ * `channex`), or one staff logged from a thread for any booking (origin
+ * `staff`): an early check-in, a late check-out, more guests, new dates or a
+ * price.
  *
- * Answered only by a person, in Habitat (which calls Channex's
- * `live_feed/{id}/resolve`) or on Airbnb. Never accepted or declined
- * automatically.
+ * Answered only by a person: in Habitat (which calls Channex's
+ * `live_feed/{id}/resolve` for an Airbnb one, or changes a booking Habitat
+ * owns), or on the channel. Never accepted or declined automatically.
  *
  * @property string $status
  * @property CarbonImmutable|null $requested_check_in
@@ -37,6 +40,49 @@ class ReservationAlterationRequest extends BaseModel
     public const DECLINED = 'declined';
 
     public const CANCELLED = 'cancelled';
+
+    /** Dealt with on the channel by a person; nothing was changed from here. */
+    public const HANDLED = 'handled';
+
+    public const ORIGIN_CHANNEX = 'channex';
+
+    public const ORIGIN_STAFF = 'staff';
+
+    public const KIND_DATE_CHANGE = 'date_change';
+
+    public const KIND_EXTENSION = 'extension';
+
+    public const KIND_SHORTER_STAY = 'shorter_stay';
+
+    public const KIND_EARLY_CHECK_IN = 'early_check_in';
+
+    public const KIND_LATE_CHECK_OUT = 'late_check_out';
+
+    public const KIND_GUEST_COUNT = 'guest_count';
+
+    public const KIND_PRICE = 'price';
+
+    public const KINDS = [
+        self::KIND_DATE_CHANGE => 'Date change',
+        self::KIND_EXTENSION => 'Extension',
+        self::KIND_SHORTER_STAY => 'Shorter stay',
+        self::KIND_EARLY_CHECK_IN => 'Early check-in',
+        self::KIND_LATE_CHECK_OUT => 'Late check-out',
+        self::KIND_GUEST_COUNT => 'Guest count',
+        self::KIND_PRICE => 'Price change',
+    ];
+
+    /** The channel's own figure. */
+    public const PRICE_CHANNEL = 'channel';
+
+    /** Typed by a person. */
+    public const PRICE_STAFF = 'staff';
+
+    /** Worked out here at the booked nightly rate. */
+    public const PRICE_ESTIMATED = 'estimated';
+
+    /** Nothing about the price changes. */
+    public const PRICE_UNCHANGED = 'unchanged';
 
     /** Answered here. */
     public const RESOLVED_IN_HABITAT = 'habitat';
@@ -71,6 +117,24 @@ class ReservationAlterationRequest extends BaseModel
         'resolution_source',
         'last_error',
         'payload',
+        'origin',
+        'kind',
+        'current_check_in_time',
+        'current_check_out_time',
+        'requested_check_in_time',
+        'requested_check_out_time',
+        'current_payout',
+        'requested_payout',
+        'price_source',
+        'guest_note',
+        'created_by_id',
+        'applied_at',
+        'channel_answer',
+        'metadata',
+    ];
+
+    protected $attributes = [
+        'origin' => self::ORIGIN_CHANNEX,
     ];
 
     protected function casts(): array
@@ -90,6 +154,10 @@ class ReservationAlterationRequest extends BaseModel
             'resolved_at' => 'immutable_datetime',
             'is_history' => 'boolean',
             'payload' => 'array',
+            'current_payout' => 'integer',
+            'requested_payout' => 'integer',
+            'applied_at' => 'immutable_datetime',
+            'metadata' => 'array',
         ];
     }
 
@@ -113,8 +181,18 @@ class ReservationAlterationRequest extends BaseModel
         return $this->belongsTo(User::class, 'resolved_by_id');
     }
 
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by_id');
+    }
+
     public function isPending(): bool
     {
         return $this->status === self::PENDING;
+    }
+
+    public function isStaffLogged(): bool
+    {
+        return $this->origin === self::ORIGIN_STAFF;
     }
 }

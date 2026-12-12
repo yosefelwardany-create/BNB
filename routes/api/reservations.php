@@ -127,6 +127,11 @@ Route::prefix('reservations')->name('reservations.')->group(function (): void {
         ->middleware('permission:reservations.update')->name('fee-claims.evidence.destroy');
     Route::get('{reservation}/fee-claims/{claim}/evidence/{evidence}', [ReservationFeeClaimController::class, 'showEvidence'])
         ->middleware('permission:reservations.view')->name('fee-claims.evidence.show');
+
+    // A change the guest asked for by message, logged from the thread.
+    // Changes nothing, so reading the booking and the inbox is enough.
+    Route::post('{reservation}/alteration-requests', [AlterationRequestController::class, 'store'])
+        ->middleware(['permission:reservations.view', 'permission:messages.view'])->name('alteration-requests.store');
 });
 
 Route::prefix('calendar')->name('calendar.')->group(function (): void {

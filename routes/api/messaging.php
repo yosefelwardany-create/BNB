@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\Messaging\HeldDraftController;
 use App\Http\Controllers\Api\V1\Messaging\ManualMessageController;
 use App\Http\Controllers\Api\V1\Messaging\MessageAttachmentController;
 use App\Http\Controllers\Api\V1\Messaging\MessageTemplateController;
+use App\Http\Controllers\Api\V1\Messaging\NotificationActionController;
 use App\Http\Controllers\Api\V1\Messaging\NotificationController;
 use App\Http\Controllers\Api\V1\Messaging\ReplyLearningController;
 use App\Http\Controllers\Api\V1\Messaging\ReplySuggestionController;
@@ -300,4 +301,7 @@ Route::prefix('notifications')->name('notifications.')->group(function (): void 
     Route::put('preferences', [NotificationController::class, 'updatePreferences'])->name('preferences.update');
     Route::post('read-all', [NotificationController::class, 'markAllRead'])->name('read-all');
     Route::post('{notification}/read', [NotificationController::class, 'markRead'])->name('read');
+    // What can be done about it from the bell now (a change request, a held
+    // reply). Acting goes through the thread's own endpoints.
+    Route::get('{notification}/action', [NotificationActionController::class, 'show'])->name('action');
 });

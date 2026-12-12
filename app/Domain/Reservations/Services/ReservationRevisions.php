@@ -125,6 +125,12 @@ class ReservationRevisions
             ]),
         ]);
 
+        if ($alteration !== null) {
+            // The change a person accepted has arrived: the request is applied
+            // now, not when it was accepted. Nothing is sent to anybody.
+            app(ChangeRequests::class)->channelApplied($alteration, $revision);
+        }
+
         if ($adjustment !== null) {
             // What staff proposed is what the booking became: the record says
             // so. Nothing is sent to anybody.
