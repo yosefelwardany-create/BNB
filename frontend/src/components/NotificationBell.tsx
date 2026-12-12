@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Bot, CheckCheck, CircleHelp, GraduationCap, MailCheck, TriangleAlert, X } from 'lucide-react'
+import { Bell, Bot, CalendarClock, CheckCheck, CircleHelp, GraduationCap, MailCheck, TriangleAlert, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
 import { notificationsQuery, unreadNotificationsQuery } from '@/api/queries'
 import type { AppNotification, Paginated } from '@/api/types'
 import { useAuth } from '@/lib/auth'
+// Round 8: act on a change request or a held reply from the drawer.
+import { NotificationActions } from '@/components/notifications/NotificationActions'
 
 /**
  * What happened while you were not looking.
@@ -34,6 +36,7 @@ const ICONS: Record<string, typeof Bell> = {
   // The agent pre-approved an Airbnb inquiry, or left one for a person.
   'agent.preapproved': MailCheck,
   'agent.inquiry_held': CircleHelp,
+  'reservation.alteration_request': CalendarClock,
 }
 
 export function NotificationBell() {
@@ -115,6 +118,8 @@ export function NotificationBell() {
     if (!open) return
 
     function dismiss(event: MouseEvent) {
+      // A confirmation opened from the drawer is drawn outside it.
+      if (event.target instanceof Element && event.target.closest('.dialog-backdrop') !== null) return
       if (panel.current !== null && !panel.current.contains(event.target as Node)) setOpen(false)
     }
 
@@ -199,20 +204,31 @@ export function NotificationBell() {
               const Icon = ICONS[notification.type] ?? Bell
 
               return (
-                <button
-                  key={notification.id}
-                  type="button"
-                  className={`bell__item${notification.is_read ? '' : ' bell__item--unread'}`}
-                  onClick={() => openNotification(notification)}
-                >
-                  <Icon size={16} aria-hidden className="bell__icon" />
-                  <span className="bell__text">
-                    <span className="bell__title">{notification.title}</span>
-                    {notification.body !== null && (
-                      <span className="bell__body">{notification.body}</span>
-                    )}
-                  </span>
-                </button>
+                <div key={notification.id} className="bell__entry">
+                  <button
+                    type="button"
+                    className={`bell__item${notification.is_read ? '' : ' bell__item--unread'}`}
+                    onClick={() => openNotification(notification)}
+                  >
+                    <Icon size={16} aria-hidden className="bell__icon" />
+                    <span className="bell__text">
+                      <span className="bell__title">{notification.title}</span>
+                      {notification.body !== null && (
+                        <span className="bell__body">{notification.body}</span>
+                      )}
+                    </span>
+                  </button>
+                  <NotificationActions
+                    notification={notification}
+                    onActed={() => {
+                      if (!notification.is_read) markRead.mutate(notification.id)
+                    }}
+                    onNavigate={() => {
+                      if (!notification.is_read) markRead.mutate(notification.id)
+                      setOpen(false)
+                    }}
+                  />
+                </div>
               )
             })}
           </div>
