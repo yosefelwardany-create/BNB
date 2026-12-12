@@ -15,6 +15,15 @@ use Illuminate\Support\Facades\Route;
 | them sends anything to a guest: links and suggestions go into the
 | composer, and a person sends them.
 |
+| Permissions: the conversation routes need `messages.view` and the
+| conversation's own policy (organisation and property restrictions), so a
+| restricted member reaches only their properties' threads, and "other
+| listings" searches only their properties. "Translate this chat" changes
+| how that one thread reads for everybody who reads it (the guest sees
+| nothing), so reading the thread is enough to switch it. A listing's Airbnb
+| link is read with `properties.view` and changed with `properties.update`,
+| both through the property's policy.
+|
 */
 
 Route::prefix('conversations')->name('conversations.')->group(function (): void {

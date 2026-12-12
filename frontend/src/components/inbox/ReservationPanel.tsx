@@ -16,9 +16,10 @@ import { toast } from '@/lib/toast'
  * the channel and its status, and where it stands against its cancellation
  * policy right now. Its bar also holds "Translate this chat".
  *
- * Folded or open is remembered per person in this browser. It sits above
- * the conversation and never scrolls on its own except on a very short
- * window, where it is capped so the conversation keeps its room.
+ * Folded or open is remembered per person in this browser (folded to begin
+ * with on a phone). It is the last line of the thread's header, above the
+ * conversation, and never scrolls on its own: the conversation stays the
+ * one part of the thread that does.
  */
 export function ReservationPanel({
   conversationId,
