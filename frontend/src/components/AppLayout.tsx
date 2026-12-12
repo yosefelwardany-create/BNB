@@ -282,6 +282,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       groups={groups}
       pins={pins}
       commands={commands}
+      ambient={session?.user.display?.background_animation !== false}
       header={
         <div className="topbar__org">
           {/* The account every screen below is about. For the platform owner
