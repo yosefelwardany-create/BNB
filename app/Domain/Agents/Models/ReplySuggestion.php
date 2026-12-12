@@ -43,6 +43,9 @@ class ReplySuggestion extends BaseModel
 
     public const TRIGGER_HANDED_OFF = 'handed_off';
 
+    /** What the agent saw in a photo the guest sent: a how-to, or damage handed to the team. */
+    public const TRIGGER_PHOTO = 'photo';
+
     /** How many replies are offered. */
     public const COUNT = 3;
 

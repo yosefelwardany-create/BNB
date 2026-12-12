@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Integrations\Providers\AI;
 
 use App\Domain\Integrations\Contracts\AIProviderInterface;
+use App\Domain\Integrations\Contracts\ReadsAttachments;
+use App\Domain\Integrations\DataObjects\AIAttachment;
+use App\Domain\Integrations\DataObjects\AIAttachmentReading;
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AICompletion;
 use App\Domain\Integrations\DataObjects\AILearningContext;
@@ -26,7 +29,7 @@ use Illuminate\Support\Str;
  * `isLive()` is false and the UI labels its output accordingly, so a manager
  * always knows they are looking at local heuristics rather than a model.
  */
-class EchoAIProvider implements AIProviderInterface
+class EchoAIProvider implements AIProviderInterface, ReadsAttachments
 {
     /** @var array<string, list<string>> */
     private const URGENCY_KEYWORDS = [
@@ -116,6 +119,12 @@ class EchoAIProvider implements AIProviderInterface
 
         if ($instruction !== null && trim($instruction) !== '') {
             $body .= "\n\n(Drafted with the instruction: ".trim($instruction).')';
+        }
+
+        // Keywords cannot see. Said on the draft a person reads, rather than
+        // a reply that sounds as if somebody looked at the photo.
+        if ($context->attachments !== []) {
+            $body .= "\n\n(".self::notSeen($context->attachments).')';
         }
 
         return new AICompletion(
@@ -260,6 +269,29 @@ class EchoAIProvider implements AIProviderInterface
             model: 'heuristic-v1',
             note: 'No language model is configured, so only simple pattern notes were drawn from staff replies.',
         );
+    }
+
+    /**
+     * Declined, honestly: nothing here can look at a picture or read a file,
+     * and a description of one nobody looked at would be invented.
+     */
+    public function readAttachment(AIAttachment $file, array $hints = []): AIAttachmentReading
+    {
+        return AIAttachmentReading::notRead($this->key(), self::notSeen([$file]));
+    }
+
+    /**
+     * @param  list<AIAttachment>  $files
+     */
+    private static function notSeen(array $files): string
+    {
+        $photos = array_filter($files, static fn (AIAttachment $file): bool => $file->noun() === 'photo');
+
+        return match (true) {
+            count($files) === 1 => sprintf('No vision-capable AI is configured, so the %s was not read.', $files[0]->noun()),
+            count($photos) === count($files) => 'No vision-capable AI is configured, so the photos were not read.',
+            default => 'No vision-capable AI is configured, so the photos and files were not read.',
+        };
     }
 
     private function classifyText(string $text): AIClassification

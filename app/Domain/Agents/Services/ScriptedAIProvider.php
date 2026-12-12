@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Agents\Services;
 
 use App\Domain\Integrations\Contracts\AIProviderInterface;
+use App\Domain\Integrations\Contracts\ReadsAttachments;
+use App\Domain\Integrations\DataObjects\AIAttachment;
+use App\Domain\Integrations\DataObjects\AIAttachmentReading;
 use App\Domain\Integrations\DataObjects\AIClassification;
 use App\Domain\Integrations\DataObjects\AICompletion;
 use App\Domain\Integrations\DataObjects\AILearningContext;
@@ -31,7 +34,7 @@ use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
  * It also records the context it was handed, which is how the important
  * assertion in this feature is written: *the prompt did not contain the secret.*
  */
-class ScriptedAIProvider implements AIProviderInterface
+class ScriptedAIProvider implements AIProviderInterface, ReadsAttachments
 {
     /** @var list<AIMessageContext> */
     public array $seen = [];
@@ -86,6 +89,18 @@ class ScriptedAIProvider implements AIProviderInterface
      * @var list<array{text: string, target: string, source: string|null}>
      */
     public array $repliesTranslated = [];
+
+    /**
+     * Every photo or file handed over to be read, with its hints, so a test
+     * can see the bytes went and count the calls.
+     *
+     * @var list<array{file: AIAttachment, hints: array<string, mixed>}>
+     */
+    public array $filesRead = [];
+
+    private ?AIAttachmentReading $reading = null;
+
+    private ?string $readingRefusal = null;
 
     public function __construct(
         private string $reply = 'Scripted reply.',
@@ -168,6 +183,62 @@ class ScriptedAIProvider implements AIProviderInterface
         $this->translationRefusal = $message;
 
         return $this;
+    }
+
+    /**
+     * What every photo or file is said to show.
+     *
+     * @param  list<string>  $keywords
+     */
+    public function readsAs(
+        string $category,
+        string $subject,
+        float $confidence = 0.9,
+        string $summary = 'A scripted reading of the photo.',
+        array $keywords = [],
+        ?string $extractedText = null,
+    ): self {
+        $this->reading = new AIAttachmentReading(
+            read: true,
+            summary: $summary,
+            category: $category,
+            subject: $subject,
+            keywords: $keywords,
+            extractedText: $extractedText,
+            confidence: $confidence,
+            provider: $this->key(),
+        );
+        $this->readingRefusal = null;
+
+        return $this;
+    }
+
+    /** Fail a reading the way an unreachable model does. */
+    public function refuseReading(string $message = 'The model could not be reached.'): self
+    {
+        $this->readingRefusal = $message;
+
+        return $this;
+    }
+
+    public function readAttachment(AIAttachment $file, array $hints = []): AIAttachmentReading
+    {
+        $this->filesRead[] = ['file' => $file, 'hints' => $hints];
+
+        if ($this->readingRefusal !== null) {
+            throw new AIProviderUnavailableException($this->readingRefusal);
+        }
+
+        if (! $this->live) {
+            return AIAttachmentReading::notRead($this->key(), 'Scripted as not live, so the photo was not read.');
+        }
+
+        return $this->reading ?? new AIAttachmentReading(
+            read: true,
+            summary: 'A scripted reading of the photo.',
+            provider: $this->key(),
+            confidence: 0.5,
+        );
     }
 
     public function lastInstruction(): string
