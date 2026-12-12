@@ -36,7 +36,10 @@ final class PropertyLocations
             ->when($restricted !== null, fn (Builder $q) => $q->whereIn('id', $restricted ?? []))
             ->toBase()
             ->selectRaw("lower(trim(coalesce(city, ''))) as city_key")
-            ->selectRaw("min(nullif(trim(city), '')) as city")
+            // One spelling for the group: compared byte by byte, so a
+            // capitalised "Lisbon" wins over "lisbon" whatever the
+            // database's own collation would put first.
+            ->selectRaw("min(nullif(trim(city), '') collate \"C\") as city")
             ->selectRaw('timezone')
             ->selectRaw('count(*) as properties')
             ->selectRaw('avg(latitude) as latitude')
