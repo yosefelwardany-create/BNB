@@ -11,10 +11,11 @@ import { useAuth } from '@/lib/auth'
  * them, and the ones staff logged from a thread.
  *
  * In a thread, each waiting request is one folded card (a line, Accept,
- * Decline, Details), so the conversation keeps its room; a request from
- * before go-live is history and never shown there. On the booking, waiting
- * requests open, the answered ones as a line each, and "Log a change
- * request".
+ * Decline, Details), so the conversation keeps its room, and one accepted on
+ * Airbnb stays, without buttons, until Airbnb's updated booking arrives; a
+ * request from before go-live is history and never shown there. On the
+ * booking, waiting requests open, the answered ones as a line each, and "Log
+ * a change request".
  *
  * Nothing is answered without a person: every answer asks first. See
  * {@link ChangeRequestCard} for how each is answered.
@@ -56,11 +57,14 @@ export function AlterationRequests({
   const waiting = requests.filter((request) => request.is_pending && !request.is_history)
 
   if (variant === 'thread') {
-    if (waiting.length === 0) return null
+    // Accepted on Airbnb but not yet changed there: kept in sight, without
+    // buttons, until Airbnb's updated booking arrives.
+    const shown = requests.filter((request) => waiting.includes(request) || request.outcome.state === 'waiting_for_channel')
+    if (shown.length === 0) return null
 
     return (
       <div className="stack change-requests change-requests--thread" aria-label="The guest's change requests">
-        {waiting.map((request) => (
+        {shown.map((request) => (
           <ChangeRequestCard key={request.id} request={request} reservationId={reservationId} canAnswer={canAnswer} />
         ))}
       </div>

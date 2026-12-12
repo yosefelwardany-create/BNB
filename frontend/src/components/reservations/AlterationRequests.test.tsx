@@ -231,6 +231,24 @@ describe('a change request in the thread', () => {
     expect(screen.queryByRole('region', { name: "Guest's change request" })).not.toBeInTheDocument()
   })
 
+  it('keeps an acceptance in sight, without buttons, until Airbnb’s updated booking arrives', async () => {
+    renderRequests([
+      alterationRequest({
+        status: 'accepted',
+        status_label: 'Accepted',
+        is_pending: false,
+        decision: { ...alterationRequest().decision, route: 'none', can_accept: false, can_decline: false },
+        outcome: { state: 'waiting_for_channel', text: "Accepted on Airbnb by Quinn Staffer — waiting for Airbnb's updated booking.", turnover: null },
+      }),
+    ])
+
+    const card = await screen.findByRole('region', { name: "Guest's change request" })
+    expect(within(card).getByText('Waiting for Airbnb')).toBeInTheDocument()
+    expect(within(card).getByText("Accepted on Airbnb by Quinn Staffer — waiting for Airbnb's updated booking.")).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument()
+    expect(within(card).queryByText(/applied/i)).not.toBeInTheDocument()
+  })
+
   it('leaves the thread alone when the requests cannot be read', async () => {
     const server = stubApi({
       'GET auth/me': { body: session({ permissions: ['reservations.view'] }) },

@@ -102,7 +102,12 @@ export function ChangeRequestCard({
         {pending && blocking.length > 0 && <Chip label="Collides" colour="rose" />}
         {pending && blocking.length === 0 && warnings.length > 0 && <Chip label="Tight turnover" colour="amber" />}
         {pending && decision.route === 'manual' && <Chip label={`Change it on ${decision.channel}`} colour="slate" />}
-        {!pending && <Chip label={request.status_label} colour={statusColour(request)} />}
+        {!pending && (
+          <Chip
+            label={request.outcome.state === 'waiting_for_channel' ? `Waiting for ${decisionChannel(request)}` : request.status_label}
+            colour={statusColour(request)}
+          />
+        )}
 
         <div className="change-card__actions">
           {answerable && decision.can_accept && (
@@ -197,6 +202,11 @@ export function ChangeRequestCard({
         )}
     </section>
   )
+}
+
+/** Whose updated booking an accepted request waits for. */
+function decisionChannel(request: ChangeRequest): string {
+  return request.origin === 'channex' ? 'Airbnb' : 'the channel'
 }
 
 function statusColour(request: ChangeRequest): string {
