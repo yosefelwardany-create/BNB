@@ -77,6 +77,7 @@ use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Reservations\Models\ReservationAdjustment;
 use App\Domain\Reservations\Models\ReservationAlterationRequest;
 use App\Domain\Reservations\Models\ReservationCharge;
+use App\Domain\Reservations\Models\ReservationFeeClaim;
 use App\Domain\Reservations\Models\ReservationGuest;
 use App\Domain\Reservations\Models\ReservationNight;
 use App\Domain\Reservations\Models\ReservationRevision;
@@ -191,6 +192,7 @@ return [
     'reservation_adjustment' => ReservationAdjustment::class,
     'reservation_alteration_request' => ReservationAlterationRequest::class,
     'reservation_revision' => ReservationRevision::class,
+    'reservation_fee_claim' => ReservationFeeClaim::class,
 
     // Channels
     'channel_account' => ChannelAccount::class,
