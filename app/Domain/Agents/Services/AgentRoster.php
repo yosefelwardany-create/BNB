@@ -7,11 +7,14 @@ namespace App\Domain\Agents\Services;
 use App\Domain\Agents\DataObjects\AgentBrief;
 use App\Domain\Agents\Enums\AgentCapability;
 use App\Domain\Agents\Models\AgentLearningProposal;
+use App\Domain\Agents\Models\AgentLearningSetting;
+use App\Domain\Channels\Services\InquiryAutoApproval;
 use App\Domain\Integrations\Registries\AIProviderRegistry;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Properties\Enums\PropertyStatus;
 use App\Domain\Properties\Models\Property;
+use App\Domain\Reviews\Models\ReviewReplySetting;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -21,9 +24,11 @@ use Illuminate\Support\Str;
  * Every agent somebody may see, as the hub's cards need them.
  *
  * One card per property: its face, its name, whether it is on, who answers for
- * it, and what about it is waiting on a person. Built from three queries however
- * many properties there are — the properties, the hand-offs, the knowledge
- * approvals, and nothing per card — because this is the first thing the Agents
+ * it, what about it is waiting on a person, and how its other switches are set
+ * (inquiry pre-approval, learning, review replies). Built from a fixed handful
+ * of queries however many properties there are — the properties, the
+ * hand-offs, the knowledge approvals, the channels, the learning and review
+ * settings, and nothing per card — because this is the first thing the Agents
  * page loads and a portfolio of forty flats must not mean forty round trips.
  */
 class AgentRoster
@@ -42,7 +47,10 @@ class AgentRoster
     /** @var array<string, string> Provider names, looked up once per key. */
     private array $providerNames = [];
 
-    public function __construct(private readonly AIProviderRegistry $providers) {}
+    public function __construct(
+        private readonly AIProviderRegistry $providers,
+        private readonly InquiryAutoApproval $preapproval,
+    ) {}
 
     /**
      * @param  list<string>|null  $restricted  The member's property restriction, null for none.
@@ -67,7 +75,14 @@ class AgentRoster
         $handoffs = $this->handoffs($ids);
         $approvals = $this->approvals($ids);
 
-        return $properties->map(function (Property $property) use ($handoffs, $approvals, $withThreads): array {
+        // The other switches the multi-select bar offers, read once for every
+        // card: what each is set to now, so a confirmation can say what will
+        // change.
+        $preapprovalUnsupported = $this->preapproval->unsupportedForMany($properties);
+        $learning = AgentLearningSetting::query()->whereIn('property_id', $ids)->pluck('enabled', 'property_id');
+        $reviewModes = ReviewReplySetting::query()->whereIn('property_id', $ids)->pluck('mode', 'property_id');
+
+        return $properties->map(function (Property $property) use ($handoffs, $approvals, $withThreads, $preapprovalUnsupported, $learning, $reviewModes): array {
             $brief = AgentBrief::fromSettings($property->settings);
             $threads = $handoffs->get($property->getKey(), collect());
 
@@ -105,6 +120,13 @@ class AgentRoster
                 'provider' => $this->provider($brief),
                 'status' => self::status($brief, $waiting),
                 'notable' => $notable,
+                'inquiry_preapproval' => [
+                    'enabled' => $this->preapproval->enabledFor($property),
+                    'supported' => ($preapprovalUnsupported[$property->getKey()] ?? null) === null,
+                    'unsupported_reason' => $preapprovalUnsupported[$property->getKey()] ?? null,
+                ],
+                'learning' => ['enabled' => (bool) ($learning[$property->getKey()] ?? false)],
+                'review_replies' => ['mode' => (string) ($reviewModes[$property->getKey()] ?? ReviewReplySetting::OFF)],
             ];
         })->values()->all();
     }

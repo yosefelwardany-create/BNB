@@ -6,19 +6,23 @@ import { Check, CircleCheck, CircleX, MessageCircle, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import type {
   AgentApprovalItem,
+  AgentBulkSetting,
   AgentHubEntry,
   AgentNotableBlock,
   AgentSwitchKey,
   AgentSwitchResult,
   AgentThreadItem,
+  ReviewReplyMode,
 } from '@/api/types'
 import { AgentAvatar } from '@/components/AgentAvatar'
+import { AgentGroupBar } from '@/components/AgentGroups'
 import {
   STATUS,
   agentName,
   invalidateAgents,
   needsHelpLink,
   sectionLink,
+  setReviewReplies,
   switchAgents,
   threadLink,
   waitingCount,
@@ -36,7 +40,9 @@ import { formatCompact } from '@/lib/datetime'
  *
  * Choosing a card puts that agent on the stage below. Selecting several turns
  * the cards into checkboxes and offers the common switches for all of them at
- * once, with every agent's answer reported separately.
+ * once, with every agent's answer reported separately. A saved group, or
+ * "All agents", picks several in one click; picking changes nothing until a
+ * switch is pressed and its dialog answered.
  */
 export function AgentRoster({
   agents,
@@ -45,6 +51,7 @@ export function AgentRoster({
   mayConfigure,
   inboxItemsVisible,
   switches,
+  settings,
 }: {
   agents: AgentHubEntry[]
   selectedId: string | null
@@ -52,12 +59,21 @@ export function AgentRoster({
   mayConfigure: boolean
   inboxItemsVisible: boolean
   switches: { key: AgentSwitchKey; label: string }[]
+  /** Every setting the bar offers, with whether this person may use it. */
+  settings?: AgentBulkSetting[]
 }) {
   const [selecting, setSelecting] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const [setting, setSetting] = useState<AgentSwitchKey>(switches[0]?.key ?? 'enabled')
-  const [asking, setAsking] = useState<boolean | null>(null)
+  const [asking, setAsking] = useState<Change | null>(null)
   const settingId = useId()
+  const whyId = useId()
+
+  // An older server names only the two switches; they were always allowed here.
+  const options: AgentBulkSetting[] =
+    settings ?? switches.map((option) => ({ ...option, kind: 'switch', allowed: true, why_not: null }))
+  const current = options.find((option) => option.key === setting) ?? options[0]
+  const allowed = current?.allowed ?? false
 
   const waiting = agents.filter((agent) => waitingCount(agent) > 0).length
   const live = agents.filter((agent) => agent.status === 'on').length
@@ -135,32 +151,51 @@ export function AgentRoster({
           <select
             id={settingId}
             className="agent-bulk__setting"
-            value={setting}
+            value={current?.key ?? setting}
+            aria-describedby={allowed ? undefined : whyId}
             onChange={(event) => setSetting(event.target.value as AgentSwitchKey)}
           >
-            {switches.map((option) => (
+            {options.map((option) => (
               <option key={option.key} value={option.key}>
                 {option.label}
               </option>
             ))}
           </select>
-          <div className="row">
-            <button
-              type="button"
-              className="btn btn--sm btn--primary"
-              disabled={chosen.length === 0}
-              onClick={() => setAsking(true)}
-            >
-              Turn on
-            </button>
-            <button
-              type="button"
-              className="btn btn--sm"
-              disabled={chosen.length === 0}
-              onClick={() => setAsking(false)}
-            >
-              Turn off
-            </button>
+          <div className="row wrap">
+            {current?.kind === 'mode' ? (
+              (current.modes ?? []).map((mode) => (
+                <button
+                  key={mode.key}
+                  type="button"
+                  className={`btn btn--sm${mode.key === 'off' ? '' : ' btn--primary'}`}
+                  aria-label={`Set ${current.label.toLowerCase()} to ${mode.label}`}
+                  disabled={chosen.length === 0 || !allowed}
+                  onClick={() => setAsking({ value: mode.key !== 'off', mode: mode.key, modeLabel: mode.label })}
+                >
+                  {mode.label}
+                  {mode.key === 'automatic' && '…'}
+                </button>
+              ))
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn--sm btn--primary"
+                  disabled={chosen.length === 0 || !allowed}
+                  onClick={() => setAsking({ value: true })}
+                >
+                  Turn on
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  disabled={chosen.length === 0 || !allowed}
+                  onClick={() => setAsking({ value: false })}
+                >
+                  Turn off
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="btn btn--sm btn--ghost"
@@ -172,15 +207,21 @@ export function AgentRoster({
               Finish selecting
             </button>
           </div>
+          {!allowed && current?.why_not != null && (
+            <p id={whyId} className="agent-bulk__why small">
+              {current.why_not}
+            </p>
+          )}
+          <AgentGroupBar agents={agents} picked={chosen.map((agent) => agent.property_id)} onPick={setPicked} />
         </div>
       )}
 
-      {asking !== null && (
+      {asking !== null && current !== undefined && (
         <SwitchDialog
           agents={chosen}
-          setting={setting}
-          label={switches.find((option) => option.key === setting)?.label ?? setting}
-          value={asking}
+          setting={current.key}
+          label={current.label}
+          change={asking}
           onClose={() => setAsking(null)}
         />
       )}
@@ -564,7 +605,9 @@ function ApprovalList({ block, propertyId }: { block: AgentNotableBlock<AgentApp
  * reads like a form label rather than a decision somebody is making about
  * twenty flats.
  */
-function question(setting: AgentSwitchKey, label: string, value: boolean, count: string) {
+function question(setting: AgentSwitchKey, label: string, change: Change, count: string) {
+  const value = change.value
+
   if (setting === 'enabled') {
     return value
       ? {
@@ -589,34 +632,135 @@ function question(setting: AgentSwitchKey, label: string, value: boolean, count:
         }
   }
 
+  if (setting === 'inquiry_preapproval') {
+    return value
+      ? {
+          title: `Let ${count} pre-approve inquiries?`,
+          body: 'Each one then pre-approves a new Airbnb inquiry that comes through Channex when every night asked about is free in Habitat’s calendar and the stay fits the room’s minimum and maximum. A pre-approval lets the guest book at the listed price and cannot be undone from Habitat. Inquiries from before now are left alone. An agent that is off, or whose inquiries do not come through Channex (Hostex cannot pre-approve), is left as it is, and you will see why.',
+        }
+      : {
+          title: `Stop ${count} pre-approving inquiries?`,
+          body: 'New Airbnb inquiries wait for a person again.',
+        }
+  }
+
+  if (setting === 'learning') {
+    return value
+      ? {
+          title: `Turn learning on for ${count}?`,
+          body: 'Each one then reads its finished conversations on its own schedule and proposes what to add to its knowledge. Nothing is added until a person approves it.',
+        }
+      : {
+          title: `Turn learning off for ${count}?`,
+          body: 'They stop looking for new things to learn. Proposals already waiting stay where they are.',
+        }
+  }
+
+  if (setting === 'review_replies' && change.mode !== undefined) {
+    const mode = change.modeLabel ?? change.mode
+    const body: Record<ReviewReplyMode, string> = {
+      off: 'The bot stops writing replies to new reviews for these properties. Replies already posted stay as they are.',
+      draft: 'The bot drafts a reply to each new review for a person to read and post. Nothing is posted on its own.',
+      automatic:
+        'The bot then posts its reply to new reviews on its own, in public, wherever nothing about the stay looks wrong; anything else still waits for a person.',
+    }
+
+    return { title: `Set review replies to ${mode} for ${count}?`, body: body[change.mode] }
+  }
+
   return { title: `Turn ${label.toLowerCase()} ${value ? 'on' : 'off'} for ${count}?`, body: '' }
+}
+
+/** What the bar is about to do: a switch on or off, or a review-reply mode. */
+interface Change {
+  value: boolean
+  mode?: ReviewReplyMode
+  modeLabel?: string
+}
+
+const MODE_LABEL: Record<ReviewReplyMode, string> = { off: 'Off', draft: 'Draft', automatic: 'Automatic' }
+
+/** How an agent has this setting now, where the roster says. */
+function currentState(agent: AgentHubEntry, setting: AgentSwitchKey): string | null {
+  const word = (on: boolean | undefined) => (on === undefined ? null : on ? 'on' : 'off')
+
+  switch (setting) {
+    case 'enabled':
+      return word(agent.enabled)
+    case 'automatic_guest_replies':
+      return word(agent.automatic_replies)
+    case 'inquiry_preapproval':
+      return word(agent.inquiry_preapproval?.enabled)
+    case 'learning':
+      return word(agent.learning?.enabled)
+    case 'review_replies':
+      return agent.review_replies === undefined ? null : MODE_LABEL[agent.review_replies.mode].toLowerCase()
+  }
+}
+
+/**
+ * Per agent, before anything is sent: what it is now and what it will be,
+ * or why it will be left alone where that is already plain.
+ */
+function preview(agent: AgentHubEntry, setting: AgentSwitchKey, change: Change): { text: string; held: boolean } | null {
+  if (setting === 'inquiry_preapproval' && change.value) {
+    const state = agent.inquiry_preapproval
+
+    if (state !== undefined && !state.supported) {
+      return { text: `Will be left as it is: ${state.unsupported_reason ?? 'not available for this property.'}`, held: true }
+    }
+
+    if (!agent.enabled && state?.enabled !== true) {
+      return { text: 'Will be left as it is: the agent is off.', held: true }
+    }
+  }
+
+  const now = currentState(agent, setting)
+  if (now === null) return null
+
+  const next = change.mode !== undefined ? MODE_LABEL[change.mode].toLowerCase() : change.value ? 'on' : 'off'
+
+  return now === next
+    ? { text: `Already ${next}.`, held: false }
+    : { text: `Now ${now}, will be ${next}.`, held: false }
 }
 
 function SwitchDialog({
   agents,
   setting,
   label,
-  value,
+  change,
   onClose,
 }: {
   agents: AgentHubEntry[]
   setting: AgentSwitchKey
   label: string
-  value: boolean
+  change: Change
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
   const titleId = useId()
   const cancel = useRef<HTMLButtonElement>(null)
   const close = useRef<HTMLButtonElement>(null)
+  const [understood, setUnderstood] = useState(false)
   const ids = agents.map((agent) => agent.property_id)
   const count = `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}`
-  const { title, body } = question(setting, label, value, count)
+  const { title, body } = question(setting, label, change, count)
+  const value = change.value
+
+  // Automatic review replies post in public: a second, explicit yes.
+  const needsSecondYes = change.mode === 'automatic'
 
   const apply = useMutation({
-    mutationFn: () => switchAgents(ids, setting, value),
+    mutationFn: () =>
+      change.mode !== undefined
+        ? setReviewReplies(ids, change.mode, needsSecondYes && understood)
+        : switchAgents(ids, setting, value),
     onSuccess: () => invalidateAgents(queryClient, ids),
   })
+
+  const verb =
+    change.mode !== undefined ? `Set to ${change.modeLabel ?? change.mode}` : `Turn ${value ? 'on' : 'off'}`
 
   useEffect(() => {
     // The safe choice has the focus: a stray Enter cancels rather than
@@ -658,7 +802,7 @@ function SwitchDialog({
       >
         <header className="dialog__header row row--between">
           <div>
-            <h2 id={titleId}>{results === null ? title : outcomeTitle(results, value)}</h2>
+            <h2 id={titleId}>{results === null ? title : outcomeTitle(results, change)}</h2>
             {results === null && body !== '' && <p className="small muted">{body}</p>}
           </div>
           <button
@@ -681,17 +825,22 @@ function SwitchDialog({
 
           {results === null ? (
             <ul className="agent-switch-dialog__list" aria-label="Agents that will change">
-              {agents.map((agent) => (
-                <li key={agent.property_id} className="agent-switch-dialog__row">
-                  <span className="agent-switch-dialog__face">
-                    <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={28} />
-                  </span>
-                  <span className="agent-switch-dialog__who">
-                    <strong>{agentName(agent)}</strong>
-                    <span className="small faint">{agent.property.name}</span>
-                  </span>
-                </li>
-              ))}
+              {agents.map((agent) => {
+                const what = preview(agent, setting, change)
+
+                return (
+                  <li key={agent.property_id} className={`agent-switch-dialog__row${what?.held ? ' is-held' : ''}`}>
+                    <span className="agent-switch-dialog__face">
+                      <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={28} />
+                    </span>
+                    <span className="agent-switch-dialog__who">
+                      <strong>{agentName(agent)}</strong>
+                      <span className="small faint">{agent.property.name}</span>
+                      {what !== null && <span className="small agent-switch-dialog__change">{what.text}</span>}
+                    </span>
+                  </li>
+                )
+              })}
             </ul>
           ) : (
             <ul className="agent-switch-dialog__list" aria-label="What happened">
@@ -700,10 +849,24 @@ function SwitchDialog({
                   key={result.property_id}
                   result={result}
                   agent={agents.find((agent) => agent.property_id === result.property_id)}
-                  value={value}
+                  change={change}
                 />
               ))}
             </ul>
+          )}
+
+          {results === null && needsSecondYes && (
+            <label className="agent-switch-dialog__confirm">
+              <input
+                type="checkbox"
+                checked={understood}
+                onChange={(event) => setUnderstood(event.target.checked)}
+              />
+              <span className="small">
+                I understand these agents will post replies to reviews in public without a person reading them
+                first.
+              </span>
+            </label>
           )}
 
           <div className="row row--between">
@@ -715,10 +878,10 @@ function SwitchDialog({
                 <button
                   type="button"
                   className="btn btn--primary"
-                  disabled={apply.isPending || agents.length === 0}
+                  disabled={apply.isPending || agents.length === 0 || (needsSecondYes && !understood)}
                   onClick={() => apply.mutate()}
                 >
-                  {apply.isPending ? 'Changing…' : `Turn ${value ? 'on' : 'off'} for ${count}`}
+                  {apply.isPending ? 'Changing…' : `${verb} for ${count}`}
                 </button>
               </>
             ) : (
@@ -734,24 +897,24 @@ function SwitchDialog({
   )
 }
 
-function outcomeTitle(results: AgentSwitchResult[], value: boolean): string {
+function outcomeTitle(results: AgentSwitchResult[], change: Change): string {
   const done = results.filter((result) => result.ok).length
-  const word = value ? 'on' : 'off'
+  const verb = change.mode !== undefined ? `Set to ${change.modeLabel ?? change.mode}` : `Turned ${change.value ? 'on' : 'off'}`
 
-  return done === results.length
-    ? `Turned ${word} for all ${results.length}`
-    : `Turned ${word} for ${done} of ${results.length}`
+  return done === results.length ? `${verb} for all ${results.length}` : `${verb} for ${done} of ${results.length}`
 }
 
 function ResultRow({
   result,
   agent,
-  value,
+  change,
 }: {
   result: AgentSwitchResult
   agent: AgentHubEntry | undefined
-  value: boolean
+  change: Change
 }) {
+  const done = change.mode !== undefined ? `Set to ${change.modeLabel ?? change.mode}.` : `Turned ${change.value ? 'on' : 'off'}.`
+
   return (
     <li className={`agent-switch-dialog__row ${result.ok ? 'is-ok' : 'is-refused'}`}>
       <span className="agent-switch-dialog__mark" aria-hidden="true">
@@ -763,7 +926,7 @@ function ResultRow({
         <span className="small">
           {result.ok
             ? result.changed
-              ? `Turned ${value ? 'on' : 'off'}.`
+              ? done
               : (result.reason ?? 'Already like that.')
             : `Left as it was: ${result.reason ?? 'refused.'}`}
         </span>

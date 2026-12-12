@@ -48,6 +48,7 @@ class PropertyDocument extends BaseModel
         'organization_id', 'property_id', 'kind', 'title', 'url',
         'content', 'content_bytes', 'was_truncated', 'content_hash',
         'is_guest_safe', 'status', 'failure', 'fetched_at', 'checked_at',
+        'sync_requested_at', 'sync_requested_by_id',
     ];
 
     protected $attributes = [
@@ -66,6 +67,7 @@ class PropertyDocument extends BaseModel
             'content_bytes' => 'integer',
             'fetched_at' => 'immutable_datetime',
             'checked_at' => 'immutable_datetime',
+            'sync_requested_at' => 'immutable_datetime',
         ];
     }
 
@@ -82,6 +84,17 @@ class PropertyDocument extends BaseModel
         return $this->status === self::STATUS_OK
             && is_string($this->content)
             && trim($this->content) !== '';
+    }
+
+    /**
+     * Whether somebody asked for this to be read again and it has not been
+     * checked since. The fetch stamps `checked_at` whatever it finds, so this
+     * clears on success and on failure alike.
+     */
+    public function isSyncing(): bool
+    {
+        return $this->sync_requested_at !== null
+            && ($this->checked_at === null || $this->checked_at->lessThan($this->sync_requested_at));
     }
 
     /**

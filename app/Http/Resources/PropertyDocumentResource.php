@@ -48,6 +48,10 @@ class PropertyDocumentResource extends JsonResource
 
             'fetched_at' => $document->fetched_at?->toIso8601String(),
             'checked_at' => $document->checked_at?->toIso8601String(),
+            // "Sync knowledge now": when it was last asked for, and whether
+            // the fetch has yet to check the document since.
+            'sync_requested_at' => $document->sync_requested_at?->toIso8601String(),
+            'is_syncing' => $document->isSyncing(),
 
             /*
              * Whether this document contains the property's own secrets.

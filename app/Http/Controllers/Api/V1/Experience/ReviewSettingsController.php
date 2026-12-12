@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Experience;
 
-use App\Domain\Audit\Services\AuditLogger;
 use App\Domain\Channels\Models\ChannelAccount;
 use App\Domain\Channels\Models\ChannelListing;
 use App\Domain\Integrations\Contracts\ChannelAdapterInterface;
@@ -16,6 +15,7 @@ use App\Domain\Reviews\Models\Review;
 use App\Domain\Reviews\Models\ReviewPreference;
 use App\Domain\Reviews\Models\ReviewReplySetting;
 use App\Domain\Reviews\Services\ReviewAutoReplies;
+use App\Domain\Reviews\Services\ReviewReplyModes;
 use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -88,7 +88,7 @@ class ReviewSettingsController extends Controller
     /**
      * Off, Draft for approval or Automatic, for one property.
      */
-    public function replyMode(Request $request, Property $property, AuditLogger $audit): JsonResponse
+    public function replyMode(Request $request, Property $property, ReviewReplyModes $modes): JsonResponse
     {
         $this->authorize('view', $property);
 
@@ -96,17 +96,9 @@ class ReviewSettingsController extends Controller
             'mode' => ['required', Rule::in(ReviewReplySetting::MODES)],
         ]);
 
-        $previous = ReviewReplySetting::modeFor($property->getKey());
-        ReviewReplySetting::choose($property, $data['mode'], $this->currentUser()->getKey());
-
-        if ($previous !== $data['mode']) {
-            $audit->record(
-                action: 'review.reply_mode_changed',
-                subject: $property,
-                description: sprintf('Review replies for %s set to %s.', $property->name, $this->modeLabel($data['mode'])),
-                context: ['from' => $previous, 'to' => $data['mode']],
-            );
-        }
+        // The same road the Agents page's switch takes, so the stamp and the
+        // audit row cannot differ between them.
+        $modes->choose($property, $data['mode'], $this->currentUser());
 
         return response()->json(['data' => $this->settings()]);
     }
@@ -201,14 +193,5 @@ class ReviewSettingsController extends Controller
                 ImportChannelReviews::dispatch($account->getKey());
             }
         }
-    }
-
-    private function modeLabel(string $mode): string
-    {
-        return match ($mode) {
-            ReviewReplySetting::DRAFT => 'Draft for approval',
-            ReviewReplySetting::AUTOMATIC => 'Automatic',
-            default => 'Off',
-        };
     }
 }

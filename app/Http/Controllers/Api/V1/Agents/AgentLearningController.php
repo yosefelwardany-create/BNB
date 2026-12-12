@@ -266,6 +266,9 @@ class AgentLearningController extends Controller
             'rejection_reason' => $row->rejection_reason,
             'decided_by' => $this->name($row->decidedBy),
             'decided_at' => $row->decided_at?->toIso8601String(),
+            // The knowledge-base entry an approval wrote, so the screen can
+            // offer to add that same entry to other agents.
+            'applied_entry_id' => $row->applied_entry_id,
             'expires_at' => $row->expires_at?->toIso8601String(),
             'created_at' => $row->created_at?->toIso8601String(),
         ];

@@ -151,6 +151,48 @@ class InquiryAutoApproval
             ->pluck('channel_accounts.channel')
             ->all();
 
+        return $this->unsupportedOn($property, $channels);
+    }
+
+    /**
+     * {@see unsupported()} for many properties in one query, for a screen
+     * that lists every agent.
+     *
+     * @param  iterable<Property>  $properties
+     * @return array<string, string|null> property id => why not, or null
+     */
+    public function unsupportedForMany(iterable $properties): array
+    {
+        $byId = [];
+        foreach ($properties as $property) {
+            $byId[$property->getKey()] = $property;
+        }
+
+        if ($byId === []) {
+            return [];
+        }
+
+        $channels = ChannelListing::query()
+            ->whereIn('channel_listings.property_id', array_keys($byId))
+            ->join('channel_accounts', 'channel_accounts.id', '=', 'channel_listings.channel_account_id')
+            ->distinct()
+            ->get(['channel_listings.property_id', 'channel_accounts.channel'])
+            ->groupBy('property_id')
+            ->map(static fn ($rows): array => $rows->pluck('channel')->all());
+
+        $reasons = [];
+        foreach ($byId as $id => $property) {
+            $reasons[$id] = $this->unsupportedOn($property, $channels->get($id, []));
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * @param  list<string>  $channels  The channels the property's listings come through.
+     */
+    private function unsupportedOn(Property $property, array $channels): ?string
+    {
         if (in_array('channex', $channels, true) && $this->adapters->has('channex')
             && $this->adapters->make('channex')->supports(ChannelAdapterInterface::CAPABILITY_ANSWER_INQUIRIES)) {
             return null;
