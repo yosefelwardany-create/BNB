@@ -117,6 +117,13 @@ Route::prefix('calendar')->name('calendar.')->group(function (): void {
     Route::patch('listings/{listing}/days', [CalendarController::class, 'updateDays'])
         ->middleware('permission:calendar.update')->name('days.update');
 
+    // The month view: its rail of listings, and one listing's sidebar.
+    Route::get('listings', [CalendarController::class, 'listings'])
+        ->middleware('permission:calendar.view')->name('listings');
+
+    Route::get('listings/{listing}/summary', [CalendarController::class, 'summary'])
+        ->middleware('permission:calendar.view')->name('listings.summary');
+
     Route::post('blocks', [CalendarController::class, 'storeBlock'])
         ->middleware('permission:calendar.update')->name('blocks.store');
 
