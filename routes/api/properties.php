@@ -265,6 +265,9 @@ Route::prefix('properties/{property}/agent')->name('properties.agent.')->group(f
         ->middleware('permission:properties.view')->name('documents');
     Route::post('documents/{document}/refresh', [PropertyAgentController::class, 'refreshDocument'])
         ->middleware(['permission:properties.update', 'throttle:20,1'])->name('documents.refresh');
+    // "Sync knowledge now" from the stage: every document, queued.
+    Route::post('documents/sync', [PropertyAgentController::class, 'syncDocuments'])
+        ->middleware(['permission:properties.update', 'throttle:6,1'])->name('documents.sync');
     Route::patch('documents/{document}/sharing', [PropertyAgentController::class, 'shareDocument'])
         ->middleware('permission:properties.update')->name('documents.sharing');
 

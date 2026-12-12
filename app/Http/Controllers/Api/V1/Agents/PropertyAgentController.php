@@ -28,6 +28,7 @@ use App\Domain\Integrations\Contracts\PerPropertyAIProvider;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
 use App\Domain\Integrations\Registries\AIProviderRegistry;
+use App\Domain\Properties\Jobs\FetchKnowledgeDocument;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Properties\Models\PropertyDocument;
 use App\Domain\Properties\Services\KnowledgeDocumentFetcher;
@@ -63,6 +64,13 @@ class PropertyAgentController extends Controller
      * answers at all.
      */
     private const TEST_QUESTION = 'This is a connection test from Habitat. Reply with one short sentence confirming you can hear it.';
+
+    /**
+     * How long a sync that has not come back counts as still running. After
+     * that a press queues it again: a worker that dropped it should not leave
+     * the button dead.
+     */
+    private const SYNC_PATIENCE_MINUTES = 10;
 
     public function __construct(
         private readonly AgentBriefStore $briefs,
@@ -173,7 +181,13 @@ class PropertyAgentController extends Controller
 
         $validated = $request->validate([
             'set' => ['sometimes', 'string', 'max:80'],
+            // The stage's "Run quick test": the few scenarios the set marks
+            // as quick, safety ones among them, so the answer comes back in
+            // seconds rather than after every question in the set.
+            'quick' => ['sometimes', 'boolean'],
         ]);
+
+        $quick = (bool) ($validated['quick'] ?? false);
 
         try {
             $scenarios = $this->scenarios->load($validated['set'] ?? 'guest-questions');
@@ -184,10 +198,15 @@ class PropertyAgentController extends Controller
             ], 422);
         }
 
+        $all = count($scenarios);
+        $scenarios = $quick ? EvalScenarioSet::quick($scenarios) : $scenarios;
+
         $outcome = $this->evaluator->runAll($scenarios, $this->scenarios->resolver($property));
 
         return response()->json(['data' => [
             ...$outcome,
+            'quick' => $quick,
+            'set_total' => $all,
             'set' => $validated['set'] ?? 'guest-questions',
             'available_sets' => EvalScenarioSet::available(),
             'provider' => $this->capabilities($property)['provider'],
@@ -597,6 +616,50 @@ class PropertyAgentController extends Controller
                 $property->documents()->with('property')->get(),
             ),
         ]);
+    }
+
+    /**
+     * "Sync knowledge now": read every document this agent reads again.
+     *
+     * Queued, like the scheduled refresh, because each one is somebody else's
+     * server; the documents say they were asked for until the fetch has
+     * checked them again, and then what it found. A second press while one is
+     * still running queues nothing more.
+     */
+    public function syncDocuments(Property $property): JsonResponse
+    {
+        $this->authorize('update', $property);
+
+        $documents = $property->documents()->get();
+
+        if ($documents->isEmpty()) {
+            return response()->json([
+                'message' => 'No knowledge document is linked to this agent yet. Add its link under Knowledge first.',
+            ], 422);
+        }
+
+        $running = $documents->contains(
+            fn (PropertyDocument $document): bool => $document->isSyncing()
+                && $document->sync_requested_at?->greaterThan(now()->subMinutes(self::SYNC_PATIENCE_MINUTES)) === true,
+        );
+        $queued = 0;
+
+        if (! $running) {
+            foreach ($documents as $document) {
+                $document->forceFill([
+                    'sync_requested_at' => now(),
+                    'sync_requested_by_id' => $this->currentUser()->getKey(),
+                ])->save();
+
+                FetchKnowledgeDocument::dispatch($document->getKey(), (string) $property->organization_id);
+                $queued++;
+            }
+        }
+
+        return response()->json([
+            'data' => PropertyDocumentResource::collection($property->documents()->with('property')->get()),
+            'meta' => ['queued' => $queued, 'already_running' => $running],
+        ], 202);
     }
 
     /**
