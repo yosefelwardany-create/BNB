@@ -317,6 +317,18 @@ class CalendarController extends Controller
 
         [$from, $to] = $this->window($data['from'], $data['to'], inclusive: true);
 
+        // A night that is over stays as it was sold: the grid shows past
+        // nights read-only, and the server keeps them so for every caller.
+        $firstOpen = $this->overBefore($listing, $this->bounds());
+
+        if ($from->toDateString() < $firstOpen) {
+            throw ValidationException::withMessages(['from' => sprintf(
+                'Nights before %s are over and stay as they were: past nights are read-only. Start the change on %s or later.',
+                $firstOpen,
+                $firstOpen,
+            )]);
+        }
+
         $attributes = array_intersect_key($data, array_flip([
             'rate_override', 'minimum_nights', 'maximum_nights',
             'closed_to_arrival', 'closed_to_departure', 'is_blocked', 'note',

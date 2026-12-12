@@ -127,6 +127,30 @@ class CalendarReachTest extends TestCase
         }
     }
 
+    public function test_a_night_that_is_over_cannot_be_changed_and_tonight_still_can(): void
+    {
+        $today = CarbonImmutable::today();
+        $this->manualPrice($today->subDays(3), 20000);
+        $url = "/api/v1/calendar/listings/{$this->listing->getKey()}/days";
+
+        $this->asAdmin()
+            ->patchJson($url, ['from' => $today->subDays(3)->toDateString(), 'to' => $today->addDay()->toDateString(), 'rate_override' => 9000])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.from.0', sprintf(
+                'Nights before %s are over and stay as they were: past nights are read-only. Start the change on %s or later.',
+                $today->toDateString(),
+                $today->toDateString(),
+            ));
+
+        // Nothing changed, the past night included.
+        $this->assertSame(20000, (int) CalendarDay::query()->where('listing_id', $this->listing->getKey())->whereDate('calendar_date', $today->subDays(3))->value('rate_override'));
+        $this->assertFalse(CalendarDay::query()->where('listing_id', $this->listing->getKey())->whereDate('calendar_date', $today)->exists());
+
+        $this->asAdmin()
+            ->patchJson($url, ['from' => $today->toDateString(), 'to' => $today->addDay()->toDateString(), 'rate_override' => 9000])
+            ->assertOk();
+    }
+
     public function test_it_reaches_twelve_months_back_and_ahead_and_no_further(): void
     {
         $today = CarbonImmutable::today();
