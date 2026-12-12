@@ -143,6 +143,8 @@ class PropertyResource extends JsonResource
                 'house_rules' => $property->house_rules,
                 'check_in_instructions' => $property->check_in_instructions,
                 'check_out_instructions' => $property->check_out_instructions,
+                // Where a guest parks; fills `{{ parking }}`.
+                'parking_instructions' => $property->parking_instructions,
             ],
 
             'arrival' => [
