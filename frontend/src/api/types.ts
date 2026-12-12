@@ -408,6 +408,13 @@ export interface CalendarDay {
   rate_override: number | null
   /** The night's price in minor units, as channels are sent it: hand-set, else the listing's own after pricing rules. */
   rate?: number | null
+  /**
+   * Sent only for a night that is over: it is read-only, and its `rate` is
+   * the price that was in effect where one was kept (`rate_source`): what it
+   * was sold at, else its manual price, else none.
+   */
+  past?: boolean
+  rate_source?: 'booked' | 'manual' | null
   note: string | null
   reservation_ids: string[]
   block_ids: string[]
@@ -439,6 +446,8 @@ export interface CalendarRow {
 export interface CalendarResponse {
   from: string
   to: string
+  /** How far the calendar reaches: twelve months either side of `today`. */
+  bounds?: { earliest: string; latest: string; today: string }
   listings: CalendarRow[]
   reservations: {
     id: string

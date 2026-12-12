@@ -1,6 +1,6 @@
-import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { memo, useCallback, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { CALENDAR_DEFAULT_SPAN, calendarQuery, FRESH } from '@/api/queries'
 import {
@@ -25,9 +25,14 @@ import { addCalendarDays, dateInTimezone, formatDateRange, toDateInput } from '@
 import { useAuth } from '@/lib/auth'
 import { usePropertyOptions } from '@/lib/options'
 import { useWindowRows } from '@/lib/virtual'
+import { formatDay } from '@/lib/datetime'
 import { nightLabel } from './pricing/format'
 import { ManualPriceButton, ManualPriceEditor } from './pricing/ManualPriceEditor'
 import { cachePatch, useManualPrices, type ManualPriceTarget } from './pricing/manualPrices'
+import { MonthsView } from './calendar/MonthsView'
+import { calendarReach } from './calendar/reach'
+import { ViewSwitch } from './calendar/ViewSwitch'
+import { useCalendarView } from './calendar/view'
 
 const NO_LISTINGS: CalendarListing[] = []
 const NO_RATES: DisplayRate[] = []
@@ -39,13 +44,25 @@ const RANGE_OPTIONS = [
 ]
 
 /**
+ * The calendar, in either of its two views: the timeline of every listing
+ * (the default) or one listing month by month. The choice is kept in the
+ * address and in this browser.
+ */
+export function CalendarPage() {
+  const [view, chooseView] = useCalendarView()
+  const viewSwitch = <ViewSwitch view={view} onChange={chooseView} />
+
+  return view === 'months' ? <MonthsView viewSwitch={viewSwitch} /> : <TimelineCalendar viewSwitch={viewSwitch} />
+}
+
+/**
  * The multi-calendar.
  *
  * One row per listing, one cell per night. Every cell's state comes from the
  * availability engine rather than being derived in the browser, so what an
  * operator sees here is exactly what the booking engine will accept.
  */
-export function CalendarPage() {
+function TimelineCalendar({ viewSwitch }: { viewSwitch: ReactNode }) {
   const { can, canAny, session } = useAuth()
   const calendarClient = useQueryClient()
 
@@ -123,8 +140,28 @@ export function CalendarPage() {
   })
 
   const today = dateInTimezone(new Date(), session?.organization?.timezone ?? 'UTC')
-  const [start, setStart] = useState(today)
+  const [chosenStart, setStart] = useState(today)
   const [span, setSpan] = useState(CALENDAR_DEFAULT_SPAN)
+
+  /*
+   * Twelve months back and twelve months ahead, and no further: the server
+   * refuses a window beyond either end. The first night shown is kept where
+   * the whole window fits, whatever was typed or however far the steps went.
+   */
+  const reach = useMemo(() => calendarReach(today), [today])
+  const lastStart = addCalendarDays(reach.latest, 1 - span)
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(chosenStart)
+    ? chosenStart < reach.earliest
+      ? reach.earliest
+      : chosenStart > lastStart
+        ? lastStart
+        : chosenStart
+    : today
+  const atEarliest = start <= reach.earliest
+  const atLatest = start >= lastStart
+  const limitId = useId()
+  const backLimit = `The calendar goes back 12 months, to ${formatDay(reach.earliest)}.`
+  const aheadLimit = `The calendar goes 12 months ahead, to ${formatDay(reach.latest)}.`
 
   /*
    * The date under the pointer lights up its whole column. Done with one
@@ -373,16 +410,19 @@ export function CalendarPage() {
           <div className="page-header__subtitle">Availability across every listing on the books</div>
         </div>
 
-        {can('calendar.update') && (
-          <div className="row">
-            <button type="button" className="btn" onClick={nightsDialog.create} disabled={rows.length === 0}>
-              <Pencil size={16} aria-hidden /> Change nights
-            </button>
-            <button type="button" className="btn btn--primary" onClick={blockDialog.create}>
-              <Plus size={16} aria-hidden /> Block dates
-            </button>
-          </div>
-        )}
+        <div className="row wrap">
+          {viewSwitch}
+          {can('calendar.update') && (
+            <>
+              <button type="button" className="btn" onClick={nightsDialog.create} disabled={rows.length === 0}>
+                <Pencil size={16} aria-hidden /> Change nights
+              </button>
+              <button type="button" className="btn btn--primary" onClick={blockDialog.create}>
+                <Plus size={16} aria-hidden /> Block dates
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {nightsDialog.isOpen && (
@@ -419,6 +459,8 @@ export function CalendarPage() {
           <input
             id="calendar-start"
             type="date"
+            min={reach.earliest}
+            max={lastStart}
             value={start}
             onChange={(event) => setStart(event.target.value)}
           />
@@ -449,6 +491,31 @@ export function CalendarPage() {
           Today
         </button>
 
+        <div className="row calendar__steps">
+          <button
+            type="button"
+            className="btn btn--sm"
+            aria-label="Earlier nights"
+            aria-disabled={atEarliest}
+            aria-describedby={atEarliest ? `${limitId}-back` : undefined}
+            title={atEarliest ? backLimit : 'Earlier nights'}
+            onClick={() => !atEarliest && setStart(addCalendarDays(start, -span))}
+          >
+            <ChevronLeft size={16} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className="btn btn--sm"
+            aria-label="Later nights"
+            aria-disabled={atLatest}
+            aria-describedby={atLatest ? `${limitId}-ahead` : undefined}
+            title={atLatest ? aheadLimit : 'Later nights'}
+            onClick={() => !atLatest && setStart(addCalendarDays(start, span))}
+          >
+            <ChevronRight size={16} aria-hidden />
+          </button>
+        </div>
+
         {accountCurrencies.length > 0 && (
           <div className="field filters__end">
             <span className="field__label">Show prices in</span>
@@ -464,6 +531,19 @@ export function CalendarPage() {
           </div>
         )}
       </div>
+
+      {(atEarliest || atLatest || start < today) && (
+        <div className="small muted mb-3 calendar__reach-notes">
+          {atEarliest && <p id={`${limitId}-back`}>{backLimit}</p>}
+          {atLatest && <p id={`${limitId}-ahead`}>{aheadLimit}</p>}
+          {start < today && (
+            <p data-testid="calendar-past-note">
+              Nights before today are read-only: they show who stayed, and the price each was sold at or set to
+              where one was kept.
+            </p>
+          )}
+        </div>
+      )}
 
       {displayCurrency !== null && (
         <p className="small muted mb-3" data-testid="calendar-currency-note">
@@ -521,6 +601,7 @@ export function CalendarPage() {
                         'calendar__header',
                         weekend ? 'calendar__day--weekend' : '',
                         key === today ? 'calendar__day--today' : '',
+                        key < today ? 'calendar__day--past' : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
@@ -643,6 +724,13 @@ export function CalendarPage() {
           />
           Closed to arrival
         </span>
+        <span className="row">
+          <span
+            className="calendar__day calendar__day--past calendar__legend-swatch"
+            style={{ width: 14, height: 14, display: 'inline-block', borderRadius: 3 }}
+          />
+          Past, read-only
+        </span>
         {channels.length > 0 && (
           <ul className="row wrap calendar__channels" aria-label="Booking channels">
             {channels.map(([channel, name]) => (
@@ -733,9 +821,12 @@ const ListingRow = memo(function ListingRow({
           occupants.get(`property:${row.property_id}|${key}`)
 
         const classes = ['calendar__day']
+        // Before today: who stayed and what the night cost, read-only.
+        const past = day?.past ?? key < today
 
         if (weekend) classes.push('calendar__day--weekend')
         if (key === today) classes.push('calendar__day--today')
+        if (past) classes.push('calendar__day--past')
 
         if (day !== undefined) {
           if (day.sold_units > 0) classes.push('calendar__day--sold')
@@ -766,8 +857,9 @@ const ListingRow = memo(function ListingRow({
                 : null,
               day.minimum_nights !== null ? `Min ${day.minimum_nights} nights` : null,
               day.closed_to_arrival ? 'Closed to arrival' : null,
-              priceLabel(day, row.currency),
+              past ? pastPriceLabel(day, row.currency) : priceLabel(day, row.currency),
               converted !== null ? approxLabel(converted) : null,
+              past ? 'Past night: read-only' : null,
             ]
               .filter(Boolean)
               .join(' · ')
@@ -792,7 +884,7 @@ const ListingRow = memo(function ListingRow({
                 : day?.source_available === false ? '×' : ''}
             {day?.pending === 'clear' ? (
               <span className="calendar__price calendar__price--pending" title="Back to the pricing rules…">…</span>
-            ) : typeof day?.rate === 'number' && day.rate_override !== null && day.pending === undefined && onEditManualPrice !== undefined ? (
+            ) : typeof day?.rate === 'number' && day.rate_override !== null && day.pending === undefined && onEditManualPrice !== undefined && !past ? (
               // A manual price: the price itself opens its editor.
               <ManualPriceButton
                 target={{
@@ -870,6 +962,21 @@ function shortPrice(minor: number): string {
   const units = minor / 100
 
   return Number.isInteger(units) ? String(units) : units.toFixed(2)
+}
+
+/**
+ * The price line of a past night's tooltip: what it was sold at or set to,
+ * where that was kept, and plainly not, where it was not.
+ */
+function pastPriceLabel(day: CalendarDay, currency: string): string {
+  if (typeof day.rate !== 'number') return 'No price kept for this night'
+
+  const amount = `${(day.rate / 100).toFixed(2)} ${currency}`
+
+  if (day.rate_source === 'booked') return `Sold at ${amount}`
+  if (day.rate_source === 'manual') return `Price ${amount}, set by hand`
+
+  return `Price ${amount}`
 }
 
 /**

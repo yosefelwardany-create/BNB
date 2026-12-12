@@ -113,7 +113,9 @@ export function ManualPriceEditor({
       return
     }
 
-    if (parsed.amount === target.amount) {
+    // Unchanged is nothing to send, except on a night with no manual price
+    // yet: there, saving the price it has now pins it.
+    if (parsed.amount === target.amount && target.manual !== false) {
       onClose()
       return
     }
@@ -189,6 +191,7 @@ export function ManualPriceEditor({
             <span className="manual-price__currency">{target.currency}</span>
           </div>
           <p id={`${id}-hint`} className="field__hint manual-price__hint">
+            {target.manual === false && <>No manual price on this night yet: it follows the pricing rules. </>}
             In the listing’s own currency.
             {target.floor !== null && <> Not below the minimum nightly price, {formatPrice(moneyOf(target.floor, target.currency))}.</>}
           </p>
@@ -205,12 +208,14 @@ export function ManualPriceEditor({
               Cancel
             </button>
           </div>
-          <div className="manual-price__remove">
-            <button type="button" className="btn btn--ghost btn--sm manual-price__remove-button" onClick={() => setConfirming(true)}>
-              <Undo2 size={14} aria-hidden /> Remove manual price
-            </button>
-            <span className="field__hint">Back to the pricing rules for this night.</span>
-          </div>
+          {target.manual !== false && (
+            <div className="manual-price__remove">
+              <button type="button" className="btn btn--ghost btn--sm manual-price__remove-button" onClick={() => setConfirming(true)}>
+                <Undo2 size={14} aria-hidden /> Remove manual price
+              </button>
+              <span className="field__hint">Back to the pricing rules for this night.</span>
+            </div>
+          )}
         </form>
       )}
 

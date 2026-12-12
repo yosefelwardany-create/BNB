@@ -34,6 +34,12 @@ export interface ManualPriceTarget {
   floor: number | null
   /** Automatic pricing is on, so removing says when the strategies set the night again. */
   automatic: boolean
+  /**
+   * False for a night with no manual price yet, opened to set one: `amount`
+   * is then the night's price now, offered as a start, and there is nothing
+   * to remove. Absent means the night has one.
+   */
+  manual?: boolean
 }
 
 export interface ManualPriceChange {
