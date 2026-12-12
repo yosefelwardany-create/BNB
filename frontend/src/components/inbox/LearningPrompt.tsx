@@ -1,8 +1,9 @@
 import { useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { GraduationCap } from 'lucide-react'
+import { CircleCheck, GraduationCap } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
-import type { ReplyLearning } from '@/api/types'
+import type { PropertyKnowledgeEntry, ReplyLearning } from '@/api/types'
+import { ShareLearning } from '@/components/ShareLearning'
 import { toast } from '@/lib/toast'
 
 /**
@@ -16,6 +17,10 @@ import { toast } from '@/lib/toast'
  * the topic and the words are the person's to change, and nothing is saved
  * until they press Save, through the knowledge base's own endpoint. Nothing
  * here reaches the guest.
+ *
+ * Once saved, it offers to add the same entry to other agents. That is only
+ * an offer: it opens a chooser, and nothing reaches another agent until the
+ * person has read the text and confirmed.
  *
  * The caller shows it only to people who may change the property
  * (`properties.update`).
@@ -66,6 +71,7 @@ function LearningForm({
   const [topic, setTopic] = useState(found.topic)
   const [content, setContent] = useState(found.content)
   const [guestSafe, setGuestSafe] = useState(true)
+  const [saved, setSaved] = useState<{ id: string; topic: string } | null>(null)
 
   // Saving under a topic that exists replaces that entry, and leaves who may
   // read it as it was. A new entry is the guest agent's to use unless turned
@@ -75,17 +81,39 @@ function LearningForm({
 
   const save = useMutation({
     mutationFn: () =>
-      api.post(`properties/${propertyId}/agent/knowledge`, {
+      api.post<{ data: Partial<PropertyKnowledgeEntry> | null }>(`properties/${propertyId}/agent/knowledge`, {
         topic: topic.trim(),
         content: content.trim(),
         ...(replacing ? {} : { guest_safe: guestSafe }),
       }),
-    onSuccess: () => {
+    onSuccess: (response) => {
       void queryClient.invalidateQueries({ queryKey: ['property-knowledge'] })
       toast('Saved to the knowledge base. The agent uses it from its next answer.')
-      onDone()
+
+      // Offer it to the other agents where the entry can be named; otherwise done.
+      const entry = response?.data
+      if (typeof entry?.id === 'string' && entry.id !== '') setSaved({ id: entry.id, topic: entry.topic ?? topic.trim() })
+      else onDone()
     },
   })
+
+  if (saved !== null) {
+    return (
+      <section className="learning-prompt learning-prompt--saved" aria-labelledby={`${id}-saved`}>
+        <div className="learning-prompt__header">
+          <CircleCheck size={15} aria-hidden />
+          <strong id={`${id}-saved`}>Saved to this agent&rsquo;s knowledge base.</strong>
+        </div>
+        <p className="small faint">Other agents may need it too. Nothing is added to them unless you choose.</p>
+        <div className="learning-prompt__actions">
+          <button type="button" className="btn btn--ghost btn--sm" onClick={onDone}>
+            Done
+          </button>
+          <ShareLearning propertyId={propertyId} entryId={saved.id} topic={saved.topic} />
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section className="learning-prompt" aria-labelledby={`${id}-title`}>

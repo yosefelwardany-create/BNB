@@ -58,6 +58,8 @@ export interface LearningProposal {
   is_open: boolean
   /** The entry it would change has moved on since; approval will be refused. */
   is_stale: boolean
+  /** The knowledge-base entry an approval wrote. */
+  applied_entry_id?: string | null
   stale_reason: string | null
   rejection_reason: string | null
   decided_by: string | null

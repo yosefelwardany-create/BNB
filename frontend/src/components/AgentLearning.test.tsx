@@ -282,3 +282,22 @@ describe('the word diff', () => {
     expect(diffWords('', 'Garage.')).toEqual([{ type: 'added', text: 'Garage.' }])
   })
 })
+
+describe('sharing an approved learning', () => {
+  it('offers to add what an approval wrote to other agents, and adds nothing by itself', async () => {
+    const server = renderLearning()
+    server.on('POST properties/prp_1/agent/learning/proposals/lp_1/approve', {
+      body: { data: proposal({ status: 'approved', is_open: false, applied_entry_id: 'kn_5' }) },
+    })
+
+    await userEvent.click(await screen.findByRole('button', { name: /Approve and replace/ }))
+
+    const offer = await screen.findByText(/Added “Parking” to this agent’s knowledge base/)
+    const note = offer.closest('.share-offer') as HTMLElement
+    expect(within(note).getByRole('button', { name: 'Also add to other agents' })).toBeInTheDocument()
+    expect(server.calls.some((call) => call.path.startsWith('agents/knowledge-shares'))).toBe(false)
+
+    await userEvent.click(within(note).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText(/Added “Parking” to this agent’s knowledge base/)).not.toBeInTheDocument()
+  })
+})

@@ -81,3 +81,33 @@ it('is read-only for somebody who may not edit the property', async () => {
   expect(screen.queryByRole('button', { name: 'Add an entry' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Edit Cleaner' })).not.toBeInTheDocument()
 })
+
+it('says where a shared entry came from, and offers each entry to other agents', async () => {
+  stubApi({
+    'GET auth/me': { body: session({ permissions: ['*'] }) },
+    'GET properties/prp_1/agent/knowledge': {
+      body: {
+        data: [
+          {
+            ...cleaner,
+            id: 'kn_3',
+            topic: 'Recycling',
+            content: 'Glass goes in the green bin by the door.',
+            source: 'manual',
+            shared_from: {
+              property_id: 'prp_2',
+              property_name: 'Baixa Loft',
+              by: 'Ana Ferreira',
+              at: '2026-12-10T09:00:00Z',
+            },
+          },
+        ],
+      },
+    },
+  })
+
+  renderWithProviders(<PropertyKnowledgeBase propertyId="prp_1" mayEdit />)
+
+  expect(await screen.findByText(/Shared from Baixa Loft by Ana Ferreira/)).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Share Recycling with other agents' })).toBeInTheDocument()
+})

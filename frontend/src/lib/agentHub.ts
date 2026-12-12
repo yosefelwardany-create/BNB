@@ -1,6 +1,13 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import type { AgentHubEntry, AgentHubResponse, AgentHubStatus, AgentSwitchKey, AgentSwitchResponse } from '@/api/types'
+import type {
+  AgentHubEntry,
+  AgentHubResponse,
+  AgentHubStatus,
+  AgentSwitchKey,
+  AgentSwitchResponse,
+  ReviewReplyMode,
+} from '@/api/types'
 
 /**
  * The words and links the Agents hub uses, kept in one place so a card, the
@@ -109,6 +116,19 @@ export function summarise(agent: AgentHubEntry): string {
 /** Flip one common switch on one or more agents, through the hub's checks. */
 export function switchAgents(propertyIds: string[], setting: AgentSwitchKey, value: boolean) {
   return api.post<AgentSwitchResponse>('agents/bulk', { property_ids: propertyIds, setting, value })
+}
+
+/**
+ * Choose how several agents answer reviews. "Automatic" posts in public, so
+ * the server takes it only with the person's explicit second confirmation.
+ */
+export function setReviewReplies(propertyIds: string[], mode: ReviewReplyMode, confirmAutomatic = false) {
+  return api.post<AgentSwitchResponse>('agents/bulk', {
+    property_ids: propertyIds,
+    setting: 'review_replies',
+    mode,
+    ...(mode === 'automatic' ? { confirm_automatic: confirmAutomatic } : {}),
+  })
 }
 
 /** Everything that shows a switched agent, so every screen reads the new state. */
