@@ -76,9 +76,11 @@ final class AttentionQueue
 
     /**
      * The template placeholders that carry a way in: a message from a
-     * template with either of them is an arrival message.
+     * template with either of them is an arrival message. Matched as part of
+     * the name, so `{{ property.door_code }}` and the short unit variable
+     * `{{ door_code }}` both count.
      */
-    public const ARRIVAL_PLACEHOLDERS = ['property.door_code', 'property.check_in_instructions'];
+    public const ARRIVAL_PLACEHOLDERS = ['door_code', 'check_in_instructions'];
 
     private readonly CarbonImmutable $since;
 

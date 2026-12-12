@@ -144,6 +144,18 @@ class NeedsAttentionQueueTest extends TestCase
         );
     }
 
+    public function test_the_short_unit_variables_count_as_arrival_details_too(): void
+    {
+        // Round 8's stay presets write {{ door_code }}, not {{ property.door_code }}.
+        $preset = $this->template('24 hours before arrival', 'See you tomorrow! Your door code is {{ door_code }}.');
+
+        $sentFromPreset = $this->thread('Preset', ['last_message_at' => now()->subHour()], $this->reservation(0, 2));
+        $this->outbound($sentFromPreset, ['template_id' => $preset->getKey()]);
+        $waiting = $this->thread('Waiting', ['last_message_at' => now()->subHour()], $this->reservation(0, 2));
+
+        $this->assertSame([$waiting->getKey()], array_column($this->queue(), 'id'));
+    }
+
     public function test_the_most_urgent_come_first_then_whoever_has_waited_longest(): void
     {
         $waitedLong = $this->thread('Waited long', ['last_inbound_at' => now()->subHours(3)]);

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { InboxPage } from '@/pages/InboxPage'
 import type { GuestContext, StayUpsells } from '@/api/guestContext'
 import type { Conversation } from '@/api/types'
-import { conversation, session } from '@/test/fixtures'
+import { alterationRequest, conversation, session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
 import { page, stubApi } from '@/test/server'
 import { stayFixture, threadTranslation } from '@/test/inboxToolsFixtures'
@@ -113,12 +113,14 @@ function renderInbox({
   summary = {},
   context = contextFixture(),
   upsells = upsellsFixture(),
+  changeRequests = [],
 }: {
   route?: string
   rows?: Conversation[]
   summary?: Record<string, number>
   context?: GuestContext
   upsells?: StayUpsells
+  changeRequests?: ReturnType<typeof alterationRequest>[]
 } = {}) {
   const server = stubApi({
     'GET auth/me': { body: session({ permissions: ['messages.view', 'messages.send', 'reservations.view', 'guests.view'] }) },
@@ -131,7 +133,7 @@ function renderInbox({
     'GET conversations/con_1/stay': { body: { data: stayFixture() } },
     'GET conversations/con_1/context': { body: { data: context } },
     'GET conversations/con_1/upsells': { body: { data: upsells, was_sent: false } },
-    'GET reservations/res_1/alteration-requests': { body: { data: [] } },
+    'GET reservations/res_1/alteration-requests': { body: { data: changeRequests } },
   })
   renderWithProviders(<InboxPage />, { route })
 
@@ -241,6 +243,22 @@ describe('the guest sidebar', () => {
 
     await user.click(within(sidebar).getByRole('button', { name: 'Review' }))
     expect(screen.getByRole('button', { name: 'Hide notices' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('takes "Review" to the change request card itself', async () => {
+    windowWidth(1440)
+    const user = userEvent.setup()
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    renderInbox({ changeRequests: [alterationRequest()] })
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Guest details' })
+    await screen.findByLabelText("The guest's change requests")
+    await user.click(within(sidebar).getByRole('button', { name: 'Review' }))
+
+    await waitFor(() =>
+      expect(scrolled.mock.contexts.some((element) => (element as Element).classList.contains('change-requests'))).toBe(true),
+    )
+    scrolled.mockRestore()
   })
 
   it('says when the arrival details are held back or not sent yet', async () => {

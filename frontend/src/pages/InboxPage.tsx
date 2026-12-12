@@ -506,7 +506,7 @@ export function InboxPage() {
     if (guestPanel.overlay) guestPanel.close()
     window.requestAnimationFrame(() => {
       const notices = document.getElementById('inbox-notices')
-      ;(notices?.querySelector('.alteration-list') ?? notices)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      ;(notices?.querySelector('.change-requests') ?? notices)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     })
   }
   // -------------------------------------------------------------------------
