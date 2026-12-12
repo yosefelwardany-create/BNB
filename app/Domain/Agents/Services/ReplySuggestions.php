@@ -17,6 +17,7 @@ use App\Domain\Messaging\Models\Message;
 use App\Domain\Users\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -86,6 +87,48 @@ class ReplySuggestions
     }
 
     /**
+     * Prepare a message's suggestions again because something new is known
+     * about it: what the agent saw in a photo the guest sent with it.
+     *
+     * Queued as {@see queue()} when there are none yet. Left alone when a
+     * person already used or put them away, when they are being prepared now
+     * (that run reads what is known), when they were prepared after `$since`,
+     * or when the message has had its share of attempts.
+     */
+    public function refresh(Message $message, string $trigger, ?CarbonImmutable $since = null): void
+    {
+        $message->loadMissing('conversation.property');
+
+        if ($message->conversation === null || $this->refusal($message) !== null) {
+            return;
+        }
+
+        $row = ReplySuggestion::query()->where('guest_message_id', $message->getKey())->first();
+
+        if ($row === null) {
+            $this->queue($message->conversation, $message, $trigger);
+
+            return;
+        }
+
+        if (in_array($row->status, [ReplySuggestion::STATUS_USED, ReplySuggestion::STATUS_DISMISSED, ReplySuggestion::STATUS_PENDING], true)
+            || $row->attempts >= self::MAX_ATTEMPTS
+            || ($since !== null && $row->generated_at !== null && $row->generated_at->greaterThanOrEqualTo($since))) {
+            return;
+        }
+
+        $row->forceFill([
+            'status' => ReplySuggestion::STATUS_PENDING,
+            'options' => null,
+            'error' => null,
+            'started_at' => null,
+            'generated_at' => null,
+        ])->save();
+
+        PrepareReplySuggestions::dispatch($message->getKey(), $message->organization_id, $row->trigger)->afterCommit();
+    }
+
+    /**
      * Why this message gets no suggestions, in words for a person; null when
      * it may have them.
      */
@@ -151,16 +194,23 @@ class ReplySuggestions
         }
 
         $conversation = $message->conversation;
+        $earlier = $this->earlier($message);
 
         try {
             $result = app(GuestAgent::class)->suggest(
                 property: $conversation->property,
                 question: (string) $message->body,
                 reservation: $conversation->reservation,
-                history: $this->history($message),
+                history: $this->history($earlier),
                 guestName: $conversation->guest?->fullName(),
                 heldDraft: $this->heldDraft($message),
                 count: ReplySuggestion::COUNT,
+                // The photos and files in the same window, and what the agent
+                // saw in the newest guest photo; read in this background job.
+                files: app(AttachmentContext::class)->forThread(
+                    $conversation,
+                    [...$earlier->map(fn (Message $m): string => (string) $m->getKey())->all(), (string) $message->getKey()],
+                ),
             );
         } catch (AIProviderUnavailableException $e) {
             return $this->fail($row, Str::limit($e->getMessage(), 400));
@@ -526,9 +576,9 @@ class ReplySuggestions
      * The conversation before this message, oldest first, as the automatic
      * reply reads it.
      *
-     * @return list<array{role: string, body: string}>
+     * @return Collection<int, Message>
      */
-    private function history(Message $message): array
+    private function earlier(Message $message): Collection
     {
         return Message::query()
             ->where('conversation_id', $message->conversation_id)
@@ -539,6 +589,16 @@ class ReplySuggestions
             ->limit(20)
             ->get(['id', 'direction', 'body', 'sent_at', 'created_at'])
             ->reverse()
+            ->values();
+    }
+
+    /**
+     * @param  Collection<int, Message>  $earlier
+     * @return list<array{role: string, body: string}>
+     */
+    private function history(Collection $earlier): array
+    {
+        return $earlier
             ->map(fn (Message $m): array => [
                 'role' => $m->direction === Message::INBOUND ? 'guest' : 'host',
                 'body' => (string) $m->body,

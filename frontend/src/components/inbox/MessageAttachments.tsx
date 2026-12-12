@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type { MessageAttachment } from '@/api/types'
+import { AttachmentInsight } from '@/components/inbox/AttachmentInsight'
 import { extensionOf, formatBytes, useAttachmentBlob, useInView } from '@/lib/attachments'
 import { toast } from '@/lib/toast'
 
@@ -68,6 +69,7 @@ export function MessageAttachments({ attachments }: { attachments: MessageAttach
               ) : (
                 <li key={item.id}>
                   <FileChip item={item} />
+                  <AttachmentInsight item={item} />
                 </li>
               ),
             )}
@@ -97,10 +99,13 @@ function Thumbnail({ item, onOpen }: { item: MessageAttachment; onOpen: (from: H
 
   if (picture.status === 'failed') {
     return (
-      <div className="attachment-thumb attachment-thumb--failed" role="img" aria-label={`${item.name}: ${picture.message}`}>
-        <ImageOff size={18} aria-hidden />
-        <span className="small">{picture.message}</span>
-        <Failure item={item} />
+      <div className="attachment-thumb__wrap">
+        <div className="attachment-thumb attachment-thumb--failed" role="img" aria-label={`${item.name}: ${picture.message}`}>
+          <ImageOff size={18} aria-hidden />
+          <span className="small">{picture.message}</span>
+          <Failure item={item} />
+        </div>
+        <AttachmentInsight item={item} />
       </div>
     )
   }
@@ -121,6 +126,7 @@ function Thumbnail({ item, onOpen }: { item: MessageAttachment; onOpen: (from: H
         )}
       </button>
       <Failure item={item} />
+      <AttachmentInsight item={item} />
     </div>
   )
 }

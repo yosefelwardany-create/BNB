@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1\Messaging;
 use App\Domain\Agents\Models\ReplySuggestion;
 use App\Domain\Agents\Services\ReplySuggestions;
 use App\Domain\Messaging\Models\Conversation;
+use App\Domain\Messaging\Services\AttachmentReadings;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 
@@ -76,6 +77,9 @@ class ReplySuggestionController extends Controller
             // be offering to answer a question twice.
             'answered' => $this->suggestions->answered($suggestion),
             'attempts' => $suggestion->attempts,
+            // Which photo the guest sent, and which how-to from the knowledge
+            // base, these were written from; null when none.
+            'basis' => app(AttachmentReadings::class)->basisFor($suggestion),
             'can_regenerate' => $suggestion->attempts < ReplySuggestions::MAX_ATTEMPTS
                 && $suggestion->status !== ReplySuggestion::STATUS_USED,
         ];

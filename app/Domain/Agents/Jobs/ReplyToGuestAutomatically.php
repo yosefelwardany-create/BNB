@@ -7,6 +7,7 @@ namespace App\Domain\Agents\Jobs;
 use App\Domain\Agents\DataObjects\AgentAnswer;
 use App\Domain\Agents\DataObjects\AgentBrief;
 use App\Domain\Agents\Models\AgentActivity;
+use App\Domain\Agents\Services\AttachmentContext;
 use App\Domain\Agents\Services\AutomaticGuestReplies;
 use App\Domain\Agents\Services\ConversationPause;
 use App\Domain\Agents\Services\GuestAgent;
@@ -71,11 +72,15 @@ class ReplyToGuestAutomatically implements ShouldQueue
                 $property = $message->conversation->property;
                 $settings = $property->settings['agent'] ?? [];
                 $destination = $message->conversation->only(['property_id', 'channel_account_id', 'channel', 'external_thread_id']);
-                $history = $message->conversation->messages()->reorder()->where('is_internal_note', false)->whereKeyNot($message->id)
-                    ->orderByRaw('COALESCE(sent_at, created_at) DESC')->orderByDesc('id')->limit(20)->get()->reverse()
-                    ->map(fn ($m) => ['role' => $m->direction === Message::INBOUND ? 'guest' : 'host', 'body' => $m->body])->values()->all();
+                $earlier = $message->conversation->messages()->reorder()->where('is_internal_note', false)->whereKeyNot($message->id)
+                    ->orderByRaw('COALESCE(sent_at, created_at) DESC')->orderByDesc('id')->limit(20)->get()->reverse()->values();
+                $history = $earlier->map(fn ($m) => ['role' => $m->direction === Message::INBOUND ? 'guest' : 'host', 'body' => $m->body])->values()->all();
+                // The photos and files in the same window, so the agent looks at
+                // what the guest sent. Only what it sees changes; when it may
+                // send is decided below exactly as before.
+                $files = app(AttachmentContext::class)->forThread($message->conversation, [...$earlier->map(fn ($m) => (string) $m->id)->all(), (string) $message->id]);
                 $answer = $agent->answer(property: $property, question: $message->body, reservation: $message->conversation->reservation,
-                    history: $history, guestName: $message->conversation->guest?->fullName());
+                    history: $history, guestName: $message->conversation->guest?->fullName(), files: $files);
                 $message->refresh()->load(['conversation.property', 'conversation.reservation']);
                 if (! $automation->eligible($message, $this->enabledSince) || $settings !== ($message->conversation->property->settings['agent'] ?? [])
                     || $destination !== $message->conversation->only(['property_id', 'channel_account_id', 'channel', 'external_thread_id'])) {

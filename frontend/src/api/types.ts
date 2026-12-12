@@ -2155,7 +2155,7 @@ export interface ReplySuggestions {
   conversation_id: string
   guest_message_id: string
   status: 'pending' | 'ready' | 'failed' | 'used' | 'dismissed'
-  trigger: 'held' | 'failed' | 'handed_off'
+  trigger: 'held' | 'failed' | 'handed_off' | 'photo'
   options: string[]
   error: string | null
   /** Composed locally rather than by a model. */
@@ -2164,6 +2164,8 @@ export interface ReplySuggestions {
   answered: boolean
   attempts: number
   can_regenerate: boolean
+  /** Which guest photo, and which how-to, these were written from. */
+  basis?: string | null
 }
 
 /** How staff answered a guest, kept for the agent to follow next time. */

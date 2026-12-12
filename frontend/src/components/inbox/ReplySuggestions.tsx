@@ -233,6 +233,8 @@ export function ReplySuggestions({
         })}
       </ol>
 
+      {suggestions.basis != null && <p className="small faint">{suggestions.basis}</p>}
+
       {suggestions.is_simulated && (
         <p className="small faint">Composed locally, not by a model: no language model is configured.</p>
       )}

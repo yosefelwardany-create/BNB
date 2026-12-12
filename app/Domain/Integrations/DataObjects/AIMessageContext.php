@@ -19,6 +19,7 @@ final class AIMessageContext
      * @param  list<array{role: string, body: string, sent_at?: string}>  $messages
      * @param  array<string, mixed>  $reservation
      * @param  array<string, mixed>  $property
+     * @param  list<AIAttachment>  $attachments
      */
     public function __construct(
         public readonly array $messages,
@@ -32,7 +33,30 @@ final class AIMessageContext
         // own classification, which gates what it sends, is asked exactly
         // what it always was.
         public readonly bool $quoteEvidence = false,
+        // Photos and files the guest or the team sent, or that are on the
+        // booking or the unit. Empty unless a caller gathered them, so
+        // every request built without them is exactly what it was.
+        public readonly array $attachments = [],
     ) {}
+
+    /**
+     * A copy carrying these photos and files.
+     *
+     * @param  list<AIAttachment>  $attachments
+     */
+    public function withAttachments(array $attachments): self
+    {
+        return new self(
+            messages: $this->messages,
+            reservation: $this->reservation,
+            property: $this->property,
+            guestName: $this->guestName,
+            guestLanguage: $this->guestLanguage,
+            organizationVoice: $this->organizationVoice,
+            quoteEvidence: $this->quoteEvidence,
+            attachments: array_values($attachments),
+        );
+    }
 
     public function lastGuestMessage(): ?string
     {
