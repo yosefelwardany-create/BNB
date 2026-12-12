@@ -82,6 +82,13 @@ const BASE_PROPERTY_FIELDS: FieldSpec[] = [
   { name: 'check_in_method', label: 'How guests get in', type: 'text', placeholder: 'lockbox' },
   { name: 'check_in_instructions', label: 'Arrival instructions', type: 'textarea' },
   { name: 'check_out_instructions', label: 'Departure instructions', type: 'textarea' },
+  {
+    name: 'parking_instructions',
+    label: 'Parking',
+    type: 'textarea',
+    rows: 2,
+    hint: 'Where guests park. Fills {{ parking }} in messages.',
+  },
 ]
 
 /**
@@ -616,6 +623,7 @@ function toValues(property: Property): RecordValues {
     check_in_method: property.arrival?.check_in_method ?? '',
     check_in_instructions: property.content?.check_in_instructions ?? '',
     check_out_instructions: property.content?.check_out_instructions ?? '',
+    parking_instructions: property.content?.parking_instructions ?? '',
 
     /*
      * The arrival secrets, which this function used to leave out entirely.

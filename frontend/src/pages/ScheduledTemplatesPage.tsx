@@ -6,6 +6,7 @@ import { ArrowLeft, CalendarClock, Plus, X } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type { ScheduledTemplate, ScheduledTemplatePreview, ScheduleTimingRule } from '@/api/scheduling'
 import { QueryState } from '@/components/QueryState'
+import { StayPresets } from '@/components/StayPresets'
 import { useAuth } from '@/lib/auth'
 import { formatDay, formatMoment, zoneLabel } from '@/lib/datetime'
 import { usePropertyOptions } from '@/lib/options'
@@ -130,6 +131,9 @@ export function ScheduledTemplatesPage() {
                     </button>
                 )}
             </div>
+
+            {/* Round 8: three ready-made stay messages, each added switched off. */}
+            {manage && <StayPresets />}
 
             <QueryState
                 isLoading={list.isLoading}
