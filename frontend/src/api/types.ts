@@ -700,6 +700,15 @@ export interface ThreadTranslation {
   guest_language: string | null
   guest_language_name: string | null
   pending: number
+  // Inbox tools (round 7): this chat's own switch, apart from the account.
+  /** Whether this chat's guest messages are translated. */
+  enabled?: boolean
+  /** Whether the account translates guest messages. */
+  account_enabled?: boolean
+  /** How this chat differs from the account: on, off, or null to follow it. */
+  chat_mode?: 'on' | 'off' | null
+  model_available?: boolean
+  model_reason?: string | null
 }
 
 /**
