@@ -78,6 +78,8 @@ import { NewBadge } from '@/components/NewBadge'
 import { conversationStayQuery } from '@/api/inboxTools'
 import { ReservationPanel } from '@/components/inbox/ReservationPanel'
 import { BookingLinkTools } from '@/components/inbox/BookingLinkTools'
+import { SnippetPicker, UnfilledVariables } from '@/components/inbox/ComposerSnippets'
+import { hasUnfilledPlaceholders } from '@/lib/snippets'
 import { SuggestListingButton, SuggestListingDialog, SuggestListingNotice } from '@/components/inbox/SuggestListing'
 
 // The server's own filter names, so the interface cannot ask for a view the
@@ -1318,6 +1320,7 @@ export function InboxPage() {
                     if (previewing) return
                     if (composerFiles.blocked !== null || composerFiles.uploading) return
                     if (draft.trim() === '' && composerFiles.ready.length === 0) return
+                    if (!isNote && hasUnfilledPlaceholders(draft)) return
                     // Translated first and shown; never sent from here. Files
                     // alone have no words to translate, so they simply go.
                     if (translating && draft.trim() !== '') translateReply.mutate(draft)
@@ -1426,6 +1429,10 @@ export function InboxPage() {
                   )}
 
                   <PendingFiles files={composerFiles} />
+                  {/* Round 8: what a snippet could not fill in for this booking, and why. */}
+                  {!isNote && activeId !== null && (
+                    <UnfilledVariables conversationId={activeId} draft={draft} composer={composer} />
+                  )}
 
                   {/* Two short rows: what to do with the text, then what kind of message it is. */}
                   <div className="row row--between wrap mt-2">
@@ -1442,6 +1449,8 @@ export function InboxPage() {
                         </button>
                       )}
                       <AttachButton files={composerFiles} disabled={thread.data === undefined} />
+                      {/* Round 8: a quick reply or template, filled in for this booking; never sent from here. */}
+                      {!isNote && activeId !== null && <SnippetPicker conversationId={activeId} onInsert={insertIntoReply} />}
                       {/* Inbox tools (round 7): put a booking link or another listing into the reply. */}
                       {!isNote && conversation?.participant_type === 'guest' && (
                         <>
@@ -1483,6 +1492,7 @@ export function InboxPage() {
                           (draft.trim() === '' && composerFiles.ready.length === 0) ||
                           composerFiles.uploading ||
                           composerFiles.blocked !== null ||
+                          (!isNote && hasUnfilledPlaceholders(draft)) ||
                           (scheduling && !isNote && !elsewhere && !translating && scheduleChoice === null)
                         }
                       >

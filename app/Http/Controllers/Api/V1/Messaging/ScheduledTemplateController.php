@@ -10,6 +10,7 @@ use App\Domain\Messaging\Models\ScheduledTemplateActivation;
 use App\Domain\Messaging\Services\ScheduledTemplates;
 use App\Domain\Messaging\Services\TemplateRenderer;
 use App\Domain\Messaging\Support\ScheduleTiming;
+use App\Domain\Messaging\Support\StayMessagePresets;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
@@ -56,8 +57,54 @@ class ScheduledTemplateController extends Controller
 
         return response()->json([
             'data' => $templates->map(fn (MessageTemplate $template): array => $this->present($template, (int) ($waiting[$template->getKey()] ?? 0)))->all(),
-            'meta' => ['vocabulary' => TemplateRenderer::vocabulary()],
+            'meta' => [
+                'vocabulary' => TemplateRenderer::vocabulary(),
+                // Ready-made stay messages, made switched off ({@see fromPreset()}).
+                'presets' => StayMessagePresets::listing(),
+            ],
         ]);
+    }
+
+    /**
+     * Make one of the ready-made stay messages for a property.
+     *
+     * Exactly as writing one by hand: it is created switched off, and sends
+     * nothing until a person applies it to a property after the preview. The
+     * words leave out what the property has not recorded (no Wi-Fi, no
+     * parking), and stay the person's to change.
+     */
+    public function fromPreset(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'preset' => ['required', 'string', 'in:'.implode(',', array_keys(StayMessagePresets::all()))],
+            'property_id' => ['required', 'string'],
+        ]);
+
+        $property = Property::query()->find($data['property_id']);
+        $allowed = $this->access->restrictedPropertyIds($this->currentUser());
+
+        if ($property === null || ($allowed !== null && ! in_array($property->getKey(), $allowed, true))) {
+            throw ValidationException::withMessages(['property_id' => 'Choose one of your properties.']);
+        }
+
+        $preset = StayMessagePresets::all()[$data['preset']];
+        $timing = ScheduleTiming::fromArray($preset['timing']);
+
+        $template = new MessageTemplate;
+        $template->fill([
+            'name' => $preset['name'],
+            'body' => StayMessagePresets::bodyFor($data['preset'], $property),
+            'property_id' => $property->getKey(),
+            'category' => 'scheduled',
+        ] + $this->timingColumns($timing));
+        $template->organization_id = $this->organization()->getKey();
+        $template->created_by_id = $this->currentUser()->getKey();
+        $template->save();
+
+        return response()->json([
+            'data' => $this->present($template->load('property:id,name,timezone'), 0),
+            'message' => sprintf('"%s" is ready for %s. It is off until you apply it.', $preset['name'], $property->name),
+        ], 201);
     }
 
     public function store(Request $request): JsonResponse

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import type { Reservation } from '@/api/types'
 import { HostexReservationDetails } from '@/components/HostexDetails'
+import { FeesAndClaimsButton } from '@/components/reservations/ReservationCharges'
 import { formatDateTime, formatMoney } from '@/lib/format'
 
 /**
@@ -29,7 +30,7 @@ export function BookingReference({ reservation }: { reservation: Reservation }) 
   )
 }
 
-/** Moving the stay, and the adjustment screen: each only where it applies. */
+/** Moving the stay, the adjustment screen, and its fees and claims: each only where it applies. */
 export function StayActions({
   reservation,
   canUpdate,
@@ -67,6 +68,11 @@ export function StayActions({
           >
             Adjust reservation
           </button>
+        </div>
+      )}
+      {canView && (
+        <div>
+          <FeesAndClaimsButton reservation={reservation} />
         </div>
       )}
     </>

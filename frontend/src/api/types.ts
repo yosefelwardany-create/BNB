@@ -190,6 +190,8 @@ export interface Property {
     house_rules: string | null
     check_in_instructions: string | null
     check_out_instructions: string | null
+    /** Round 8: where to park, for `{{ parking }}` in messages. */
+    parking_instructions?: string | null
   }
   arrival?: {
     check_in_time: string | null
