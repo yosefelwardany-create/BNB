@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Messaging\Jobs;
 
+use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Messaging\Services\MessageTranslations;
 use App\Domain\Organization\Models\Organization;
@@ -65,6 +66,13 @@ class TranslateGuestMessages implements ShouldBeUnique, ShouldQueue
         }
 
         $tenancy->runAs($organization, function () use ($translations): void {
+            // Read once for its per-chat choice, not once per message.
+            $conversation = Conversation::query()->find($this->conversationId);
+
+            if ($conversation === null) {
+                return;
+            }
+
             $messages = Message::query()
                 ->where('conversation_id', $this->conversationId)
                 ->whereKey($this->messageIds)
@@ -72,7 +80,7 @@ class TranslateGuestMessages implements ShouldBeUnique, ShouldQueue
                 ->get();
 
             foreach ($messages as $message) {
-                $translations->translate($message);
+                $translations->translate($message, $conversation);
             }
         });
     }
