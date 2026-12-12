@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { SessionUser } from '@/api/types'
 import { AppLayout } from '@/components/AppLayout'
 import { NewBadge } from '@/components/NewBadge'
+import { SuggestListingButton } from '@/components/inbox/SuggestListing'
 import { isFresh, NEW_FOR_DAYS, resetSeenFeatures } from '@/lib/newFeatures'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
@@ -155,6 +156,37 @@ describe('New labels', () => {
 
     expect(screen.getByRole('link', { name: 'Pricing' })).toBeInTheDocument()
     await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['pricing-redesign'] } }]))
+  })
+
+  it('marks the new dashboard in the sidebar until it is opened', async () => {
+    const user = userEvent.setup()
+    const server = stubApi({
+      'GET auth/me': { body: session({ permissions: ['calendar.view'], user: userWho(['pinned-nav']) }) },
+      'PATCH auth/profile': { body: { data: userWho(['pinned-nav', 'dashboard-redesign']) } },
+    })
+    renderWithProviders(
+      <AppLayout>
+        <p>content</p>
+      </AppLayout>,
+      { route: '/calendar' },
+    )
+
+    await user.click(await screen.findByRole('link', { name: /^Dashboard\s*New$/ }))
+
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['dashboard-redesign'] } }]))
+  })
+
+  it('marks "Suggest listing" in the composer until it is first used', async () => {
+    const user = userEvent.setup()
+    const opened = vi.fn()
+    const server = renderBadge(<SuggestListingButton onOpen={opened} />)
+
+    await user.click(await screen.findByRole('button', { name: /^Suggest listing\s*New$/ }))
+
+    expect(opened).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: 'Suggest listing' })).toBeInTheDocument()
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['inbox-suggest-listing'] } }]))
   })
 
   it('says how to pin a page until the first one is pinned', async () => {

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { Message } from '@/api/types'
 import { Chip } from '@/components/Chip'
 import { describe, labelOf, lineOf, markClass, marksIn, showFlag, type Flag } from './flags'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * The guest's own words behind a thread's tags, marked where they are.
@@ -226,6 +227,7 @@ export function FlagLegend({ flags }: { flags: Flag[] }) {
   return (
     <span className="flag-legend small" role="note" aria-label="How marked words look">
       <span className="faint">Marked in the chat:</span>
+      <NewBadge feature="inbox-flag-jump" />
       {flags.map((flag) => (
         <span key={flag.key} className="flag-legend__item">
           <span className={`${markClass(flag)} flag-legend__sample`} aria-hidden="true">

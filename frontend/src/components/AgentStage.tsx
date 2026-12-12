@@ -19,6 +19,7 @@ import {
   type AgentSection,
 } from '@/lib/agentHub'
 import { toast } from '@/lib/toast'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * The chosen agent, centre stage.
@@ -76,7 +77,9 @@ export function AgentStage({
               </button>
             )}
           </div>
-          <p className="agent-stage__summary">{summarise(agent)}</p>
+          <p className="agent-stage__summary">
+            {summarise(agent)} <NewBadge feature="agent-quick-actions" />
+          </p>
         </div>
       </div>
 

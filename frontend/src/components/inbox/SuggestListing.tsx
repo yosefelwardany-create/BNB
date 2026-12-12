@@ -7,6 +7,7 @@ import { alternativesQuery, type AlternativeListing, type AlternativesSearch, ty
 import { copyText } from '@/lib/clipboard'
 import { formatDateRange, formatMoney } from '@/lib/format'
 import { toast } from '@/lib/toast'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * Another listing for a guest whose dates are taken.
@@ -49,6 +50,7 @@ export function SuggestListingButton({ onOpen }: { onOpen: () => void }) {
   return (
     <button type="button" className="btn btn--sm btn--ghost" onClick={onOpen}>
       <House size={14} aria-hidden /> Suggest listing
+      <NewBadge feature="inbox-suggest-listing" />
     </button>
   )
 }

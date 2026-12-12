@@ -28,6 +28,7 @@ import {
   waitingCount,
 } from '@/lib/agentHub'
 import { formatCompact } from '@/lib/datetime'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * Every agent, as a row of characters.
@@ -145,6 +146,7 @@ export function AgentRoster({
           <span className="agent-bulk__count">
             <strong>{chosen.length}</strong> selected
           </span>
+          <NewBadge feature="agent-bulk-more" />
           <label className="sr-only" htmlFor={settingId}>
             Setting to change
           </label>

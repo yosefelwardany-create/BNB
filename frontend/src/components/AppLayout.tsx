@@ -71,7 +71,7 @@ const NAVIGATION: { section: string; items: NavItem[]; foldedByDefault?: boolean
   {
     section: 'Operate',
     items: [
-      { to: '/', label: 'Dashboard', icon: Home, end: true, keywords: 'today home overview' },
+      { to: '/', label: 'Dashboard', icon: Home, end: true, isNew: 'dashboard-redesign', keywords: 'today home overview' },
       { to: '/calendar', label: 'Calendar', icon: CalendarDays, permissions: ['calendar.view'], keywords: 'availability' },
       { to: '/reservations', label: 'Reservations', icon: ClipboardList, permissions: ['reservations.view'], keywords: 'bookings stays' },
       { to: '/inbox', label: 'Inbox', icon: Inbox, permissions: ['messages.view', 'messages.send'], keywords: 'messages guests chat' },

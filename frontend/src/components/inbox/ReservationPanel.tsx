@@ -8,6 +8,7 @@ import { copyText } from '@/lib/clipboard'
 import { formatClock, formatDay, formatMoment, zoneLabel } from '@/lib/datetime'
 import { formatMoney } from '@/lib/format'
 import { toast } from '@/lib/toast'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * The booking beside the thread, compact and foldable: when the guest
@@ -267,6 +268,7 @@ export function ChatTranslationSwitch({
           onChange={(event) => change.mutate(event.target.checked)}
         />
         Translate this chat
+        <NewBadge feature="inbox-reservation-panel" />
       </label>
       {change.error !== null && (
         <span className="small reservation-panel__error" role="alert">

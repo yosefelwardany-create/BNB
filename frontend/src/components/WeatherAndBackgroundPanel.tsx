@@ -6,6 +6,7 @@ import { Segmented } from '@/components/Segmented'
 import { useAuth } from '@/lib/auth'
 import { useReducedMotion } from '@/lib/motionPreference'
 import { isTemperatureUnit, TEMPERATURE_UNIT_OPTIONS, type TemperatureUnit } from '@/lib/weather'
+import { NewBadge } from '@/components/NewBadge'
 
 type Change = { temperature_unit: TemperatureUnit } | { background_animation: boolean }
 
@@ -68,7 +69,9 @@ export function WeatherAndBackgroundPanel() {
 
         <label className="toggle-row">
           <span className="toggle-row__text">
-            <span className="toggle-row__title">Background animation</span>
+            <span className="toggle-row__title">
+              Background animation <NewBadge feature="ambient-background" />
+            </span>
             <span className="small faint">
               A faint living background behind the workspace: drifting leaves by day, fireflies at night. It
               stays behind everything you read and costs next to nothing. Off shows the plain background.

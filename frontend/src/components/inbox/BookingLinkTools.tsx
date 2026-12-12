@@ -6,6 +6,7 @@ import { AirbnbLinkEditor } from '@/components/AirbnbLinkEditor'
 import { copyText } from '@/lib/clipboard'
 import { formatDateRange } from '@/lib/format'
 import { toast } from '@/lib/toast'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * "Booking link" in the composer's tools: this conversation's listing's
@@ -92,6 +93,7 @@ export function BookingLinkTools({
         onClick={() => (open ? close(false) : setOpen(true))}
       >
         <Link2 size={14} aria-hidden /> Booking link
+        <NewBadge feature="inbox-booking-link" />
       </button>
       {open &&
         createPortal(

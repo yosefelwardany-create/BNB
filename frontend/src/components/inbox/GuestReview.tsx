@@ -16,6 +16,7 @@ import {
 import { formatDay, formatMoment } from '@/lib/datetime'
 import { useAuth } from '@/lib/auth'
 import { toast } from '@/lib/toast'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * "Review this guest — N days left": in the chat of an Airbnb guest who has
@@ -56,6 +57,7 @@ export function GuestReviewCard({
             <strong>
               Review this guest — {daysLeftText(state.days_left)}
             </strong>
+            <NewBadge feature="inbox-guest-review" />
             <div className="small">
               {state.guest_name ?? 'The guest'} left
               {state.property_name !== null ? ` ${state.property_name}` : ''} on {formatDay(state.check_out)}. Airbnb

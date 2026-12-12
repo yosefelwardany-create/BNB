@@ -8,6 +8,7 @@ import { agentHubQuery } from '@/lib/agentHub'
 import { applyShare, invalidateShared, previewShare } from '@/lib/agentGroups'
 import { useAuth } from '@/lib/auth'
 import { toast } from '@/lib/toast'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * "Also add to other agents": one learning, saved to one agent's knowledge
@@ -120,7 +121,7 @@ function ShareDialog({
         <>
           <p className="small muted">
             Choose the agents that should know this too. Nothing is added until you have read what will be written and
-            confirmed it.
+            confirmed it. <NewBadge feature="learning-sharing" />
           </p>
 
           {hub.error !== null && (

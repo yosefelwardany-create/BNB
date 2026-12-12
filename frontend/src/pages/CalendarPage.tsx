@@ -33,6 +33,7 @@ import { MonthsView } from './calendar/MonthsView'
 import { calendarReach } from './calendar/reach'
 import { ViewSwitch } from './calendar/ViewSwitch'
 import { useCalendarView } from './calendar/view'
+import { NewBadge } from '@/components/NewBadge'
 
 const NO_LISTINGS: CalendarListing[] = []
 const NO_RATES: DisplayRate[] = []
@@ -50,7 +51,12 @@ const RANGE_OPTIONS = [
  */
 export function CalendarPage() {
   const [view, chooseView] = useCalendarView()
-  const viewSwitch = <ViewSwitch view={view} onChange={chooseView} />
+  const viewSwitch = (
+    <span className="row">
+      <ViewSwitch view={view} onChange={chooseView} />
+      <NewBadge feature="calendar-months" />
+    </span>
+  )
 
   return view === 'months' ? <MonthsView viewSwitch={viewSwitch} /> : <TimelineCalendar viewSwitch={viewSwitch} />
 }
