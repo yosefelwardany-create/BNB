@@ -1,0 +1,105 @@
+/*
+ * Under each photo or file in a thread: what the agent saw in it, and the
+ * ticket raised from it. One short line while folded, so a thread full of
+ * photos reads as it did; the agent's sentence opens beneath on a click.
+ */
+
+.attachment-insight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.attachment-reading { display: contents; }
+
+.attachment-insight__toggle,
+.attachment-ticket__chip,
+.attachment-insight__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.attachment-insight__toggle span,
+.attachment-ticket__chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-insight__toggle:hover,
+.attachment-ticket__chip:hover,
+.attachment-insight__action:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.attachment-insight__toggle:focus-visible,
+.attachment-ticket__chip:focus-visible,
+.attachment-insight__action:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.attachment-insight__toggle[aria-expanded='true'] { background: var(--surface-2); color: var(--text); }
+
+.attachment-insight__toggle--read { color: var(--accent-text); }
+.attachment-insight__toggle--unread { color: var(--amber); }
+.attachment-insight__spin { animation: attachment-insight-spin 1s linear infinite; }
+@keyframes attachment-insight-spin { to { transform: rotate(360deg); } }
+
+.attachment-ticket__create--suggested { border-color: var(--border); color: var(--text); }
+.attachment-ticket__chip { border-color: var(--border); background: var(--surface); color: var(--text); }
+
+/* Open: the sentence, wider than a thumbnail so it reads as prose. */
+.attachment-thumb__wrap:has(.attachment-insight__panel) { max-width: 280px; }
+.attachment-insight__panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  flex-basis: 100%;
+  order: 1;
+  width: 100%;
+  max-width: 280px;
+  margin-top: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-xs);
+  font-size: 12.5px;
+}
+.attachment-insight__text { margin: 0; overflow-wrap: anywhere; }
+.attachment-insight__text--warn { color: var(--text-muted); }
+.attachment-insight__meta { margin: 0; color: var(--text-muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.attachment-insight__action { padding-inline: 4px; margin-inline-start: -4px; color: var(--accent-text); }
+.attachment-insight__action:disabled { opacity: 0.6; cursor: default; }
+
+/* On the team's own (green) bubbles. */
+.bubble--out .attachment-insight__toggle,
+.bubble--out .attachment-insight__toggle--read { color: var(--forest-700); }
+.bubble--out .attachment-insight__toggle:hover,
+.bubble--out .attachment-insight__toggle[aria-expanded='true'] { background: rgb(255 255 255 / 55%); color: var(--forest-900); }
+.bubble--out .attachment-ticket__chip,
+.bubble--out .attachment-ticket__create--suggested { border-color: transparent; background: rgb(255 255 255 / 62%); color: var(--forest-900); }
+.bubble--out .attachment-insight__panel { border-color: transparent; background: rgb(255 255 255 / 80%); color: var(--forest-900); }
+.bubble--out .attachment-insight__meta,
+.bubble--out .attachment-insight__text--warn { color: var(--forest-700); }
+
+:root[data-theme='dark'] .bubble--out .attachment-insight__toggle,
+:root[data-theme='dark'] .bubble--out .attachment-insight__toggle--read,
+:root[data-theme='dark'] .bubble--out .attachment-insight__meta,
+:root[data-theme='dark'] .bubble--out .attachment-insight__text--warn { color: var(--text-muted); }
+:root[data-theme='dark'] .bubble--out .attachment-insight__toggle:hover,
+:root[data-theme='dark'] .bubble--out .attachment-insight__toggle[aria-expanded='true'] { background: var(--surface-2); color: var(--text); }
+:root[data-theme='dark'] .bubble--out .attachment-ticket__chip,
+:root[data-theme='dark'] .bubble--out .attachment-ticket__create--suggested,
+:root[data-theme='dark'] .bubble--out .attachment-insight__panel { border-color: var(--border); background: var(--surface); color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .attachment-insight__spin { animation: none; }
+}
