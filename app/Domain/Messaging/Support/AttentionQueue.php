@@ -286,6 +286,38 @@ final class AttentionQueue
      */
     public static function arrivalDetailsSentSql(string $reservationColumn): array
     {
+        [$direct, $scheduled, $bindings] = self::arrivalSources($reservationColumn);
+
+        return ['(EXISTS (SELECT 1 '.$direct.') OR EXISTS (SELECT 1 '.$scheduled.'))', $bindings];
+    }
+
+    /**
+     * When a booking's arrival details first went out by the same rule as
+     * {@see arrivalDetailsSentSql()}, as a scalar SQL expression (null when
+     * they have not).
+     *
+     * @return array{0: string, 1: list<string>}
+     */
+    public static function arrivalDetailsSentAtSql(string $reservationColumn): array
+    {
+        [$direct, $scheduled, $bindings] = self::arrivalSources($reservationColumn);
+
+        return [
+            'LEAST((SELECT MIN(COALESCE(arrival_m.sent_at, arrival_m.created_at)) '.$direct.'),'
+                .' (SELECT MIN(COALESCE(arrival_s.sent_at, arrival_sm.sent_at, arrival_sm.created_at)) '.$scheduled.'))',
+            $bindings,
+        ];
+    }
+
+    /**
+     * The two places an arrival message can be found: a message sent from
+     * such a template, and a sent scheduled message queued from one. Each as
+     * "FROM … WHERE …", with the bindings for both.
+     *
+     * @return array{0: string, 1: string, 2: list<string>}
+     */
+    private static function arrivalSources(string $reservationColumn): array
+    {
         $carries = '(%1$s.body LIKE ? OR %1$s.body LIKE ?)';
         $patterns = array_map(
             fn (string $placeholder): string => '%'.addcslashes($placeholder, '%_\\').'%',
@@ -294,21 +326,22 @@ final class AttentionQueue
         $went = "%1\$s.direction = 'outbound' AND %1\$s.is_internal_note = false AND %1\$s.failed_at IS NULL"
             ." AND %1\$s.status <> 'failed' AND (%1\$s.metadata->'delivery'->>'simulated') IS DISTINCT FROM 'true'";
 
-        $sql = '(EXISTS (SELECT 1 FROM messages arrival_m'
+        $direct = 'FROM messages arrival_m'
             .' JOIN conversations arrival_c ON arrival_c.id = arrival_m.conversation_id'
             .' JOIN message_templates arrival_t ON arrival_t.id = arrival_m.template_id'
             .' WHERE arrival_c.reservation_id = '.$reservationColumn
             .' AND '.sprintf($went, 'arrival_m')
-            .' AND '.sprintf($carries, 'arrival_t').')'
-            .' OR EXISTS (SELECT 1 FROM scheduled_messages arrival_s'
+            .' AND '.sprintf($carries, 'arrival_t');
+
+        $scheduled = 'FROM scheduled_messages arrival_s'
             .' JOIN messages arrival_sm ON arrival_sm.id = arrival_s.message_id'
             .' JOIN message_templates arrival_st ON arrival_st.id = arrival_s.message_template_id'
             .' WHERE arrival_s.reservation_id = '.$reservationColumn
             ." AND arrival_s.status = 'sent'"
             .' AND '.sprintf($went, 'arrival_sm')
-            .' AND '.sprintf($carries, 'arrival_st').'))';
+            .' AND '.sprintf($carries, 'arrival_st');
 
-        return [$sql, [...$patterns, ...$patterns]];
+        return [$direct, $scheduled, [...$patterns, ...$patterns]];
     }
 
     private static function column(string $reason): string
