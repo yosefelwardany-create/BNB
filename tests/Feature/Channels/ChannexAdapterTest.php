@@ -720,7 +720,7 @@ class ChannexAdapterTest extends TestCase
         $this->assertTrue($this->adapter->isLive());
         $this->assertNull($this->adapter->simulationReason());
 
-        foreach (['availability', 'pricing', 'restrictions', 'stop_sell', 'import_reservations', 'messaging', 'reviews', 'review_replies'] as $yes) {
+        foreach (['availability', 'pricing', 'restrictions', 'stop_sell', 'import_reservations', 'messaging', 'reviews', 'review_replies', 'guest_reviews'] as $yes) {
             $this->assertTrue($this->adapter->supports($yes), $yes.' is implemented');
         }
 

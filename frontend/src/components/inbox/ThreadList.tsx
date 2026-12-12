@@ -2,7 +2,7 @@ import { memo, useCallback, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { BedDouble } from 'lucide-react'
 import type { Conversation } from '@/api/types'
-import { AgentAvatar } from '@/components/AgentAvatar'
+import { AgentFace, ANSWERING } from './AgentOnDuty'
 import { Chip } from '@/components/Chip'
 import { ListSkeleton, QueryState } from '@/components/QueryState'
 import { channelLabel } from '@/lib/channelLabel'
@@ -199,16 +199,27 @@ function RoomAndAgent({ conversation, labelled }: { conversation: Conversation; 
       {agent != null && (
         <span
           className={agent.enabled ? 'inbox-where__agent' : 'inbox-where__agent inbox-where__agent--off'}
-          title={agent.enabled ? `Answered by ${agent.name}` : `${agent.name} is switched off for this property`}
+          title={agentTitle(conversation)}
         >
-          <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={16} />
+          {/* Glowing while it answers this guest on its own. */}
+          <AgentFace agent={agent} active={conversation.agent_active === true} />
           <span className="truncate">{agent.name}</span>
           {!agent.enabled && <span className="sr-only"> (switched off)</span>}
+          {conversation.agent_active === true && <span className="sr-only"> · {ANSWERING}</span>}
         </span>
       )}
       {labelled && <NewBadge feature="inbox-row-room-agent" />}
     </div>
   )
+}
+
+/** The agent's tooltip on a row: answering, else why not, else who it is. */
+function agentTitle({ agent, agent_active: active, agent_state_reason: reason }: Conversation): string {
+  if (agent == null) return ''
+  if (!agent.enabled) return `${agent.name} is switched off for this property`
+  if (active === true) return ANSWERING
+
+  return reason != null && reason !== '' ? `${agent.name}: ${reason}` : `Answered by ${agent.name}`
 }
 
 function formatWait(minutes: number): string {
