@@ -28,6 +28,7 @@ export const ScheduledTemplatesPage = lazyPage(() =>
   import('@/pages/ScheduledTemplatesPage').then((m) => m.ScheduledTemplatesPage),
 )
 export const OperationsPage = lazyPage(() => import('@/pages/OperationsPage').then((m) => m.OperationsPage))
+export const TurnoversPage = lazyPage(() => import('@/pages/TurnoversPage').then((m) => m.TurnoversPage))
 export const PropertiesPage = lazyPage(() => import('@/pages/PropertiesPage').then((m) => m.PropertiesPage))
 export const AgentsPage = lazyPage(() => import('@/pages/AgentsPage').then((m) => m.AgentsPage))
 export const GuestsPage = lazyPage(() => import('@/pages/GuestsPage').then((m) => m.GuestsPage))
@@ -73,6 +74,7 @@ const WORKSPACE: Record<string, Preload> = {
   '/inbox': InboxPage.preload,
   '/inbox/scheduled-templates': ScheduledTemplatesPage.preload,
   '/operations': OperationsPage.preload,
+  '/turnovers': TurnoversPage.preload,
   '/properties': PropertiesPage.preload,
   '/agent': AgentsPage.preload,
   '/guests': GuestsPage.preload,
