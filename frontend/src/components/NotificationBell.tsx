@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Bot, CalendarClock, CheckCheck, CircleHelp, GraduationCap, MailCheck, TriangleAlert, X } from 'lucide-react'
+import { Bell, Bot, CalendarClock, CheckCheck, CircleHelp, GraduationCap, MailCheck, Sparkles, Timer, TriangleAlert, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
 import { notificationsQuery, unreadNotificationsQuery } from '@/api/queries'
@@ -37,6 +37,8 @@ const ICONS: Record<string, typeof Bell> = {
   'agent.preapproved': MailCheck,
   'agent.inquiry_held': CircleHelp,
   'reservation.alteration_request': CalendarClock,
+  'task.unit_ready': Sparkles,
+  'task.window_changed': Timer,
 }
 
 export function NotificationBell() {
