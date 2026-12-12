@@ -130,6 +130,30 @@ class RevenueAnalytics
     }
 
     /**
+     * Occupancy alone: nights sold over nights owned, for a period.
+     *
+     * The same two counts {@see summary()} divides, without its revenue, so it
+     * needs no single currency and never refuses a mixed portfolio. For a
+     * period ahead the nights sold are the nights on the books. The
+     * dashboard's "next 7 / next 30 days" are read here so they can never
+     * disagree with the Revenue screen for the same days.
+     *
+     * @param  list<string>  $propertyIds  Empty means the whole portfolio.
+     * @return array{nights_sold: int, nights_available: int, occupancy_rate: float}
+     */
+    public function occupancy(CarbonImmutable $from, CarbonImmutable $to, array $propertyIds = []): array
+    {
+        $sold = (int) $this->soldNights($from, $to, $propertyIds)->nights;
+        $available = $this->availableNights($from, $to, $propertyIds);
+
+        return [
+            'nights_sold' => $sold,
+            'nights_available' => $available,
+            'occupancy_rate' => $available > 0 ? round($sold / $available * 100, 1) : 0.0,
+        ];
+    }
+
+    /**
      * The same figures, one row per day.
      *
      * What a pace chart is drawn from. Each day's available count is the

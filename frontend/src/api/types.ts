@@ -36,6 +36,10 @@ export interface SessionUser {
     pinned_nav?: string[]
     /** The "New" labels this person has put away or whose feature they used. */
     seen_features?: string[]
+    /** °C or °F for the dashboard's weather; "auto" follows the account's country. */
+    temperature_unit?: 'auto' | 'c' | 'f'
+    /** The faint moving background; on unless turned off. Reduced motion always wins. */
+    background_animation?: boolean
   }
   status: string
   email_verified: boolean

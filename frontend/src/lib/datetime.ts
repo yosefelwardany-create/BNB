@@ -164,6 +164,20 @@ export function weekdayNames(weekStart = 0, width: 'short' | 'long' = 'short'): 
   )
 }
 
+/**
+ * The day without its year, in the person's style: "19 Nov", "Tuesday,
+ * November 19", "19/11" or "11/19". For a place's own date beside its time,
+ * where the year is noise.
+ */
+export function formatDayShort(value: DateInput, options: FormatOptions = {}): string {
+  if (!value) return '—'
+  const resolved = resolve(value, options.timeZone)
+  if (!resolved) return '—'
+  const preferences = options.preferences ?? current
+
+  return dateText(resolved.date, preferences.date_style, safeZone(resolved.zone), false)
+}
+
 /** "16:20" or "4:20 PM". */
 export function formatClock(value: DateInput, options: FormatOptions = {}): string {
   if (!value) return '—'

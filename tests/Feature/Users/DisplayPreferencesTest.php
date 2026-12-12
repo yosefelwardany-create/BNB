@@ -37,14 +37,14 @@ class DisplayPreferencesTest extends TestCase
     {
         $this->getJson('/api/v1/auth/me')
             ->assertOk()
-            ->assertJsonPath('user.display', ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => [], 'seen_features' => []]);
+            ->assertJsonPath('user.display', ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => [], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true]);
     }
 
     public function test_a_choice_is_kept_and_returned(): void
     {
         $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'long', 'clock' => '12h']])
             ->assertOk()
-            ->assertJsonPath('data.display', ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => []]);
+            ->assertJsonPath('data.display', ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true]);
 
         $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.date_style', 'long');
     }
@@ -54,7 +54,7 @@ class DisplayPreferencesTest extends TestCase
         $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'dmy']])->assertOk();
         $this->patchJson('/api/v1/auth/profile', ['display' => ['clock' => '12h']])->assertOk();
 
-        $this->assertEquals(['date_style' => 'dmy', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => []], $this->user->fresh()->display_preferences);
+        $this->assertEquals(['date_style' => 'dmy', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true], $this->user->fresh()->display_preferences);
     }
 
     public function test_an_unknown_style_is_refused(): void
@@ -97,7 +97,7 @@ class DisplayPreferencesTest extends TestCase
         $this->patchJson('/api/v1/auth/profile', ['display' => ['clock' => '12h']])->assertOk();
 
         $this->assertEquals(
-            ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => ['/calendar'], 'seen_features' => []],
+            ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => ['/calendar'], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true],
             $this->user->fresh()->display_preferences,
         );
     }
@@ -180,7 +180,7 @@ class DisplayPreferencesTest extends TestCase
         $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['pricing-redesign']]])->assertOk();
 
         $this->assertEquals(
-            ['date_style' => 'medium', 'clock' => '12h', 'pinned_nav' => ['/inbox'], 'seen_features' => ['pricing-redesign']],
+            ['date_style' => 'medium', 'clock' => '12h', 'pinned_nav' => ['/inbox'], 'seen_features' => ['pricing-redesign'], 'temperature_unit' => 'auto', 'background_animation' => true],
             $this->user->fresh()->display_preferences,
         );
     }
@@ -224,5 +224,53 @@ class DisplayPreferencesTest extends TestCase
         $this->assertCount(DisplayPreferences::MAX_SEEN, $seen);
         $this->assertSame('brand-new', end($seen));
         $this->assertNotContains('feature-1', $seen);
+    }
+
+    /*
+     * The dashboard's weather in °C or °F, and the faint moving background.
+     * Neither changes anything for somebody who never chooses: Automatic and
+     * on.
+     */
+
+    public function test_the_temperature_unit_is_automatic_until_somebody_chooses(): void
+    {
+        $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.temperature_unit', 'auto');
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['temperature_unit' => 'f']])
+            ->assertOk()
+            ->assertJsonPath('data.display.temperature_unit', 'f');
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['temperature_unit' => 'kelvin']])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('display.temperature_unit');
+
+        $this->assertSame('f', $this->user->fresh()->display_preferences['temperature_unit']);
+    }
+
+    public function test_the_background_animation_is_on_until_somebody_turns_it_off_and_is_kept_as_a_true_or_false(): void
+    {
+        $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.background_animation', true);
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['background_animation' => '0']])
+            ->assertOk()
+            ->assertJsonPath('data.display.background_animation', false);
+
+        $this->assertFalse($this->user->fresh()->display_preferences['background_animation']);
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['background_animation' => 'sometimes']])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('display.background_animation');
+    }
+
+    public function test_choosing_the_new_settings_keeps_the_pins_and_the_seen_labels(): void
+    {
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => ['/inbox'], 'seen_features' => ['pinned-nav']]])->assertOk();
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['temperature_unit' => 'c', 'background_animation' => false]])->assertOk();
+
+        $stored = $this->user->fresh()->display_preferences;
+        $this->assertSame(['/inbox'], $stored['pinned_nav']);
+        $this->assertSame(['pinned-nav'], $stored['seen_features']);
+        $this->assertSame('c', $stored['temperature_unit']);
+        $this->assertFalse($stored['background_animation']);
     }
 }
