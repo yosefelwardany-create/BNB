@@ -1,0 +1,255 @@
+/* ---------------------------------------------------------------------------
+   Change requests (round 8): the folded card in a thread and in the bell's
+   drawer, its details, the history lines and "Log a change request".
+
+   Folded, a card is one row (wrapping to two on a phone) and stays under
+   ~64px, so a waiting request costs the conversation little room. Colours
+   come from the theme's tokens, so light and dark both hold.
+   --------------------------------------------------------------------------- */
+
+.change-requests--thread { gap: 6px; }
+
+.change-card {
+  --_edge: var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--_edge);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  /* Laid out by its own width: a thread pane, a phone and the bell's drawer
+     are all narrow in different ways. */
+  container-type: inline-size;
+}
+.change-card--pending { --_edge: var(--amber); }
+.change-card--warning { --_edge: var(--amber); }
+.change-card--blocked { --_edge: var(--rose); }
+.change-card--done { --_edge: var(--border-strong); }
+
+.change-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.change-card__icon { flex: none; color: var(--text-faint); }
+
+/* Two lines at most beside the buttons; one, with the buttons below it, on
+   a phone. The whole line is in its title. */
+.change-card__line {
+  flex: 1 1 0;
+  min-width: 9rem;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+.change-card__row .chip {
+  flex: 0 1 auto;
+  max-width: 12rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+
+.change-card__actions {
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.change-card__actions .btn--sm {
+  padding: 2px 8px;
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.change-card__toggle svg { transition: transform var(--dur-1) var(--ease-out); }
+.change-card__chevron--open { transform: rotate(180deg); }
+
+.change-card__outcome { margin: 0; padding-left: 23px; }
+
+.change-card__details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 0 2px 23px;
+  border-top: 1px dashed var(--border);
+}
+.change-card__details p { margin: 0; }
+
+.change-card__compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 0;
+}
+.change-card__compare-row {
+  display: grid;
+  grid-template-columns: minmax(8ch, max-content) minmax(0, 1fr);
+  gap: 10px;
+}
+.change-card__compare dt {
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+.change-card__compare dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.change-card__before { color: var(--text-muted); }
+.change-card__delta { color: var(--text-muted); }
+
+.change-card__note { margin: 0; }
+.change-card__note blockquote {
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.change-card__conflicts { display: flex; flex-direction: column; gap: 6px; }
+.change-card__conflicts .notice { margin: 0; padding: 8px 10px 8px 36px; }
+.change-card__conflicts .notice::before { left: 11px; top: 9px; width: 16px; height: 16px; }
+.change-card__conflicts ul { margin: 2px 0 0; padding-left: 16px; }
+
+.change-card__unsupported {
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.change-card__outcome-detail { gap: 2px; }
+
+.change-history {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.change-history__item {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.change-history__item:last-child { border-bottom: 0; }
+.change-history__what { font-weight: 600; }
+
+.change-log {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.change-log p { margin: 0; }
+.change-log__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0 12px;
+}
+
+/* ---------- In the bell's drawer ---------- */
+
+.bell__entry { border-bottom: 1px solid var(--border); }
+.bell__entry > .bell__item { border-bottom: 0; }
+
+.bell__action {
+  min-width: 0;
+  margin: 0;
+  padding: 0 12px 10px 38px;
+}
+.bell__action--loading { min-height: 4px; padding: 0; }
+.bell__action .change-card { background: var(--surface-2); }
+.bell__action .change-card__details { padding-left: 0; }
+.bell__action .change-card__outcome { padding-left: 0; }
+
+.drawer-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.drawer-draft p { margin: 0; }
+
+.drawer-draft__text {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.drawer-draft__text--read {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dialog .drawer-draft__text--read { display: block; -webkit-line-clamp: unset; }
+.drawer-draft--discarded .drawer-draft__text--read,
+.drawer-draft--sent .drawer-draft__text--read { opacity: 0.7; }
+
+.drawer-draft__status { display: flex; align-items: center; gap: 4px; }
+
+.drawer-draft__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.drawer-draft__actions .btn--sm {
+  padding: 2px 8px;
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+/* Narrow: the line on one row (ellipsis, whole in its title), the buttons
+   on the next, so a folded card stays under ~70px. */
+@container (max-width: 460px) {
+  .change-card__line {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .change-card__row .chip { max-width: 9rem; }
+  .change-card__details,
+  .change-card__outcome { padding-left: 0; }
+}
+
+@media (max-width: 480px) {
+  .bell__action { padding-left: 12px; }
+  .change-card__details,
+  .change-card__outcome { padding-left: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .change-card__toggle svg { transition: none; }
+}

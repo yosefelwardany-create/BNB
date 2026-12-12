@@ -1,6 +1,7 @@
 import type { ScheduleTimingRule } from './scheduling'
 import type { DisplayPreferences } from '@/lib/datetime'
 import type { GuestReviewState } from './guestReviews'
+import type { ChangeConflicts, ChangeDecision, ChangeOutcome, ChangeSummary } from './changeRequests'
 /**
  * The API's response shapes.
  *
@@ -2816,7 +2817,7 @@ export interface AlterationRequest {
   id: string
   reservation_id: string | null
   conversation_id: string | null
-  status: 'pending' | 'accepted' | 'declined' | 'cancelled'
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'handled'
   status_label: string
   is_pending: boolean
   /** Arrived before go-live: kept, never notified. */
@@ -2831,6 +2832,16 @@ export interface AlterationRequest {
   resolved_by: string | null
   resolution_source: 'habitat' | 'channel' | null
   last_error: string | null
+  // Round 8 change requests: see api/changeRequests.ts.
+  origin: 'channex' | 'staff'
+  summary: ChangeSummary
+  decision: ChangeDecision
+  /** What the change runs into now; only while it waits. */
+  conflicts: ChangeConflicts | null
+  outcome: ChangeOutcome
+  created_by: string | null
+  applied_at: string | null
+  channel_answer: string | null
 }
 
 export interface AdjustmentOverview {
