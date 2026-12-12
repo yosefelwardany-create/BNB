@@ -99,6 +99,14 @@ interface ChannelAdapterInterface
      */
     public const CAPABILITY_REVIEW_REPLIES = 'review_replies';
 
+    /**
+     * The channel posts the host's review of a guest (Airbnb, through
+     * Channex). An adapter claiming it implements
+     * {@see PostsGuestReviews}; one without it gets a copy-and-open-Airbnb
+     * fallback, and the screen says why.
+     */
+    public const CAPABILITY_GUEST_REVIEWS = 'guest_reviews';
+
     public const CAPABILITY_WEBHOOKS = 'webhooks';
 
     /**

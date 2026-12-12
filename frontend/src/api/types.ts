@@ -1,5 +1,6 @@
 import type { ScheduleTimingRule } from './scheduling'
 import type { DisplayPreferences } from '@/lib/datetime'
+import type { GuestReviewState } from './guestReviews'
 /**
  * The API's response shapes.
  *
@@ -648,6 +649,11 @@ export interface Conversation {
   agent_active?: boolean
   agent_state?: string
   agent_state_reason?: string
+  /**
+   * With the opened thread only: an Airbnb guest who has left and is waiting
+   * for our review of them. Null when they are not.
+   */
+  pending_guest_review?: GuestReviewState | null
   messages?: Message[]
   /**
    * The latest guest message in the account's language, when it was

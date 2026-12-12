@@ -14,6 +14,7 @@ use App\Domain\Messaging\Support\AirbnbLink;
 use App\Domain\Messaging\Support\AttachmentLines;
 use App\Domain\Messaging\Support\HandoffEvidence;
 use App\Domain\Messaging\Support\ThreadTopics;
+use App\Domain\Reviews\Services\GuestReviews;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -128,6 +129,10 @@ class ConversationResource extends JsonResource
             // a channel that carries no files says so before anything is
             // uploaded. With the thread only.
             'attachments_support' => $this->when($thread, fn (): array => app(MessageAttachments::class)->support($this->resource)),
+            // With the thread: an Airbnb guest who has left and is waiting
+            // for our review of them, with the deadline and whether it can be
+            // posted from here (and why not). Null when they are not.
+            'pending_guest_review' => $this->when($thread, fn (): ?array => app(GuestReviews::class)->pendingFor($this->resource, $request->user())),
 
             'created_at' => $this->created_at?->toIso8601String(),
         ];

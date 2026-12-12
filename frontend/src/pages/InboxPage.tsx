@@ -56,6 +56,7 @@ import { HeldDraftCard } from '@/components/inbox/HeldDraftCard'
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
 import { inquiryAnsweredLine, inquiryAwaitsAnswer } from '@/components/inbox/inquiry'
 import { SpecialOfferButton } from '@/components/inbox/SpecialOffer'
+import { GuestReviewCard } from '@/components/inbox/GuestReview'
 import { AgentPauseBar } from '@/components/inbox/AgentPauseBar'
 import { LearningPrompt } from '@/components/inbox/LearningPrompt'
 import { ReplySuggestions } from '@/components/inbox/ReplySuggestions'
@@ -1194,6 +1195,15 @@ export function InboxPage() {
                           Mark handled
                         </button>
                       </div>
+                    )}
+
+                    {/* An Airbnb guest who has left, waiting for our review of them. */}
+                    {activeId !== null && (
+                      <GuestReviewCard
+                        key={activeId}
+                        state={conversation?.pending_guest_review}
+                        timeZone={conversation?.property?.timezone ?? null}
+                      />
                     )}
 
                     {suggestionsUnder === null && suggestionCards('banner')}

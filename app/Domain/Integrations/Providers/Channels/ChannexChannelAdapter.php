@@ -13,9 +13,11 @@ use App\Domain\Integrations\Contracts\AcknowledgesReservations;
 use App\Domain\Integrations\Contracts\CarriesMessageFiles;
 use App\Domain\Integrations\Contracts\ImportsConversations;
 use App\Domain\Integrations\Contracts\KeepsStayRulesOnRates;
+use App\Domain\Integrations\Contracts\PostsGuestReviews;
 use App\Domain\Integrations\Contracts\PushesAriInBatches;
 use App\Domain\Integrations\Contracts\PushesOnlyChanges;
 use App\Domain\Integrations\DataObjects\ChannelAvailabilityUpdate;
+use App\Domain\Integrations\DataObjects\ChannelGuestReview;
 use App\Domain\Integrations\DataObjects\ChannelListingPayload;
 use App\Domain\Integrations\DataObjects\ChannelMessagePayload;
 use App\Domain\Integrations\DataObjects\ChannelRateUpdate;
@@ -113,11 +115,14 @@ use Illuminate\Support\Facades\Log;
  * Publishing a listing and modifying or cancelling a booking are absent.
  * Channex has endpoints in some of those areas, but nothing here has been
  * written or tested against them, and an adapter that claims a capability it
- * has not implemented puts a button on a screen that cannot work. The host's
- * review of the guest (`POST /reviews/:id/guest_review`) is not sent from
- * here either.
+ * has not implemented puts a button on a screen that cannot work.
+ *
+ * The host's review of an Airbnb guest goes to
+ * `POST /reviews/:id/guest_review` ({@see postGuestReview()}), against the
+ * review object Channex holds for the stay, and only after a person confirmed
+ * it in the guest's chat.
  */
-class ChannexChannelAdapter extends AbstractChannelAdapter implements AcknowledgesReservations, CarriesMessageFiles, ImportsConversations, KeepsStayRulesOnRates, PushesAriInBatches, PushesOnlyChanges
+class ChannexChannelAdapter extends AbstractChannelAdapter implements AcknowledgesReservations, CarriesMessageFiles, ImportsConversations, KeepsStayRulesOnRates, PostsGuestReviews, PushesAriInBatches, PushesOnlyChanges
 {
     /**
      * Channex's two servers, and the only places a connection may send its
@@ -254,6 +259,10 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
             // hourly and a reply is posted to the review on the OTA.
             self::CAPABILITY_REVIEWS,
             self::CAPABILITY_REVIEW_REPLIES,
+            // The host's review of an Airbnb guest, through the same app, on
+            // the review object Channex holds for the stay
+            // ({@see postGuestReview()}). Only after a person confirms it.
+            self::CAPABILITY_GUEST_REVIEWS,
             // A guest's Airbnb change request (`alteration_request` in the
             // live feed), accepted or declined through `live_feed/{id}/resolve`
             // — only ever after a person confirms it ({@see resolveAlteration()}).
@@ -1949,6 +1958,78 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
         return ChannelSyncResult::success($externalReviewId, array_filter([
             'reply' => is_string($attributes['reply'] ?? null) ? $attributes['reply'] : null,
         ]));
+    }
+
+    /**
+     * Post the host's review of an Airbnb guest.
+     *
+     * The stay's review object is read first: Channex takes the host's review
+     * against it, and only for Airbnb. Then `POST /reviews/:id/guest_review`
+     * is sent with Channex's documented body, and only `success: true` counts
+     * as posted.
+     */
+    public function postGuestReview(ChannelAccount $account, string $externalReviewId, ChannelGuestReview $review): ChannelSyncResult
+    {
+        try {
+            $current = $this->reviewById($account, $externalReviewId);
+        } catch (ChannexRequestException $e) {
+            return $this->guestReviewFailure($e);
+        }
+
+        if ($current === null) {
+            return ChannelSyncResult::permanentFailure(
+                'review_missing',
+                'Channex no longer has this stay\'s review, so your review of the guest could not be posted. Post it on Airbnb instead.',
+            );
+        }
+
+        if ($current->ota !== 'airbnb') {
+            return ChannelSyncResult::permanentFailure(
+                'not_airbnb',
+                'Channex takes a host\'s review of the guest for Airbnb stays only.',
+            );
+        }
+
+        $scores = [];
+
+        foreach ($review->scores as $category => $rating) {
+            $scores[] = ['category' => $category, 'rating' => $rating];
+        }
+
+        $body = array_filter([
+            'scores' => $scores,
+            'public_review' => $review->publicReview,
+            'private_review' => blank($review->privateNote) ? null : $review->privateNote,
+            'is_reviewee_recommended' => $review->recommend,
+            'tags' => [],
+        ], static fn (mixed $value): bool => $value !== null);
+
+        try {
+            $answer = $this->client($account)->post('reviews/'.$externalReviewId.'/guest_review', ['review' => $body]);
+        } catch (ChannexRequestException $e) {
+            return $this->guestReviewFailure($e);
+        }
+
+        if (($answer['success'] ?? null) !== true) {
+            return ChannelSyncResult::permanentFailure(
+                'not_accepted',
+                'Channex did not confirm the review was posted. Check Airbnb before trying again.',
+            );
+        }
+
+        return ChannelSyncResult::success($externalReviewId);
+    }
+
+    private function guestReviewFailure(ChannexRequestException $e): ChannelSyncResult
+    {
+        return match (true) {
+            $e->errorCode === 403 => ChannelSyncResult::permanentFailure('reviews_app_missing', self::NO_REVIEWS_APP),
+            $e->errorCode === 404 => ChannelSyncResult::permanentFailure(
+                'review_missing',
+                'Channex no longer has this stay\'s review, so your review of the guest could not be posted. Post it on Airbnb instead.',
+            ),
+            default => $this->failure($e),
+        };
     }
 
     /**
