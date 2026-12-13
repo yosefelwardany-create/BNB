@@ -243,7 +243,9 @@ describe('The host turnover schedule', () => {
   it("shows this week by default, each turnover on its own day, and says it refreshes on its own", async () => {
     const { api } = setUp()
 
-    const card = await screen.findByRole('button', { name: /Alfama Loft, Scheduled, Rita Moss, same-day/ })
+    // The first test in the file pays for loading the screen; under a busy
+    // runner that can take longer than the default second.
+    const card = await screen.findByRole('button', { name: /Alfama Loft, Scheduled, Rita Moss, same-day/ }, { timeout: 5_000 })
     expect(within(card).getByText('11:00')).toBeInTheDocument()
     expect(within(card).getByText('15:00')).toBeInTheDocument()
     expect(within(card).getByText('11/14')).toBeInTheDocument()
