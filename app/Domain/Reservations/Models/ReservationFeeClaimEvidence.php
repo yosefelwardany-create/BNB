@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Reservations\Models;
 
 use App\Domain\Messaging\Models\MessageAttachment;
+use App\Domain\Operations\Models\TaskPhoto;
 use App\Domain\Users\Models\User;
 use App\Support\Concerns\BelongsToOrganization;
 use App\Support\Models\BaseModel;
@@ -16,7 +17,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Either uploaded here, and kept on the private `attachments` disk the way a
  * message's files are, or a photo already in the guest's thread, pointed at
  * by its row rather than copied: the thread's copy is read the same way the
- * thread reads it, so it is as durable there as it is here.
+ * thread reads it, so it is as durable there as it is here. A cleaner's photo
+ * or video from a turnover is pointed at the same way (`task_photo_id`).
  */
 class ReservationFeeClaimEvidence extends BaseModel
 {
@@ -28,12 +30,15 @@ class ReservationFeeClaimEvidence extends BaseModel
 
     public const SOURCE_THREAD = 'thread';
 
+    /** A cleaner's photo or video on a turnover, pointed at, not copied. */
+    public const SOURCE_TASK = 'task';
+
     public const KIND_IMAGE = 'image';
 
     public const KIND_FILE = 'file';
 
     protected $fillable = [
-        'organization_id', 'fee_claim_id', 'source', 'message_attachment_id',
+        'organization_id', 'fee_claim_id', 'source', 'message_attachment_id', 'task_photo_id',
         'kind', 'name', 'mime_type', 'size_bytes', 'disk', 'path', 'thumbnail_path', 'added_by_id',
     ];
 
@@ -52,6 +57,11 @@ class ReservationFeeClaimEvidence extends BaseModel
     public function messageAttachment(): BelongsTo
     {
         return $this->belongsTo(MessageAttachment::class);
+    }
+
+    public function taskPhoto(): BelongsTo
+    {
+        return $this->belongsTo(TaskPhoto::class);
     }
 
     public function addedBy(): BelongsTo

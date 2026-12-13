@@ -116,6 +116,9 @@ Route::prefix('checklist-templates')->name('checklist-templates.')->group(functi
     Route::post('/', [ChecklistTemplateController::class, 'store'])
         ->middleware('permission:checklists.manage')->name('store');
 
+    Route::get('starters', [ChecklistTemplateController::class, 'starters'])
+        ->middleware('permission:checklists.manage')->name('starters');
+
     Route::get('{checklistTemplate}', [ChecklistTemplateController::class, 'show'])
         ->middleware('permission:checklists.manage,tasks.view,tasks.view_own')->name('show');
 
@@ -124,6 +127,15 @@ Route::prefix('checklist-templates')->name('checklist-templates.')->group(functi
 
     Route::delete('{checklistTemplate}', [ChecklistTemplateController::class, 'destroy'])
         ->middleware('permission:checklists.manage')->name('destroy');
+
+    Route::post('{checklistTemplate}/duplicate', [ChecklistTemplateController::class, 'duplicate'])
+        ->middleware('permission:checklists.manage')->name('duplicate');
+
+    Route::get('{checklistTemplate}/upcoming', [ChecklistTemplateController::class, 'upcoming'])
+        ->middleware('permission:checklists.manage')->name('upcoming');
+
+    Route::post('{checklistTemplate}/apply', [ChecklistTemplateController::class, 'apply'])
+        ->middleware('permission:checklists.manage')->name('apply');
 });
 
 Route::prefix('task-recurrences')->name('task-recurrences.')->group(function (): void {

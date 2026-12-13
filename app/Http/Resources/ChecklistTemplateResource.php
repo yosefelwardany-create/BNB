@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Domain\Operations\Models\ChecklistTemplate;
+use App\Domain\Operations\Services\ChecklistTemplates;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,7 +27,9 @@ class ChecklistTemplateResource extends JsonResource
             // over the general one.
             'property_id' => $this->property_id,
 
-            'items' => $this->items ?? [],
+            // Each item with its room and the proof it asks for; an older
+            // item that only says `requires_photo` reads as "photo".
+            'items' => ChecklistTemplates::normalise($this->items ?? []),
             'items_count' => count($this->items ?? []),
             'is_default' => (bool) $this->is_default,
             'is_active' => (bool) $this->is_active,
