@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck, GraduationCap } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type { PropertyKnowledgeEntry, ReplyLearning } from '@/api/types'
+import { NewBadge } from '@/components/NewBadge'
 import { ShareLearning } from '@/components/ShareLearning'
 import { propertyOptionsQuery } from '@/lib/options'
 import { toast } from '@/lib/toast'
@@ -255,7 +256,9 @@ function LearningForm({
 
         {others.length > 0 && (
           <fieldset className="learning-prompt__listings" disabled={save.isPending}>
-            <legend className="field__label">Apply to listings</legend>
+            <legend className="field__label">
+              Apply to listings <NewBadge feature="learning-listings" />
+            </legend>
             <div className="learning-prompt__chips">
               <label className="learning-chip learning-chip--locked" title="This conversation’s listing is always included">
                 <input type="checkbox" checked readOnly disabled />

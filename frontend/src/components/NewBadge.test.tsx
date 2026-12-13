@@ -21,7 +21,7 @@ import { stubApi, type StubbedCall } from '@/test/server'
  */
 
 // pinned-nav reached people on 2026-12-10.
-const DURING = new Date('2026-12-12T10:00:00')
+const DURING = new Date('2026-12-13T10:00:00')
 const AFTER = new Date(Date.parse('2026-12-10T00:00:00') + NEW_FOR_DAYS * 86_400_000 + 60_000)
 
 function userWho(seen: string[]): SessionUser {
@@ -190,12 +190,12 @@ describe('New labels', () => {
     await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['inbox-suggest-listing'] } }]))
   })
 
-  it("marks Today's turnovers in the sidebar until it is opened", async () => {
+  it('marks Turnovers in the sidebar until it is opened', async () => {
     const user = userEvent.setup()
     const seen = ['pinned-nav', 'dashboard-redesign']
     const server = stubApi({
       'GET auth/me': { body: session({ permissions: ['tasks.view', 'calendar.view'], user: userWho(seen) }) },
-      'PATCH auth/profile': { body: { data: userWho([...seen, 'turnovers']) } },
+      'PATCH auth/profile': { body: { data: userWho([...seen, 'turnovers-platform']) } },
     })
     renderWithProviders(
       <AppLayout>
@@ -207,7 +207,7 @@ describe('New labels', () => {
     await user.click(await screen.findByRole('link', { name: /^Turnovers\s*New$/ }))
 
     expect(screen.getByRole('link', { name: 'Turnovers' })).toBeInTheDocument()
-    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['turnovers'] } }]))
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['turnovers-platform'] } }]))
   })
 
   it('marks "Log a change request" until it is first used', async () => {
