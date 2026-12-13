@@ -46,13 +46,30 @@ final class CleanerTurnovers
     public function __construct(private readonly CleanerTurnoverPresenter $presenter) {}
 
     /**
+     * The days asked for, in the organisation's calendar. Nothing given is
+     * yesterday to a fortnight on; a start alone runs a fortnight; an end
+     * alone counts from yesterday.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public function window(Organization $organization, ?string $from = null, ?string $to = null): array
+    {
+        $today = CarbonImmutable::now($organization->timezone ?: 'UTC')->startOfDay();
+
+        if ($from === null) {
+            return [$today->subDay()->toDateString(), $to ?? $today->addDays(self::DEFAULT_DAYS)->toDateString()];
+        }
+
+        return [$from, $to ?? CarbonImmutable::parse($from)->addDays(self::DEFAULT_DAYS)->toDateString()];
+    }
+
+    /**
      * @return array{data: list<array<string, mixed>>, meta: array<string, mixed>}
      */
     public function list(CleanerPerspective $who, Organization $organization, ?string $from = null, ?string $to = null): array
     {
         $today = CarbonImmutable::now($organization->timezone ?: 'UTC')->toDateString();
-        $from ??= CarbonImmutable::parse($today)->subDay()->toDateString();
-        $to ??= CarbonImmutable::parse($today)->addDays(self::DEFAULT_DAYS)->toDateString();
+        [$from, $to] = $this->window($organization, $from, $to);
 
         $meta = $this->meta($who, $organization, $today) + ['from' => $from, 'to' => $to];
 

@@ -44,18 +44,19 @@ class CleanerPortalController extends Controller
     {
         $data = $request->validate([
             'from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
-            'to' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'to' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'view_as' => ['sometimes', 'nullable', 'string', 'max:64'],
         ]);
 
-        $from = $data['from'] ?? null;
-        $to = $data['to'] ?? null;
+        // Whichever end is missing is filled in first, so the order and the
+        // cap hold however the window is asked for.
+        [$from, $to] = $this->turnovers->window($this->organization(), $data['from'] ?? null, $data['to'] ?? null);
 
-        if ($from !== null && $to === null) {
-            $to = CarbonImmutable::parse($from)->addDays(CleanerTurnovers::DEFAULT_DAYS)->toDateString();
+        if ($to < $from) {
+            throw ValidationException::withMessages(['to' => 'The last day must be on or after the first day.']);
         }
 
-        if ($from !== null && $to !== null && CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) > CleanerTurnovers::MAX_DAYS) {
+        if (CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) > CleanerTurnovers::MAX_DAYS) {
             throw ValidationException::withMessages([
                 'to' => sprintf('Ask for at most %d days at a time.', CleanerTurnovers::MAX_DAYS),
             ]);

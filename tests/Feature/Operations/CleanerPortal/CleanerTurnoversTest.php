@@ -234,6 +234,33 @@ class CleanerTurnoversTest extends TestCase
         $this->assertContains($tooLate->getKey(), collect($month->json('data'))->pluck('id')->all());
     }
 
+    public function test_an_end_without_a_start_counts_from_yesterday_and_is_still_capped(): void
+    {
+        $tooLate = $this->cleanFor($this->rita, $this->localDate($this->property, 16));
+
+        $response = $this->actingAsUser($this->rita, $this->organization)
+            ->getJson($this->portal($this->rita, '', ['to' => '2026-12-31']))
+            ->assertOk();
+        $this->assertSame('2026-12-11', $response->json('meta.from'));
+        $this->assertSame('2026-12-31', $response->json('meta.to'));
+        $this->assertContains($tooLate->getKey(), collect($response->json('data'))->pluck('id')->all());
+
+        $this->actingAsUser($this->rita, $this->organization)
+            ->getJson($this->portal($this->rita, '', ['to' => '2027-06-30']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('to');
+
+        $this->actingAsUser($this->rita, $this->organization)
+            ->getJson($this->portal($this->rita, '', ['to' => '2026-12-01']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('to');
+
+        $this->actingAsUser($this->rita, $this->organization)
+            ->getJson($this->portal($this->rita, '', ['from' => '2026-12-20', 'to' => '2026-12-10']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('to');
+    }
+
     public function test_the_detail_groups_the_checklist_by_room_with_the_proof_each_item_asks_for(): void
     {
         $this->checklist($this->task, [
