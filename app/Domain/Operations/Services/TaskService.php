@@ -165,8 +165,8 @@ class TaskService
             $task->vendor_id = $vendorId;
 
             // Reassignment resets acceptance: the new assignee has not agreed
-            // to anything yet.
-            if ($task->status === TaskStatus::Accepted || $task->status === TaskStatus::Pending) {
+            // to anything yet. Taking everybody off puts it back to pending.
+            if (in_array($task->status, [TaskStatus::Accepted, TaskStatus::Pending, TaskStatus::Assigned], true)) {
                 $task->status = $task->isAssigned() ? TaskStatus::Assigned : TaskStatus::Pending;
                 $task->accepted_at = null;
             }
@@ -181,7 +181,7 @@ class TaskService
                 description: sprintf('Task %s reassigned', $task->reference),
             );
 
-            TaskAssigned::dispatch($task);
+            TaskAssigned::dispatch($task, $previous['assigned_to_id']);
 
             return $task;
         });

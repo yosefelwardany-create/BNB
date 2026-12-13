@@ -1,0 +1,319 @@
+/*
+ * Cleaners (pages/turnovers/CleanersTab.tsx, components/cleaners/*).
+ *
+ * The host's list of cleaner logins and who cleans where. Cards wrap to one
+ * column at phone width (360px and up), nothing scrolls sideways, and every
+ * colour is a theme token so light and dark both follow.
+ */
+
+.cleaners-page {
+  min-width: 0;
+}
+
+.cleaners-page .page-header h1 { overflow-wrap: anywhere; }
+
+.cleaners-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cleaners-page__actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+
+.cleaners-page__link,
+.cleaners-page__result { margin-bottom: 16px; }
+
+.cleaners-page__link .row { flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.cleaners-page__link .btn { display: inline-flex; align-items: center; gap: 6px; }
+
+.cleaners-page__result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cleaners-page__people { margin-bottom: 20px; }
+
+.cleaners-page__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.cleaners-page__toolbar .segmented { max-width: 100%; overflow-x: auto; }
+
+.cleaners-page__heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Cards ---------- */
+
+.cleaners-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 12px;
+}
+
+.cleaner-card {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.cleaner-card--off { background: var(--bg-subtle); }
+.cleaner-card--off .cleaner-card__avatar { filter: grayscale(1); opacity: 0.7; }
+
+.cleaner-card__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+
+.cleaner-card__avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  color: var(--accent-text);
+  background: var(--accent-subtle);
+  border: 1px solid var(--border);
+}
+
+.cleaner-card__who { min-width: 0; }
+
+.cleaner-card__name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.cleaner-card__contact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+  min-width: 0;
+}
+
+.cleaner-card__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.cleaner-card__link:hover { color: var(--text); text-decoration: underline; }
+
+.cleaner-card__link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.cleaner-card__facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.cleaner-card__facts > div {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.cleaner-card__facts dt { color: var(--text-faint); }
+.cleaner-card__facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+.cleaner-card__notes { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+
+.cleaner-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.cleaner-card__actions:empty { display: none; }
+
+/* ---------- Add / edit dialog ---------- */
+
+.cleaner-dialog { width: min(600px, 100%); }
+
+.cleaner-dialog__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+.cleaner-dialog .segmented { max-width: 100%; }
+
+.cleaner-dialog__password {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.cleaner-dialog__rate,
+.cleaner-dialog__coverage {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.cleaner-dialog__rate legend,
+.cleaner-dialog__coverage legend { padding: 0; margin-bottom: 6px; }
+
+.cleaner-dialog__rate-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1fr);
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.cleaner-dialog__properties {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.cleaner-dialog__properties li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, auto);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2, var(--bg-subtle));
+}
+
+/* ---------- Who cleans where ---------- */
+
+.who-cleans__rule { margin: 0 0 14px; max-width: 72ch; }
+
+.who-cleans__list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.who-cleans__row {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.who-cleans__property {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.who-cleans__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.who-cleans__none { margin: 0 0 6px; }
+
+.who-cleans__backups {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.who-cleans__backup {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-subtle);
+}
+
+.who-cleans__order {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.who-cleans__tools { display: inline-flex; gap: 2px; }
+.who-cleans__tools .btn { padding: 4px 6px; }
+
+.who-cleans__contacts { margin: 0 0 12px; overflow-wrap: anywhere; }
+
+.who-cleans__save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---------- Phone width ---------- */
+
+@media (max-width: 640px) {
+  .cleaners-page__actions { width: 100%; }
+  .cleaners-page__actions .btn { flex: 1 1 auto; justify-content: center; }
+  .who-cleans__fields { grid-template-columns: minmax(0, 1fr); }
+  .cleaner-dialog__pair { grid-template-columns: minmax(0, 1fr); }
+  .cleaner-dialog__rate-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cleaner-dialog__rate-row input { grid-column: 1 / -1; }
+  .cleaner-dialog__properties li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+
+@media (max-width: 400px) {
+  .cleaner-card__head { grid-template-columns: auto minmax(0, 1fr); }
+  .cleaner-card__head .chip { grid-column: 2; justify-self: start; }
+  .cleaner-card__facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

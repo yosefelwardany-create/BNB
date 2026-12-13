@@ -193,9 +193,11 @@ class AgentHubTest extends TestCase
     {
         $property = $this->property('Quiet Flat', $this->live());
         $this->handedOver($property, 'held');
-        $cleaner = $this->createUser($this->organization, [RoleRegistry::CLEANER]);
+        // Sees the properties, not the inbox. (The cleaner role used to be
+        // this example; since round 9 it sees no properties at all.)
+        $technician = $this->createUser($this->organization, [RoleRegistry::MAINTENANCE]);
 
-        $response = $this->actingAsUser($cleaner, $this->organization)->getJson('/api/v1/agents')->assertOk();
+        $response = $this->actingAsUser($technician, $this->organization)->getJson('/api/v1/agents')->assertOk();
 
         $response->assertJsonPath('meta.inbox_items_visible', false);
         $response->assertJsonPath('data.0.status', 'needs_attention');

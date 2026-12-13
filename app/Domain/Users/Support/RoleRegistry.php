@@ -179,13 +179,25 @@ final class RoleRegistry
 
             self::CLEANER => [
                 'name' => 'Cleaner',
-                'description' => 'Executes cleaning tasks assigned to them.',
+                'description' => 'Does the turnovers given to them, from the cleaner portal. Sees no bookings, prices, guest contacts, inbox or settings.',
+                /*
+                 * Their own work and nothing else (round 9). Everything a
+                 * cleaner needs about a turnover (address, access notes, times,
+                 * head count) comes through the cleaner portal, scoped to their
+                 * own tasks. What this role held before and dropped, and why:
+                 * `properties.view` returned every property with its nightly
+                 * rate, cleaning fee, Hostex settings and agent setup, and the
+                 * helper list's phone numbers; `units.view` returned units with
+                 * their rates; `calendar.view` returned every night's price and
+                 * the guests on the multi-calendar; `documents.view` opened the
+                 * account's whole document library.
+                 *
+                 * permissions:sync replaces a system role's list on deploy, so
+                 * an existing database loses these on the next run; a single
+                 * person's own extra permissions are left as they are.
+                 */
                 'permissions' => [
-                    'properties.view',
-                    'units.view',
                     'tasks.view_own', 'tasks.update', 'tasks.complete',
-                    'calendar.view',
-                    'documents.view',
                 ],
                 'portal' => 'staff',
             ],
