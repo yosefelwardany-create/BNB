@@ -37,6 +37,7 @@ import { ViewSwitch } from '@/components/ViewSwitch'
 import { setClientView } from '@/lib/clientView'
 import type { Command } from '@/components/CommandPalette'
 import { Shell } from '@/components/Shell'
+import { useTurnoversOnly } from '@/lib/turnoversOnly'
 import { initials } from '@/lib/format'
 import { DEFAULT_DISPLAY } from '@/lib/datetime'
 import { usePinnedNav } from '@/lib/pinnedNav'
@@ -169,8 +170,21 @@ const STATUS_COLOURS: Record<string, string> = {
   cancelled: 'slate',
 }
 
+// A cleaner's sidebar: their turnovers and their own account. Sign out is
+// in the footer. Nothing about bookings, guests, money or settings.
+const TURNOVERS_ONLY_NAVIGATION: typeof NAVIGATION = [
+  {
+    section: 'Work',
+    items: [
+      { to: '/turnovers', label: 'Turnovers', icon: SprayCan, keywords: 'cleaning turnover today ready photos' },
+      { to: '/settings', label: 'Your account', icon: UserRound, keywords: 'profile password display name' },
+    ],
+  },
+]
+
 export function AppLayout({ children }: { children: ReactNode }) {
   const { session, organizations, signOut, switchOrganization, canAny } = useAuth()
+  const turnoversOnly = useTurnoversOnly()
   const navigate = useNavigate()
   const prefetchRoute = usePrefetchRoute()
 
@@ -194,7 +208,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
   })
   const needsHelp = inboxSummary.data?.data.needs_help ?? 0
 
-  const groups: { section: string; items: NavItem[]; foldedByDefault?: boolean }[] = NAVIGATION.map((group) => ({
+  const groups: { section: string; items: NavItem[]; foldedByDefault?: boolean }[] = (
+    turnoversOnly ? TURNOVERS_ONLY_NAVIGATION : NAVIGATION
+  ).map((group) => ({
     section: group.section,
     foldedByDefault: group.foldedByDefault,
     items: group.items
