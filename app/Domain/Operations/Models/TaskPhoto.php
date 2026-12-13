@@ -24,9 +24,24 @@ class TaskPhoto extends BaseModel
     protected $fillable = [
         'organization_id', 'task_id', 'checklist_item_id',
         'disk', 'path', 'mime_type', 'size_bytes', 'caption', 'stage', 'uploaded_by_id',
+        'media_type', 'duration_seconds', 'poster_path',
     ];
 
-    protected $attributes = ['disk' => 'local'];
+    public const IMAGE = 'image';
+
+    public const VIDEO = 'video';
+
+    protected $attributes = ['disk' => 'local', 'media_type' => self::IMAGE];
+
+    protected function casts(): array
+    {
+        return ['duration_seconds' => 'integer', 'size_bytes' => 'integer'];
+    }
+
+    public function isVideo(): bool
+    {
+        return $this->media_type === self::VIDEO;
+    }
 
     public function task(): BelongsTo
     {

@@ -7,6 +7,7 @@ namespace App\Domain\Operations\Models;
 use App\Domain\Operations\Enums\TaskKind;
 use App\Domain\Operations\Enums\TaskPriority;
 use App\Domain\Operations\Enums\TaskStatus;
+use App\Domain\Operations\Enums\TurnoverState;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Properties\Models\Unit;
 use App\Domain\Reservations\Models\Reservation;
@@ -55,6 +56,7 @@ class Task extends BaseModel
         'recurrence_id', 'is_recurring_template',
         'generated_by', 'generation_key',
         'metadata', 'created_by_id',
+        'issue_flagged_at', 'issue_summary', 'needs_reclean_at', 'reclean_of_id',
     ];
 
     protected function casts(): array
@@ -71,6 +73,8 @@ class Task extends BaseModel
             'started_at' => 'immutable_datetime',
             'completed_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
+            'issue_flagged_at' => 'immutable_datetime',
+            'needs_reclean_at' => 'immutable_datetime',
             'affects_availability' => 'boolean',
             'is_billed' => 'boolean',
             'is_recurring_template' => 'boolean',
@@ -138,6 +142,18 @@ class Task extends BaseModel
     public function photos(): HasMany
     {
         return $this->hasMany(TaskPhoto::class);
+    }
+
+    /** The finished clean a host sent back, when this task is its re-clean. */
+    public function recleanOf(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reclean_of_id');
+    }
+
+    /** Where the turnover stands, as host and cleaner see it. */
+    public function turnoverState(): TurnoverState
+    {
+        return TurnoverState::of($this);
     }
 
     public function recurrence(): BelongsTo

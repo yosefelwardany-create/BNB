@@ -37,6 +37,8 @@ import {
   ScheduledTemplatesPage,
   SettingsPage,
   SiteEditorPage,
+  TurnoverChecklistsPage,
+  TurnoverCleanersPage,
   TurnoversPage,
   WebsitesPage,
 } from '@/routes/pages'
@@ -219,6 +221,8 @@ function TenantRoutes() {
         <Route path="/inbox/scheduled-templates" element={<ScheduledTemplatesPage />} />
         <Route path="/operations" element={<OperationsPage />} />
         <Route path="/turnovers" element={<TurnoversPage />} />
+        <Route path="/turnovers/cleaners" element={<TurnoverCleanersPage />} />
+        <Route path="/turnovers/checklists" element={<TurnoverChecklistsPage />} />
         <Route path="/properties" element={<PropertiesPage />} />
         <Route path="/agent" element={<AgentsPage />} />
         <Route path="/guests" element={<GuestsPage />} />

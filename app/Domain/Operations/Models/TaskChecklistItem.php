@@ -34,7 +34,28 @@ class TaskChecklistItem extends BaseModel
         'organization_id', 'task_id', 'section', 'label', 'position',
         'status', 'requires_photo', 'notes', 'severity',
         'completed_by_id', 'completed_at', 'follow_up_task_id',
+        'proof',
     ];
+
+    /** The proof an item can ask for. Null: none, unless requires_photo. */
+    public const PROOF_PHOTO = 'photo';
+
+    public const PROOF_VIDEO = 'video';
+
+    public const PROOF_ANY = 'any';
+
+    /**
+     * The proof this item asks for, folding the older `requires_photo` flag
+     * in: an item that required a photo before keeps requiring one.
+     */
+    public function proofRequired(): ?string
+    {
+        if ($this->proof !== null) {
+            return $this->proof;
+        }
+
+        return $this->requires_photo ? self::PROOF_PHOTO : null;
+    }
 
     protected function casts(): array
     {
