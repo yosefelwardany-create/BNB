@@ -25,6 +25,9 @@ class TaskPhoto extends BaseModel
         'organization_id', 'task_id', 'checklist_item_id',
         'disk', 'path', 'mime_type', 'size_bytes', 'caption', 'stage', 'uploaded_by_id',
         'media_type', 'duration_seconds', 'poster_path',
+        // Round 9: the report or supply flag it shows, and the phone's own
+        // name for the upload so a retry is recognised.
+        'turnover_report_id', 'supply_flag_id', 'client_key',
     ];
 
     public const IMAGE = 'image';
@@ -64,6 +67,20 @@ class TaskPhoto extends BaseModel
             return Storage::disk($this->disk)->temporaryUrl($this->path, now()->addMinutes($minutes));
         } catch (\Throwable) {
             return route('api.v1.tasks.photos.show', ['photo' => $this->getKey()]);
+        }
+    }
+
+    /** The still a video was uploaded with, read the same way as the video. */
+    public function posterUrl(int $minutes = 60): ?string
+    {
+        if ($this->poster_path === null || $this->poster_path === '') {
+            return null;
+        }
+
+        try {
+            return Storage::disk($this->disk)->temporaryUrl($this->poster_path, now()->addMinutes($minutes));
+        } catch (\Throwable) {
+            return route('api.v1.tasks.photos.show', ['photo' => $this->getKey(), 'poster' => 1]);
         }
     }
 }

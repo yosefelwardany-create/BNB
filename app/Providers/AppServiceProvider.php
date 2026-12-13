@@ -11,6 +11,7 @@ use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
 use App\Domain\Users\Support\PermissionRegistry;
 use App\Support\FrontendUrl;
+use App\Support\Storage\ByteRangeFiles;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
@@ -53,6 +54,8 @@ class AppServiceProvider extends ServiceProvider
         $this->configureAuthNotifications();
         $this->configureFactories();
         $this->configureRateLimiters();
+        // Signed links to the server's own disk answer byte ranges (video).
+        ByteRangeFiles::serveLocalDisks();
     }
 
     /**

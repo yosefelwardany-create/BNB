@@ -97,14 +97,27 @@ class TaskChecklistItem extends BaseModel
     }
 
     /**
-     * Whether the item can be marked done, given its photo requirement.
+     * Whether the item can be marked done, given the proof it asks for: a
+     * photo, a video, or either. A photo is not the video an item asks for.
      */
     public function canComplete(): bool
     {
-        if (! $this->requires_photo) {
-            return true;
-        }
+        return match ($this->proofRequired()) {
+            null => true,
+            self::PROOF_PHOTO => $this->photos()->where('media_type', TaskPhoto::IMAGE)->exists(),
+            self::PROOF_VIDEO => $this->photos()->where('media_type', TaskPhoto::VIDEO)->exists(),
+            default => $this->photos()->exists(),
+        };
+    }
 
-        return $this->photos()->exists();
+    /** "a photo", "a video", "a photo or video": what is missing, in words. */
+    public function proofWords(): ?string
+    {
+        return match ($this->proofRequired()) {
+            null => null,
+            self::PROOF_PHOTO => 'a photo',
+            self::PROOF_VIDEO => 'a video',
+            default => 'a photo or video',
+        };
     }
 }

@@ -6,6 +6,7 @@ namespace App\Domain\Operations\Services;
 
 use App\Domain\Audit\Services\AuditLogger;
 use App\Domain\Notifications\Services\Notifier;
+use App\Domain\Operations\CleanerPortal\MediaRules;
 use App\Domain\Operations\Enums\TaskStatus;
 use App\Domain\Operations\Exceptions\InvalidTaskTransitionException;
 use App\Domain\Operations\Exceptions\UnitCannotBeMarkedReady;
@@ -13,10 +14,8 @@ use App\Domain\Operations\Models\Task;
 use App\Domain\Operations\Models\TaskChecklistItem;
 use App\Domain\Operations\Models\TaskPhoto;
 use App\Domain\Operations\Support\TaskPhotoStorage;
-use App\Domain\Properties\Models\PropertyHelper;
-use App\Domain\Users\Models\Membership;
+use App\Domain\Operations\Support\TurnoverStaff;
 use App\Domain\Users\Models\User;
-use App\Domain\Users\Services\AccessControl;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -47,7 +46,7 @@ final class UnitReadiness
         private readonly TaskService $tasks,
         private readonly AuditLogger $audit,
         private readonly Notifier $notifier,
-        private readonly AccessControl $access,
+        private readonly TurnoverStaff $staff,
     ) {}
 
     /**
@@ -92,7 +91,7 @@ final class UnitReadiness
     /**
      * What was recorded when the unit was marked ready, or null if it was not.
      *
-     * @return array{at: string, by_id: string|null, by_name: string|null, photos: int, note: string|null}|null
+     * @return array{at: string, by_id: string|null, by_name: string|null, photos: int, videos: int, note: string|null}|null
      */
     public static function readyInfo(Task $task): ?array
     {
@@ -107,19 +106,22 @@ final class UnitReadiness
             'by_id' => isset($ready['by_id']) ? (string) $ready['by_id'] : null,
             'by_name' => isset($ready['by_name']) ? (string) $ready['by_name'] : null,
             'photos' => (int) ($ready['photos'] ?? 0),
+            'videos' => (int) ($ready['videos'] ?? 0),
             'note' => isset($ready['note']) && $ready['note'] !== '' ? (string) $ready['note'] : null,
         ];
     }
 
     /**
-     * @param  list<UploadedFile>  $photos  At least one; the controller insists.
+     * @param  list<UploadedFile>  $photos  At least one, or proof already on the task; the controller insists.
      * @param  list<string>  $ticked  Checklist items the cleaner ticked in the sheet.
      * @param  array<string, UploadedFile>  $itemPhotos  A photo for an item that needs its own.
+     * @param  array{image?: int, video?: int}  $proofOnFile  Proof the cleaner uploaded during the clean (round 9).
+     * @param  array<int, int>  $durations  A video's length in seconds, by its place in `$photos`.
      * @return array{task: Task, already_ready: bool}
      *
      * @throws UnitCannotBeMarkedReady
      */
-    public function markReady(Task $task, User $by, array $photos, ?string $note = null, array $ticked = [], array $itemPhotos = []): array
+    public function markReady(Task $task, User $by, array $photos, ?string $note = null, array $ticked = [], array $itemPhotos = [], array $proofOnFile = [], string $stage = 'after', array $durations = []): array
     {
         $note = $note === null || trim($note) === '' ? null : trim($note);
 
@@ -127,7 +129,7 @@ final class UnitReadiness
         $stored = [];
 
         try {
-            $result = DB::transaction(function () use ($task, $by, $photos, $note, $ticked, $itemPhotos, &$stored): array {
+            $result = DB::transaction(function () use ($task, $by, $photos, $note, $ticked, $itemPhotos, $proofOnFile, $stage, $durations, &$stored): array {
                 $locked = Task::query()->whereKey($task->getKey())->lockForUpdate()->firstOrFail();
 
                 if (self::readyInfo($locked) !== null) {
@@ -153,14 +155,14 @@ final class UnitReadiness
                     }
 
                     if (isset($itemPhotos[$item->getKey()])) {
-                        $stored[] = $this->keep($locked, $itemPhotos[$item->getKey()], $by, $disk, $item);
+                        $stored[] = $this->keep($locked, $itemPhotos[$item->getKey()], $by, $disk, $item, $stage);
                     }
 
                     $this->tasks->completeChecklistItem($item, TaskChecklistItem::PASSED);
                 }
 
-                foreach ($photos as $photo) {
-                    $stored[] = $this->keep($locked, $photo, $by, $disk);
+                foreach (array_values($photos) as $index => $photo) {
+                    $stored[] = $this->keep($locked, $photo, $by, $disk, null, $stage, $durations[$index] ?? null);
                 }
 
                 $blockers = $this->tasks->completionBlockers($locked);
@@ -183,11 +185,15 @@ final class UnitReadiness
                     );
                 }
 
+                $videos = count(array_filter($stored, static fn (array $kept): bool => $kept[2] === TaskPhoto::VIDEO)) + (int) ($proofOnFile['video'] ?? 0);
+                $images = count($stored) + (int) ($proofOnFile['image'] ?? 0) + (int) ($proofOnFile['video'] ?? 0) - $videos;
+
                 $locked->metadata = array_merge($locked->metadata ?? [], ['ready' => [
                     'at' => now()->toIso8601String(),
                     'by_id' => $by->getKey(),
                     'by_name' => $by->fullName(),
-                    'photos' => count($stored),
+                    'photos' => $images,
+                    'videos' => $videos,
                     'note' => $note,
                 ]]);
                 $locked->save();
@@ -195,8 +201,8 @@ final class UnitReadiness
                 $this->audit->record(
                     action: 'task.unit_ready',
                     subject: $locked,
-                    newValues: ['status' => TaskStatus::Completed->value, 'photos' => count($stored), 'note' => $note !== null],
-                    description: sprintf('%s marked the unit ready with %d photo(s)', $by->fullName(), count($stored)),
+                    newValues: ['status' => TaskStatus::Completed->value, 'photos' => $images, 'videos' => $videos, 'note' => $note !== null],
+                    description: sprintf('%s marked the unit ready with %s', $by->fullName(), self::proofWords($images, $videos)),
                 );
 
                 return ['task' => $locked, 'already_ready' => false];
@@ -236,14 +242,15 @@ final class UnitReadiness
     }
 
     /**
-     * Store one photograph against the task and return where it went, so a
-     * failure later in the request can take it away again.
+     * Store one photograph or video against the task and return where it
+     * went, so a failure later in the request can take it away again.
      *
-     * @return array{0: string, 1: string}
+     * @return array{0: string, 1: string, 2: string}
      */
-    private function keep(Task $task, UploadedFile $file, User $by, string $disk, ?TaskChecklistItem $item = null): array
+    private function keep(Task $task, UploadedFile $file, User $by, string $disk, ?TaskChecklistItem $item = null, string $stage = 'after', ?int $duration = null): array
     {
-        $extension = strtolower($file->guessExtension() ?: $file->getClientOriginalExtension() ?: 'jpg');
+        $type = MediaRules::typeOf($file) === 'video' ? TaskPhoto::VIDEO : TaskPhoto::IMAGE;
+        [$mime, $extension] = MediaRules::storedAs($file);
 
         $path = $file->storeAs(
             TaskPhotoStorage::directory((string) $task->organization_id, (string) $task->getKey()),
@@ -261,20 +268,34 @@ final class UnitReadiness
             'checklist_item_id' => $item?->getKey(),
             'disk' => $disk,
             'path' => $path,
-            'mime_type' => $file->getMimeType() ?? $file->getClientMimeType(),
+            'mime_type' => $mime ?? $file->getClientMimeType(),
             'size_bytes' => $file->getSize(),
             'caption' => $item === null ? 'Unit ready' : $item->label,
-            'stage' => 'after',
+            'stage' => $stage,
             'uploaded_by_id' => $by->getKey(),
+            'media_type' => $type,
+            'duration_seconds' => $type === TaskPhoto::VIDEO && $duration !== null && $duration > 0 ? $duration : null,
         ]);
 
-        return [$disk, $path];
+        return [$disk, $path, $type];
+    }
+
+    /** "2 photos", "1 video", "1 photo, 1 video". */
+    public static function proofWords(int $photos, int $videos): string
+    {
+        $say = static fn (int $count, string $noun): string => sprintf('%d %s', $count, $count === 1 ? $noun : $noun.'s');
+
+        return match (true) {
+            $videos === 0 => $say($photos, 'photo'),
+            $photos === 0 => $say($videos, 'video'),
+            default => $say($photos, 'photo').', '.$say($videos, 'video'),
+        };
     }
 
     /**
      * Tell the people running the day, in Habitat: whoever holds `tasks.view`
      * and may see this property, and the property's own manager where one is
-     * named on it. Not the person who just did it.
+     * named on it ({@see TurnoverStaff}). Not the person who just did it.
      */
     private function tellStaff(Task $task, User $by): void
     {
@@ -288,6 +309,7 @@ final class UnitReadiness
         $organizationId = (string) $task->organization_id;
         $ready = self::readyInfo($task);
         $photos = (int) ($ready['photos'] ?? 0);
+        $videos = (int) ($ready['videos'] ?? 0);
 
         $place = $task->unit?->name !== null && $task->unit->name !== ''
             ? sprintf('%s, %s', $property->displayName(), $task->unit->name)
@@ -295,44 +317,12 @@ final class UnitReadiness
 
         $day = $task->reservation?->check_out_date?->toDateString() ?? $property->localNow()->toDateString();
 
-        $memberships = Membership::query()
-            ->withoutGlobalScope('organization')
-            ->with('user')
-            ->where('organization_id', $organizationId)
-            ->where('status', 'active')
-            ->get();
-
-        $managers = PropertyHelper::query()
-            ->where('property_id', $property->getKey())
-            ->where('role', PropertyHelper::ROLE_MANAGER)
-            ->whereNotNull('user_id')
-            ->pluck('user_id')
-            ->map(fn (mixed $id): string => (string) $id)
-            ->all();
-
-        $told = [];
-
-        foreach ($memberships as $membership) {
-            $user = $membership->user;
-
-            if ($user === null || $user->getKey() === $by->getKey() || isset($told[$user->getKey()])) {
-                continue;
-            }
-
-            $runsTheDay = $this->access->allows($user, 'tasks.view', $organizationId)
-                && $this->mayReach($user, $organizationId, (string) $property->getKey());
-
-            if (! $runsTheDay && ! in_array((string) $user->getKey(), $managers, true)) {
-                continue;
-            }
-
-            $told[$user->getKey()] = true;
-
+        foreach ($this->staff->toTell($task, $by) as $user) {
             $this->notifier->notify(
                 recipient: $user,
                 type: self::NOTIFICATION,
-                title: sprintf('Unit ready: %s · by %s · %d %s', $place, $by->fullName(), $photos, $photos === 1 ? 'photo' : 'photos'),
-                body: $ready['note'] ?? sprintf('%s is done, with photos on the task.', $task->reference),
+                title: sprintf('Unit ready: %s · by %s · %s', $place, $by->fullName(), self::proofWords($photos, $videos)),
+                body: $ready['note'] ?? sprintf('%s is done, with %s on the task.', $task->reference, $videos > 0 ? 'proof' : 'photos'),
                 subject: $task,
                 url: sprintf('/turnovers?date=%s&task=%s', $day, $task->getKey()),
                 icon: 'sparkles',
@@ -341,17 +331,11 @@ final class UnitReadiness
                     'property_id' => $property->getKey(),
                     'reservation_id' => $task->reservation_id,
                     'photos' => $photos,
+                    'videos' => $videos,
                 ],
                 organizationId: $organizationId,
             );
         }
-    }
-
-    private function mayReach(User $user, string $organizationId, string $propertyId): bool
-    {
-        $allowed = $this->access->restrictedPropertyIds($user, $organizationId);
-
-        return $allowed === null || in_array($propertyId, $allowed, true);
     }
 
     private static function reason(?string $reason): ?string

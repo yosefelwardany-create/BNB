@@ -298,8 +298,9 @@ class TaskService
                 continue;
             }
 
-            if ($item->requires_photo && ! $item->canComplete()) {
-                $blockers[] = sprintf('"%s" requires a photo.', $item->label);
+            // Round 9: the proof an item asks for (a photo, a video, either).
+            if ($item->proofRequired() !== null && ! $item->canComplete()) {
+                $blockers[] = sprintf('"%s" requires %s.', $item->label, $item->proofWords());
             }
         }
 
