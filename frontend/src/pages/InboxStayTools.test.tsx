@@ -36,11 +36,14 @@ function renderInbox({ stay = stayFixture(), permissions = ['messages.view', 'me
 const composer = () => screen.getByPlaceholderText('Reply to the guest…')
 
 describe('the inbox stay tools', () => {
-  it('shows the booking in the thread’s header, leaving one scrolling conversation', async () => {
+  it('shows the booking in one line of the thread’s header, leaving one scrolling conversation', async () => {
     renderInbox()
 
     const panel = await screen.findByRole('region', { name: 'Reservation' })
-    expect(await within(panel).findByText('HMTEST1234')).toBeInTheDocument()
+    expect(await within(panel).findByRole('button', { name: /^Reservation.*Confirmed/ })).toBeInTheDocument()
+    // One line: the details are the guest sidebar's, never unfolded here.
+    expect(within(panel).queryByText('Check-in')).not.toBeInTheDocument()
+    expect(within(panel).queryByText('HMTEST1234')).not.toBeInTheDocument()
     expect(panel.parentElement).toHaveClass('inbox__thread-header')
 
     const thread = panel.closest('.inbox__thread') as HTMLElement
@@ -54,7 +57,7 @@ describe('the inbox stay tools', () => {
   it('puts the listing’s booking link into the reply, after what is written, and sends nothing', async () => {
     const user = userEvent.setup()
     const server = renderInbox()
-    await screen.findByText('HMTEST1234')
+    await screen.findByRole('button', { name: /^Reservation.*Confirmed/ })
 
     await user.type(composer(), 'Here is the listing:')
     await user.click(screen.getByRole('button', { name: 'Booking link' }))
@@ -84,7 +87,7 @@ describe('the inbox stay tools', () => {
   it('reaches other listings from the composer any time', async () => {
     const user = userEvent.setup()
     renderInbox()
-    await screen.findByText('HMTEST1234')
+    await screen.findByRole('button', { name: /^Reservation.*Confirmed/ })
 
     expect(screen.queryByRole('button', { name: 'Suggest another listing' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Suggest listing' }))
@@ -95,7 +98,7 @@ describe('the inbox stay tools', () => {
   it('turns translation on for this chat and reads the thread again', async () => {
     const user = userEvent.setup()
     const server = renderInbox()
-    await screen.findByText('HMTEST1234')
+    await screen.findByRole('button', { name: /^Reservation.*Confirmed/ })
     const before = server.callsTo('GET', 'conversations/con_1').length
 
     await user.click(screen.getByRole('switch', { name: 'Translate this chat' }))

@@ -1,6 +1,5 @@
-import { useCallback, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Copy } from 'lucide-react'
+import { Copy, PanelRight } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import type { ThreadTranslation } from '@/api/types'
 import { setChatTranslation, type CancellationStanding, type ConversationStay, type StayReservation } from '@/api/inboxTools'
@@ -11,33 +10,34 @@ import { toast } from '@/lib/toast'
 import { NewBadge } from '@/components/NewBadge'
 
 /**
- * The booking beside the thread, compact and foldable: when the guest
- * arrives and leaves on the property's clock (and which clock that is), the
- * nights and the party, when it was booked, its confirmation code to copy,
- * the channel and its status, and where it stands against its cancellation
- * policy right now. Its bar also holds "Translate this chat".
+ * The booking in one line at the foot of the thread's header: its status,
+ * the dates, the nights, the refund standing and which clock the times are
+ * on, beside "Translate this chat".
  *
- * Folded or open is remembered per person in this browser (folded to begin
- * with on a phone). It is the last line of the thread's header, above the
- * conversation, and never scrolls on its own: the conversation stays the
- * one part of the thread that does.
+ * It never opens downwards. A panel that unfolded here pushed the
+ * conversation down until only a few lines of it were left (round 9), so the
+ * details — check-in and check-out times, the party, when it was booked, the
+ * channel reference to copy, the channel, the status and the cancellation
+ * standing — live in the guest sidebar, and pressing the line opens it. On a
+ * narrow screen the sidebar is a drawer over the conversation; on a wide one
+ * a column beside it. Either way the conversation keeps its height.
  */
 export function ReservationPanel({
   conversationId,
   stay,
   loading,
   translation,
-  userId,
+  onOpenDetails,
   onTranslationChanged,
 }: {
   conversationId: string
   stay: ConversationStay | undefined
   loading: boolean
   translation: ThreadTranslation | null
-  userId: string | undefined
+  /** Opens the guest sidebar, where the booking's details are. */
+  onOpenDetails: () => void
   onTranslationChanged: () => void
 }) {
-  const [open, setOpen] = usePanelOpen(userId)
   const reservation = stay?.reservation ?? null
 
   return (
@@ -47,26 +47,20 @@ export function ReservationPanel({
           <button
             type="button"
             className="reservation-panel__toggle"
-            aria-expanded={open}
-            aria-controls={`reservation-panel-${conversationId}`}
-            onClick={() => setOpen(!open)}
+            aria-controls="guest-sidebar"
+            aria-haspopup="dialog"
+            title="Show the booking’s details beside the conversation"
+            onClick={onOpenDetails}
           >
-            {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
             <span className="strong">Reservation</span>
             <span className="small faint truncate">{summary(reservation, stay?.cancellation ?? null)}</span>
+            <PanelRight size={14} aria-hidden className="reservation-panel__open" />
           </button>
         ) : (
           <span className="small faint reservation-panel__none">{loading ? 'Loading the booking…' : 'No booking on this conversation'}</span>
         )}
         <ChatTranslationSwitch conversationId={conversationId} translation={translation} onChanged={onTranslationChanged} />
       </div>
-
-      {reservation !== null && open && (
-        <div className="reservation-panel__body" id={`reservation-panel-${conversationId}`}>
-          <ReservationDetails reservation={reservation} />
-          {stay?.cancellation != null && <CancellationDetails standing={stay.cancellation} />}
-        </div>
-      )}
     </section>
   )
 }
@@ -92,7 +86,18 @@ function summary(reservation: StayReservation, cancellation: CancellationStandin
   return `${parts.join(' · ')} · Times in ${zoneLabel(zone)}`
 }
 
-function ReservationDetails({ reservation }: { reservation: StayReservation }) {
+/**
+ * Every detail of the booking, as the guest sidebar lists them: check-in and
+ * check-out on the property's clock, nights, the party, when it was booked,
+ * the channel's reference (with a copy button), the channel and the status.
+ */
+export function ReservationDetails({
+  reservation,
+  className = 'reservation-panel__grid',
+}: {
+  reservation: StayReservation
+  className?: string
+}) {
   const zone = reservation.timezone
   const guests = reservation.guests
   const party = [
@@ -105,7 +110,7 @@ function ReservationDetails({ reservation }: { reservation: StayReservation }) {
     .join(', ')
 
   return (
-    <dl className="reservation-panel__grid">
+    <dl className={className}>
       <div>
         <dt>Check-in</dt>
         <dd>
@@ -276,47 +281,4 @@ export function ChatTranslationSwitch({
       )}
     </div>
   )
-}
-
-const PANEL_KEY = 'habitat.inbox.reservation-panel'
-
-/**
- * Open or folded, remembered per person in this browser. Open to begin with,
- * except on a phone, where the conversation needs the room.
- */
-function usePanelOpen(userId: string | undefined): [boolean, (open: boolean) => void] {
-  const key = `${PANEL_KEY}:${userId ?? 'signed-out'}`
-  const [stored, setStored] = useState<{ key: string; open: boolean }>(() => ({ key, open: readOpen(key) }))
-  const open = stored.key === key ? stored.open : readOpen(key)
-
-  const choose = useCallback(
-    (next: boolean) => {
-      try {
-        localStorage.setItem(key, next ? 'open' : 'folded')
-      } catch {
-        // Private mode: the choice lasts as long as the page does.
-      }
-      setStored({ key, open: next })
-    },
-    [key],
-  )
-
-  return [open, choose]
-}
-
-function readOpen(key: string): boolean {
-  let stored: string | null = null
-  try {
-    stored = localStorage.getItem(key)
-  } catch {
-    // Private mode: nothing remembered.
-  }
-  if (stored !== null) return stored !== 'folded'
-
-  // Folded to begin with on a phone and on a laptop-height screen, where the
-  // open details would take the room the conversation needs; the one line
-  // still says the status, the dates, the nights and the refund standing.
-  if (typeof window.matchMedia !== 'function') return true
-
-  return !window.matchMedia('(max-width: 640px)').matches && !window.matchMedia('(max-height: 999px)').matches
 }

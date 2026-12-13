@@ -1122,9 +1122,9 @@ export function InboxPage() {
                 )}
 
                 {/*
-                  Inbox tools (round 7): the booking, its cancellation standing,
-                  "Translate this chat". Part of the header, so the panel stays
-                  a header, one scrolling conversation and the composer.
+                  The booking in one line and "Translate this chat". It never
+                  unfolds (round 9): pressing it opens the guest sidebar, where
+                  the details are, so the conversation keeps its height.
                 */}
                 {activeId !== null && conversation?.participant_type === 'guest' && !sidebarOpen && (
                   <ReservationPanel
@@ -1132,7 +1132,7 @@ export function InboxPage() {
                     stay={stayData}
                     loading={stay.isLoading}
                     translation={threadTranslation}
-                    userId={session?.user.id}
+                    onOpenDetails={guestPanel.toggle}
                     onTranslationChanged={refreshThread}
                   />
                 )}
@@ -1654,6 +1654,7 @@ export function InboxPage() {
             <GuestSidebar
               conversationId={activeId}
               state={guestPanel}
+              stay={stayData}
               translation={threadTranslation}
               onTranslationChanged={refreshThread}
               onReviewChange={reviewChangeRequest}

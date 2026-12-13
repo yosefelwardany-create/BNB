@@ -6,9 +6,9 @@
 
 /* ---------- Reservation panel ---------- */
 
-/* The last line of the thread's header, above the conversation: it never
-   scrolls on its own (the conversation is the one part that does), folds to
-   one line, and opens folded on a phone unless the person opened it. */
+/* The last line of the thread's header, above the conversation: always one
+   line, never unfolding (round 9). Pressing it opens the guest sidebar, where
+   the booking's details are. */
 .inbox__thread-header > .reservation-panel {
   flex: 1 0 100%;
   min-width: 0;
@@ -19,7 +19,7 @@
 
 .reservation-panel__bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 2px 12px;
@@ -46,6 +46,9 @@
 .reservation-panel__toggle:hover { background: var(--bg-subtle); }
 .reservation-panel__toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .reservation-panel__toggle > svg { flex: none; color: var(--text-muted); }
+.reservation-panel__toggle > .truncate { flex: 0 1 auto; min-width: 0; }
+.reservation-panel__open { margin-left: auto; opacity: 0.7; }
+.reservation-panel__toggle:hover .reservation-panel__open { opacity: 1; }
 .reservation-panel__none { flex: 1 1 auto; padding: 3px 0; }
 
 .reservation-panel__translate {
@@ -57,17 +60,6 @@
 }
 .reservation-panel__error { color: var(--rose); }
 
-.reservation-panel__body {
-  display: grid;
-  gap: 8px;
-  padding: 6px 0 2px;
-  /* Open, the details keep to a share of the window and scroll within it,
-     so the conversation below always keeps its room and the page never
-     grows a scroll of its own. */
-  max-height: min(24vh, 220px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
 
 .reservation-panel__grid {
   display: grid;

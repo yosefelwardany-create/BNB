@@ -158,7 +158,7 @@ afterEach(() => {
 })
 
 describe('the guest sidebar', () => {
-  it('opens as a column on a wide screen, in place of the folded reservation panel, and is remembered', async () => {
+  it('opens as a column on a wide screen, in place of the reservation line, and is remembered', async () => {
     windowWidth(1280)
     const user = userEvent.setup()
     renderInbox()
@@ -187,6 +187,42 @@ describe('the guest sidebar', () => {
     expect(screen.queryByRole('complementary', { name: 'Guest details' })).not.toBeInTheDocument()
     expect(await screen.findByRole('region', { name: 'Reservation' })).toBeInTheDocument()
     expect(localStorage.getItem('habitat.inbox.guest-details:usr_1')).toBe('closed')
+  })
+
+  it('opens from the reservation line, with every detail of the booking, and never pushes the conversation down', async () => {
+    windowWidth(1280)
+    const user = userEvent.setup()
+    renderInbox()
+
+    const line = await screen.findByRole('button', { name: /^Reservation.*Confirmed/ })
+    const header = line.closest('.inbox__thread-header') as HTMLElement
+    expect(within(header).queryByText('Check-in')).not.toBeInTheDocument()
+
+    await user.click(line)
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Guest details' })
+    expect(within(header).queryByText('Check-in')).not.toBeInTheDocument()
+    const stay = await within(sidebar).findByRole('region', { name: 'Stay' })
+    for (const label of ['Check-in', 'Check-out', 'Nights', 'Guests', 'Booked', 'Channel', 'Status']) {
+      expect(within(stay).getByText(label)).toBeInTheDocument()
+    }
+    expect(within(stay).getByText('Guests').nextSibling).toHaveTextContent('2 adults, 1 child')
+    expect(within(stay).getByText('HMTEST1234')).toBeInTheDocument()
+    expect(within(stay).getByRole('button', { name: 'Copy airbnb confirmation code' })).toBeInTheDocument()
+    expect(stay).toHaveTextContent('Cancellation')
+    expect(stay).toHaveTextContent('A full refund applies now.')
+    expect(localStorage.getItem('habitat.inbox.guest-details:usr_1')).toBe('open')
+  })
+
+  it('opens from the reservation line over the conversation on a narrow screen', async () => {
+    windowWidth(1024)
+    const user = userEvent.setup()
+    renderInbox()
+
+    await user.click(await screen.findByRole('button', { name: /^Reservation.*Confirmed/ }))
+
+    const drawer = await screen.findByRole('dialog', { name: 'Guest details' })
+    expect(await within(drawer).findByText('Booked')).toBeInTheDocument()
   })
 
   it('opens where it was left', async () => {

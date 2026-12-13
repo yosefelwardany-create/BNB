@@ -63,7 +63,7 @@ describe('snippets in the composer', () => {
   it('fills a quick reply in for the booking and shows what was not filled in, with why', async () => {
     const user = userEvent.setup()
     const server = renderInbox()
-    await screen.findByText('HMTEST1234')
+    await screen.findByRole('button', { name: /^Reservation.*Confirmed/ })
 
     await user.click(screen.getByRole('button', { name: 'Snippets' }))
     const panel = await screen.findByRole('group', { name: 'Snippets' })
@@ -84,7 +84,7 @@ describe('snippets in the composer', () => {
   it('lets the reply go once the gap is typed over', async () => {
     const user = userEvent.setup()
     renderInbox()
-    await screen.findByText('HMTEST1234')
+    await screen.findByRole('button', { name: /^Reservation.*Confirmed/ })
 
     await user.click(screen.getByRole('button', { name: 'Snippets' }))
     const panel = await screen.findByRole('group', { name: 'Snippets' })
@@ -115,7 +115,7 @@ describe('snippets in the composer', () => {
       },
     })
     server.on('POST saved-replies', { status: 201, body: { data: { id: 'sr_2' } } })
-    await screen.findByText('HMTEST1234')
+    await screen.findByRole('button', { name: /^Reservation.*Confirmed/ })
 
     await user.click(screen.getByRole('button', { name: 'Snippets' }))
     await user.click(await screen.findByRole('button', { name: 'New quick reply' }))
