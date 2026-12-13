@@ -8,6 +8,7 @@ import type {
   CleanerTurnoverDetail,
   PortalMeta,
 } from '@/api/cleaner'
+import { Link } from 'react-router-dom'
 import { TurnoversPage } from '@/pages/TurnoversPage'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
@@ -277,6 +278,31 @@ describe('The cleaner portal', () => {
     expect(screen.getByText('Nothing on this day.')).toBeInTheDocument()
     await userEvent.click(twentieth)
     expect(within(screen.getByTestId('cleaner-card')).getByText('Belém House')).toBeInTheDocument()
+  })
+
+  it('opens the turnover a notice links to, even when the portal is already on screen', async () => {
+    setUp({ 'GET cleaner/turnovers/tsk_1': { body: { data: detail(), meta: meta() } } })
+    renderWithProviders(
+      <>
+        <TurnoversPage />
+        <Link to="/turnovers?task=tsk_1">From a notice</Link>
+      </>,
+      { route: '/turnovers' },
+    )
+
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    // A tapped notification changes the address, not the page.
+    await userEvent.click(screen.getByRole('link', { name: 'From a notice' }))
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    // Closed, the same notice opens it again.
+    await userEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: /close|back/i })[0]!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await userEvent.click(screen.getByRole('link', { name: 'From a notice' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 
   it('opens a turnover with the way in, the times, and Accept then Start', async () => {

@@ -41,7 +41,7 @@ const VIEWS: { value: View; label: string; icon: typeof Sun }[] = [
  */
 export function CleanerPortal({ viewAs }: { viewAs: string | null }) {
   const { session } = useAuth()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const [view, setView] = useState<View>('today')
   const [openId, setOpenId] = useState<string | null>(() => params.get('task'))
   const [drafts, setDrafts] = useState<Record<string, ReadyDraft>>({})
@@ -62,8 +62,30 @@ export function CleanerPortal({ viewAs }: { viewAs: string | null }) {
 
   const sync = checklist.sync === 'offline' ? 'offline' : checklist.sync === 'saving' || mutating > 0 ? 'saving' : 'saved'
 
+  // A tapped notification changes the address while the portal is already on
+  // screen (it is a cleaner's only page), so follow the link each time it
+  // names a turnover, not only on the first render.
+  const linked = params.get('task')
+  const [followed, setFollowed] = useState(linked)
+  if (linked !== followed) {
+    setFollowed(linked)
+    if (linked !== null) setOpenId(linked)
+  }
+
   const open = useCallback((turnover: CleanerTurnover) => setOpenId(turnover.id), [])
-  const close = useCallback(() => setOpenId(null), [])
+  const close = useCallback(() => {
+    setOpenId(null)
+    // Forget the link once its sheet is closed, so the same notice opens it again.
+    setParams(
+      (current) => {
+        if (!current.has('task')) return current
+        const next = new URLSearchParams(current)
+        next.delete('task')
+        return next
+      },
+      { replace: true },
+    )
+  }, [setParams])
 
   // From a link to one clean: bring its card into view as well.
   useEffect(() => {
