@@ -122,18 +122,24 @@ class TaskService
     }
 
     /**
-     * @param  list<array{label: string, section?: string, requires_photo?: bool}>  $items
+     * @param  list<array{label: string, section?: string, requires_photo?: bool, proof?: string}>  $items
      */
     public function attachChecklistItems(Task $task, array $items): void
     {
         foreach (array_values($items) as $position => $item) {
+            // The proof a step asks for (photo | video | any); the older
+            // `requires_photo` flag stays in step with it.
+            $proof = $item['proof'] ?? (! empty($item['requires_photo']) ? TaskChecklistItem::PROOF_PHOTO : null);
+            $proof = in_array($proof, [TaskChecklistItem::PROOF_PHOTO, TaskChecklistItem::PROOF_VIDEO, TaskChecklistItem::PROOF_ANY], true) ? $proof : null;
+
             TaskChecklistItem::query()->create([
                 'organization_id' => $task->organization_id,
                 'task_id' => $task->getKey(),
                 'section' => $item['section'] ?? null,
                 'label' => $item['label'],
                 'position' => $position,
-                'requires_photo' => $item['requires_photo'] ?? false,
+                'requires_photo' => $proof !== null,
+                'proof' => $proof,
             ]);
         }
     }

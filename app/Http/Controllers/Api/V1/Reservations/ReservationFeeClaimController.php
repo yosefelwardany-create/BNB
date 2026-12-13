@@ -19,6 +19,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\Response as BaseResponse;
@@ -235,7 +236,8 @@ class ReservationFeeClaimController extends Controller
             return response($file['contents'], 200, $headers + ['Content-Length' => (string) strlen($file['contents'])]);
         }
 
-        $disk = AttachmentStorage::disk();
+        // A turnover's media stays on the disk task media is kept on.
+        $disk = isset($file['disk']) ? Storage::disk($file['disk']) : AttachmentStorage::disk();
         $stream = $disk->readStream((string) $file['path']);
         abort_if($stream === null || $stream === false, 404, 'This file is no longer kept here.');
 

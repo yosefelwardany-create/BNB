@@ -13,6 +13,8 @@ use App\Domain\Messaging\Services\MessageAttachments;
 use App\Domain\Messaging\Support\AttachmentEntry;
 use App\Domain\Messaging\Support\AttachmentStorage;
 use App\Domain\Messaging\Support\AttachmentTypes;
+use App\Domain\Operations\Models\Task;
+use App\Domain\Operations\Models\TaskPhoto;
 use App\Domain\Organization\Models\Organization;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Reservations\Models\ReservationFeeClaim;
@@ -23,6 +25,7 @@ use finfo;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -310,6 +313,46 @@ class ReservationFeeClaims
         return $evidence;
     }
 
+    /**
+     * A cleaner's photo or video from a turnover on this booking, as
+     * evidence: pointed at, not copied, and read from where task media is
+     * kept.
+     *
+     * @throws ValidationException
+     */
+    public function linkTaskMedia(ReservationFeeClaim $claim, TaskPhoto $media, User $user): ReservationFeeClaimEvidence
+    {
+        $this->assertRoom($claim);
+
+        $onBooking = Task::query()->whereKey($media->task_id)->where('reservation_id', $claim->reservation_id)->exists();
+
+        if (! $onBooking) {
+            throw ValidationException::withMessages(['task_photo_id' => 'Choose a photo or video from a clean of this booking.']);
+        }
+
+        if ($claim->evidence()->where('task_photo_id', $media->getKey())->exists()) {
+            throw ValidationException::withMessages(['task_photo_id' => 'That photo is already attached to this claim.']);
+        }
+
+        $isImage = ! $media->isVideo() && in_array((string) $media->mime_type, AttachmentTypes::IMAGE_MIMES, true);
+
+        $evidence = ReservationFeeClaimEvidence::query()->create([
+            'organization_id' => $claim->organization_id,
+            'fee_claim_id' => $claim->getKey(),
+            'source' => ReservationFeeClaimEvidence::SOURCE_TASK,
+            'task_photo_id' => $media->getKey(),
+            'kind' => $isImage ? ReservationFeeClaimEvidence::KIND_IMAGE : ReservationFeeClaimEvidence::KIND_FILE,
+            'name' => $this->cleanName((string) ($media->caption ?: basename((string) $media->path))),
+            'mime_type' => $media->mime_type,
+            'size_bytes' => $media->size_bytes,
+            'added_by_id' => $user->getKey(),
+        ]);
+
+        $this->recordEvidence($claim, $evidence, 'added');
+
+        return $evidence;
+    }
+
     /** Take a file off a claim; an upload's file goes with it, a thread's stays in the thread. */
     public function removeEvidence(ReservationFeeClaim $claim, ReservationFeeClaimEvidence $evidence): void
     {
@@ -330,7 +373,9 @@ class ReservationFeeClaims
      * Where to read a file from: a path on the attachments disk, or (for a
      * thread file the channel holds and storage could not keep) its bytes.
      *
-     * @return array{path: string|null, contents: string|null, mime: string, name: string}
+     * A turnover's media is read from its own disk, named in `disk`.
+     *
+     * @return array{path: string|null, contents: string|null, mime: string, name: string, disk?: string}
      *
      * @throws AttachmentUnavailable
      */
@@ -351,6 +396,16 @@ class ReservationFeeClaims
             }
 
             return ['path' => $path, 'contents' => null, 'mime' => $mime, 'name' => $name];
+        }
+
+        if ($evidence->source === ReservationFeeClaimEvidence::SOURCE_TASK) {
+            $media = $evidence->task_photo_id === null ? null : TaskPhoto::query()->find($evidence->task_photo_id);
+
+            if ($media === null || ! Storage::disk($media->disk)->exists($media->path)) {
+                throw new AttachmentUnavailable('This photo is no longer kept with the clean it came from.', gone: true);
+            }
+
+            return ['path' => (string) $media->path, 'contents' => null, 'mime' => (string) ($media->mime_type ?? 'application/octet-stream'), 'name' => $name, 'disk' => (string) $media->disk];
         }
 
         $row = $evidence->message_attachment_id === null ? null : MessageAttachment::query()->find($evidence->message_attachment_id);
