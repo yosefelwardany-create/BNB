@@ -92,6 +92,7 @@ class Property extends BaseModel
         'check_in_instructions',
         'check_out_instructions',
         'parking_instructions',
+        'cleaner_access_notes',
         'internal_notes',
         'check_in_time',
         'check_out_time',

@@ -122,18 +122,24 @@ class TaskService
     }
 
     /**
-     * @param  list<array{label: string, section?: string, requires_photo?: bool}>  $items
+     * @param  list<array{label: string, section?: string, requires_photo?: bool, proof?: string}>  $items
      */
     public function attachChecklistItems(Task $task, array $items): void
     {
         foreach (array_values($items) as $position => $item) {
+            // The proof a step asks for (photo | video | any); the older
+            // `requires_photo` flag stays in step with it.
+            $proof = $item['proof'] ?? (! empty($item['requires_photo']) ? TaskChecklistItem::PROOF_PHOTO : null);
+            $proof = in_array($proof, [TaskChecklistItem::PROOF_PHOTO, TaskChecklistItem::PROOF_VIDEO, TaskChecklistItem::PROOF_ANY], true) ? $proof : null;
+
             TaskChecklistItem::query()->create([
                 'organization_id' => $task->organization_id,
                 'task_id' => $task->getKey(),
                 'section' => $item['section'] ?? null,
                 'label' => $item['label'],
                 'position' => $position,
-                'requires_photo' => $item['requires_photo'] ?? false,
+                'requires_photo' => $proof !== null,
+                'proof' => $proof,
             ]);
         }
     }
@@ -159,8 +165,8 @@ class TaskService
             $task->vendor_id = $vendorId;
 
             // Reassignment resets acceptance: the new assignee has not agreed
-            // to anything yet.
-            if ($task->status === TaskStatus::Accepted || $task->status === TaskStatus::Pending) {
+            // to anything yet. Taking everybody off puts it back to pending.
+            if (in_array($task->status, [TaskStatus::Accepted, TaskStatus::Pending, TaskStatus::Assigned], true)) {
                 $task->status = $task->isAssigned() ? TaskStatus::Assigned : TaskStatus::Pending;
                 $task->accepted_at = null;
             }
@@ -175,7 +181,7 @@ class TaskService
                 description: sprintf('Task %s reassigned', $task->reference),
             );
 
-            TaskAssigned::dispatch($task);
+            TaskAssigned::dispatch($task, $previous['assigned_to_id']);
 
             return $task;
         });
@@ -298,8 +304,9 @@ class TaskService
                 continue;
             }
 
-            if ($item->requires_photo && ! $item->canComplete()) {
-                $blockers[] = sprintf('"%s" requires a photo.', $item->label);
+            // Round 9: the proof an item asks for (a photo, a video, either).
+            if ($item->proofRequired() !== null && ! $item->canComplete()) {
+                $blockers[] = sprintf('"%s" requires %s.', $item->label, $item->proofWords());
             }
         }
 

@@ -12,7 +12,8 @@ import { stubApi } from '@/test/server'
  * they land on. Everyone else keeps the dashboard.
  */
 
-const CLEANER = ['properties.view', 'units.view', 'tasks.view_own', 'tasks.update', 'tasks.complete', 'calendar.view', 'documents.view']
+// The cleaner role: their own turnovers, nothing else.
+const CLEANER = ['tasks.view_own', 'tasks.update', 'tasks.complete']
 
 async function renderLayout(permissions: string[]) {
   stubApi({ 'GET auth/me': { body: session({ permissions }) } })
@@ -44,6 +45,20 @@ describe('Turnovers in the navigation', () => {
     expect(screen.getByRole('link', { name: 'Turnovers' })).toHaveAttribute('href', '/turnovers')
     // The whole board is not theirs.
     expect(screen.queryByRole('link', { name: 'Operations' })).not.toBeInTheDocument()
+  })
+
+  it('gives a cleaner Turnovers and their own account, and nothing else', async () => {
+    await renderLayout(CLEANER)
+
+    const nav = screen.getByRole('link', { name: 'Turnovers' }).closest('nav') as HTMLElement
+    const links = Array.from(nav.querySelectorAll('a')).map((link) => link.getAttribute('href'))
+
+    expect(links).toEqual(['/turnovers', '/settings'])
+    expect(screen.getByRole('link', { name: 'Your account' })).toHaveAttribute('href', '/settings')
+    for (const name of ['Dashboard', 'Calendar', 'Reservations', 'Inbox', 'Properties', 'Team']) {
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
+    }
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   })
 
   it('is there for staff who see every task', async () => {

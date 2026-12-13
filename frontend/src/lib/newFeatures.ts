@@ -70,6 +70,11 @@ export const NEW_FEATURES = {
   'composer-snippets': { label: 'Snippets filled in for the booking', since: '2026-12-12' },
   'stay-presets': { label: 'Ready-made stay messages', since: '2026-12-12' },
   'fees-and-claims': { label: 'Fees and claims', since: '2026-12-12' },
+  // Round 9
+  'learning-listings': { label: 'Saving a learning to several listings', since: '2026-12-13' },
+  'turnovers-platform': { label: 'Turnovers: schedule, cleaners and checklists', since: '2026-12-13' },
+  'cleaner-accounts': { label: 'Cleaner accounts and who cleans where', since: '2026-12-13' },
+  'view-as-cleaner': { label: 'Viewing Turnovers as one of your cleaners', since: '2026-12-13' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

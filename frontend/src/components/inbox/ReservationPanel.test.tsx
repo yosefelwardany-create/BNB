@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ReservationPanel } from '@/components/inbox/ReservationPanel'
+import { CancellationDetails, ReservationDetails, ReservationPanel } from '@/components/inbox/ReservationPanel'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
 import { stubApi } from '@/test/server'
@@ -9,11 +9,13 @@ import { currentToasts } from '@/lib/toast'
 import { standing, stayFixture, threadTranslation } from '@/test/inboxToolsFixtures'
 
 /**
- * The booking beside the thread: dates and times on the property's clock,
- * the code to copy, the cancellation standing (an Airbnb policy labelled an
- * estimate, none made up when none is known), folded or open per person,
- * and "Translate this chat", which changes how the thread reads and sends
- * nothing.
+ * The booking in the thread's header: one line that never unfolds and opens
+ * the guest sidebar instead, beside "Translate this chat", which changes how
+ * the thread reads and sends nothing. The details it used to unfold (dates
+ * and times on the property's clock, the code to copy, the cancellation
+ * standing: an Airbnb policy labelled an estimate, none made up when none is
+ * known) are drawn by ReservationDetails and CancellationDetails, which the
+ * sidebar uses.
  */
 function renderPanel(overrides: Parameters<typeof stayFixture>[0] = {}, translation = threadTranslation()) {
   const server = stubApi({
@@ -23,18 +25,31 @@ function renderPanel(overrides: Parameters<typeof stayFixture>[0] = {}, translat
     },
   })
   const onTranslationChanged = vi.fn()
+  const onOpenDetails = vi.fn()
   renderWithProviders(
     <ReservationPanel
       conversationId="con_1"
       stay={stayFixture(overrides)}
       loading={false}
       translation={translation}
-      userId="usr_1"
+      onOpenDetails={onOpenDetails}
       onTranslationChanged={onTranslationChanged}
     />,
   )
 
-  return { server, onTranslationChanged }
+  return { server, onTranslationChanged, onOpenDetails }
+}
+
+/** The details as the guest sidebar draws them. */
+function renderDetails(overrides: Parameters<typeof stayFixture>[0] = {}) {
+  stubApi({ 'GET auth/me': { body: session({ permissions: ['messages.view'] }) } })
+  const stay = stayFixture(overrides)
+  renderWithProviders(
+    <section aria-label="Details">
+      {stay.reservation !== null && <ReservationDetails reservation={stay.reservation} />}
+      {stay.cancellation !== null && <CancellationDetails standing={stay.cancellation} />}
+    </section>,
+  )
 }
 
 describe('ReservationPanel', () => {
@@ -45,23 +60,45 @@ describe('ReservationPanel', () => {
     else Reflect.deleteProperty(navigator, 'clipboard')
   })
 
-  it('shows the booking on the property’s clock and says which clock', () => {
-    renderPanel()
+  it('is one line that says what matters and never unfolds: pressing it opens the details beside the chat', async () => {
+    const user = userEvent.setup()
+    const { onOpenDetails } = renderPanel()
 
-    const panel = screen.getByRole('region', { name: 'Reservation' })
-    expect(within(panel).getByText('Check-in').nextSibling).toHaveTextContent('10 Jun 2027 · 16:00')
-    expect(within(panel).getByText('Check-out').nextSibling).toHaveTextContent('14 Jun 2027 · 10:00')
-    expect(within(panel).getByText('Guests').nextSibling).toHaveTextContent('2 adults, 1 child')
-    expect(within(panel).getByText('Channel').nextSibling).toHaveTextContent('Airbnb')
-    expect(panel).toHaveTextContent('HMTEST1234')
-    expect(panel).toHaveTextContent('Times in Lisbon time')
+    const bar = screen.getByRole('button', { name: /Reservation/ })
+    expect(bar).toHaveTextContent('Confirmed')
+    expect(bar).toHaveTextContent('4 nights')
+    expect(bar).toHaveTextContent('Times in Lisbon time')
+    expect(bar).toHaveAttribute('aria-controls', 'guest-sidebar')
+    expect(bar).not.toHaveAttribute('aria-expanded')
+
+    await user.click(bar)
+
+    expect(onOpenDetails).toHaveBeenCalledTimes(1)
+    // Nothing opened below the line: the details are the sidebar's.
+    expect(screen.queryByText('Check-in')).not.toBeInTheDocument()
+    expect(screen.queryByText('HMTEST1234')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Copy/ })).not.toBeInTheDocument()
+  })
+
+  it('shows the booking on the property’s clock, with when it was booked and its status', () => {
+    renderDetails()
+
+    const details = screen.getByRole('region', { name: 'Details' })
+    expect(within(details).getByText('Check-in').nextSibling).toHaveTextContent('10 Jun 2027 · 16:00')
+    expect(within(details).getByText('Check-out').nextSibling).toHaveTextContent('14 Jun 2027 · 10:00')
+    expect(within(details).getByText('Nights').nextSibling).toHaveTextContent('4')
+    expect(within(details).getByText('Guests').nextSibling).toHaveTextContent('2 adults, 1 child')
+    expect(within(details).getByText('Booked').nextSibling).not.toHaveTextContent('—')
+    expect(within(details).getByText('Channel').nextSibling).toHaveTextContent('Airbnb')
+    expect(within(details).getByText('Status').nextSibling).toHaveTextContent('Confirmed')
+    expect(details).toHaveTextContent('HMTEST1234')
   })
 
   it('copies the confirmation code', async () => {
     const user = userEvent.setup()
     const writeText = vi.fn(() => Promise.resolve())
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    renderPanel()
+    renderDetails()
 
     await user.click(screen.getByRole('button', { name: 'Copy airbnb confirmation code' }))
 
@@ -70,18 +107,18 @@ describe('ReservationPanel', () => {
   })
 
   it('labels an Airbnb policy worked out by Habitat as an estimate, with what the guest would get now', () => {
-    renderPanel()
+    renderDetails()
 
-    const panel = screen.getByRole('region', { name: 'Reservation' })
-    expect(panel).toHaveTextContent('Estimate — Airbnb decides the actual refund')
-    expect(panel).toHaveTextContent('A full refund applies now.')
-    expect(panel).toHaveTextContent('If the guest cancelled now: €860.00')
-    expect(panel).toHaveTextContent('Full refund up to 30 days before check-in.')
-    expect(panel).toHaveTextContent('Sent by Airbnb with this booking.')
+    const details = screen.getByRole('region', { name: 'Details' })
+    expect(details).toHaveTextContent('Estimate — Airbnb decides the actual refund')
+    expect(details).toHaveTextContent('A full refund applies now.')
+    expect(details).toHaveTextContent('If the guest cancelled now: €860.00')
+    expect(details).toHaveTextContent('Full refund up to 30 days before check-in.')
+    expect(details).toHaveTextContent('Sent by Airbnb with this booking.')
   })
 
   it('says the channel gave no policy rather than making one up', () => {
-    renderPanel({
+    renderDetails({
       cancellation: standing({
         status: 'unknown',
         policy: null,
@@ -96,60 +133,9 @@ describe('ReservationPanel', () => {
       }),
     })
 
-    const panel = screen.getByRole('region', { name: 'Reservation' })
-    expect(panel).toHaveTextContent('Cancellation policy not provided by the channel')
-    expect(panel).not.toHaveTextContent('refund applies now')
-  })
-
-  it('remembers being folded for this person', async () => {
-    const user = userEvent.setup()
-    renderPanel()
-
-    await user.click(screen.getByRole('button', { name: /Reservation/ }))
-
-    expect(screen.queryByText('Check-in')).not.toBeInTheDocument()
-    expect(localStorage.getItem('habitat.inbox.reservation-panel:usr_1')).toBe('folded')
-    // Still one line saying what matters.
-    expect(screen.getByRole('button', { name: /Reservation/ })).toHaveTextContent('Confirmed')
-  })
-
-  it('opens folded when this person folded it before', () => {
-    localStorage.setItem('habitat.inbox.reservation-panel:usr_1', 'folded')
-    renderPanel()
-
-    expect(screen.getByRole('button', { name: /Reservation/ })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('Check-in')).not.toBeInTheDocument()
-  })
-
-  it('opens folded on a phone until the person opens it', () => {
-    const matchMedia = vi.fn((query: string) => ({ matches: query === '(max-width: 640px)', media: query }) as MediaQueryList)
-    vi.stubGlobal('matchMedia', matchMedia)
-    try {
-      renderPanel()
-
-      expect(screen.getByRole('button', { name: /Reservation/ })).toHaveAttribute('aria-expanded', 'false')
-    } finally {
-      vi.unstubAllGlobals()
-    }
-  })
-
-  it('opens folded on a laptop-height screen, so the conversation keeps its room, and stays open once opened', async () => {
-    const user = userEvent.setup()
-    const matchMedia = vi.fn((query: string) => ({ matches: query === '(max-height: 999px)', media: query }) as MediaQueryList)
-    vi.stubGlobal('matchMedia', matchMedia)
-    try {
-      renderPanel()
-
-      const toggle = screen.getByRole('button', { name: /Reservation/ })
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
-
-      await user.click(toggle)
-
-      expect(screen.getByText('Check-in')).toBeInTheDocument()
-      expect(localStorage.getItem('habitat.inbox.reservation-panel:usr_1')).toBe('open')
-    } finally {
-      vi.unstubAllGlobals()
-    }
+    const details = screen.getByRole('region', { name: 'Details' })
+    expect(details).toHaveTextContent('Cancellation policy not provided by the channel')
+    expect(details).not.toHaveTextContent('refund applies now')
   })
 
   it('turns translation on for this chat only, and sends nothing', async () => {

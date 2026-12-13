@@ -32,6 +32,7 @@ class TurnoverScheduler
     public function __construct(
         private readonly TaskService $tasks,
         private readonly TenantContext $tenancy,
+        private readonly CleanerAssignments $cleaners,
     ) {}
 
     /**
@@ -76,6 +77,9 @@ class TurnoverScheduler
                 'due_at' => $plan['due_at'],
                 'estimated_minutes' => $plan['duration'],
                 'billable_to' => 'guest',
+                // The property's primary cleaner, else its first backup who
+                // can take work, else nobody (shown as Unassigned).
+                'assigned_to_id' => $this->cleaners->cleanerFor($property)?->getKey(),
                 'generated_by' => 'turnover_scheduler',
                 'generation_key' => $key,
             ], $template);

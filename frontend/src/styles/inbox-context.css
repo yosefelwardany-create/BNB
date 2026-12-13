@@ -187,3 +187,16 @@
     border: 0;
   }
 }
+
+/* Round 9: the booking's full details, moved here from the thread's header. */
+.guest-sidebar__reservation .reservation-panel__code { justify-content: flex-end; gap: 2px; flex-wrap: nowrap; }
+.guest-sidebar__reservation .reservation-panel__code .btn { padding: 2px 5px; }
+.guest-sidebar__cancellation { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.guest-sidebar__cancellation .reservation-panel__cancellation { border: 0; padding: 0; margin: 0; background: none; }
+/* With the column open the booking's details are beside the chat, so the
+   header's booking line keeps to one line instead of wrapping onto two. */
+.inbox__thread--context .inbox__thread-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

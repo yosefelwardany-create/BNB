@@ -12,7 +12,12 @@ use App\Domain\Channels\Listeners\StopSellingArchivedProperty;
 use App\Domain\Events\Contracts\DomainEventContract;
 use App\Domain\Events\Listeners\RecordDomainEvent;
 use App\Domain\Locks\Listeners\ManageAccessCodesForReservation;
+use App\Domain\Operations\Events\TaskAssigned;
+use App\Domain\Operations\Events\TaskCreated;
+use App\Domain\Operations\Listeners\NotifyAssignedCleaner;
 use App\Domain\Operations\Listeners\ScheduleTurnoverForReservation;
+use App\Domain\Operations\Services\CleanerAccounts;
+use App\Domain\Operations\Services\CleanerAssignments;
 use App\Domain\Owners\Listeners\AttachPropertyToClientAccount;
 use App\Domain\Payments\Events\PaymentFailed;
 use App\Domain\Pricing\Events\PricingRuleChanged;
@@ -24,6 +29,7 @@ use App\Domain\Reservations\Events\ReservationCancelled;
 use App\Domain\Reservations\Events\ReservationConfirmed;
 use App\Domain\Reservations\Events\ReservationCreated;
 use App\Domain\Reservations\Events\ReservationModified;
+use App\Domain\Users\Models\Membership;
 use App\Domain\Webhooks\Listeners\SendEventToWebhooks;
 use App\Domain\Websites\Listeners\AnswerRequestWhenStaffDecide;
 use App\Domain\Websites\Listeners\AskGuestToPayBalance;
@@ -150,5 +156,39 @@ class DomainServiceProvider extends ServiceProvider
         // client sees it in their portal and the 10% agreement reaches it
         // without anybody remembering to add an ownership row.
         Event::listen(PropertyCreated::class, [AttachPropertyToClientAccount::class, 'handle']);
+
+        $this->registerCleanerWiring();
+    }
+
+    /**
+     * Cleaners (round 9): a turnover becoming somebody's tells them, and a
+     * membership changing keeps who cleans where true, whichever screen
+     * changed it.
+     */
+    private function registerCleanerWiring(): void
+    {
+        Event::listen(TaskCreated::class, [NotifyAssignedCleaner::class, 'handleCreated']);
+        Event::listen(TaskAssigned::class, [NotifyAssignedCleaner::class, 'handleAssigned']);
+
+        // A cleaner invited by link takes up their profile and properties
+        // when they join. Never allowed to stop somebody joining.
+        Membership::created(static function (Membership $membership): void {
+            try {
+                app(CleanerAccounts::class)->claim($membership);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        });
+
+        // Switched off (here or on the team screen): their upcoming
+        // turnovers go to the next cleaner or back to nobody. Never allowed
+        // to stop somebody being switched off.
+        Membership::updated(static function (Membership $membership): void {
+            try {
+                app(CleanerAssignments::class)->whenMembershipChanged($membership);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        });
     }
 }

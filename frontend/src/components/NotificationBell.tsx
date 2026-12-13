@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Bot, CalendarClock, CheckCheck, CircleHelp, GraduationCap, MailCheck, Sparkles, Timer, TriangleAlert, X } from 'lucide-react'
+import { Bell, Bot, CalendarClock, CheckCheck, CircleHelp, GraduationCap, MailCheck, Play, RotateCcw, ShoppingBasket, Sparkles, ThumbsUp, Timer, TriangleAlert, UserCheck, UserMinus, Users, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
 import { notificationsQuery, unreadNotificationsQuery } from '@/api/queries'
@@ -39,6 +39,16 @@ const ICONS: Record<string, typeof Bell> = {
   'reservation.alteration_request': CalendarClock,
   'task.unit_ready': Sparkles,
   'task.window_changed': Timer,
+  // Round 9, the cleaner portal.
+  'task.accepted': ThumbsUp,
+  'task.started': Play,
+  'task.supplies_low': ShoppingBasket,
+  'task.issue_reported': TriangleAlert,
+  // Round 9, cleaner accounts and re-cleans.
+  'task.assigned': UserCheck,
+  'task.unassigned': UserMinus,
+  'task.cleaner_handover': Users,
+  'task.reclean': RotateCcw,
 }
 
 export function NotificationBell() {

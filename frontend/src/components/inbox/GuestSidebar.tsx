@@ -6,7 +6,8 @@ import { ApiError } from '@/api/client'
 import { NewBadge } from '@/components/NewBadge'
 import { guestContextQuery, saveGuestNotes, type ArrivalStatus, type GuestContext } from '@/api/guestContext'
 import type { ThreadTranslation } from '@/api/types'
-import { ChatTranslationSwitch } from '@/components/inbox/ReservationPanel'
+import type { ConversationStay } from '@/api/inboxTools'
+import { CancellationDetails, ChatTranslationSwitch, ReservationDetails } from '@/components/inbox/ReservationPanel'
 import { formatClock, formatDay, formatMoment, zoneLabel } from '@/lib/datetime'
 import { formatMoney } from '@/lib/format'
 import { stayText } from '@/lib/adjustment'
@@ -19,6 +20,12 @@ import { StayOffers } from './StayUpsell'
  * them, the room and the dates on the property's clock, the nights, what
  * the booking is worth and pays out, a change request waiting, and where
  * the arrival details stand (never the code itself).
+ *
+ * Since round 9 it is also where the booking's full details are: check-in
+ * and check-out times, the party, when it was booked, the channel reference
+ * with a copy button, the channel, the status and where the booking stands
+ * against its cancellation policy. The thread's header keeps only one line
+ * for the booking, which opens this.
  *
  * On a wide screen (1200px and up) it is a column on the right of the
  * thread: it takes width, never height, so the conversation keeps its full
@@ -51,6 +58,7 @@ export function GuestDetailsToggle({ open, onToggle }: { open: boolean; onToggle
 export function GuestSidebar({
   conversationId,
   state,
+  stay,
   translation,
   onTranslationChanged,
   onReviewChange,
@@ -59,6 +67,8 @@ export function GuestSidebar({
 }: {
   conversationId: string
   state: GuestSidebarState
+  /** The booking's details and cancellation standing (the thread's stay query). */
+  stay?: ConversationStay | undefined
   translation: ThreadTranslation | null
   onTranslationChanged: () => void
   /** Brings the change request's card into view. */
@@ -125,7 +135,7 @@ export function GuestSidebar({
 
       {data !== undefined && (
         <>
-          <StaySection data={data} />
+          <StaySection data={data} stay={stay} />
           <MoneySection data={data} />
           <ChangeSection data={data} onReview={onReviewChange} />
           {data.arrival !== null && <ArrivalSection arrival={data.arrival} zone={data.stay?.timezone ?? null} />}
@@ -141,7 +151,7 @@ export function GuestSidebar({
   )
 }
 
-function StaySection({ data }: { data: GuestContext }) {
+function StaySection({ data, stay: details }: { data: GuestContext; stay: ConversationStay | undefined }) {
   const stay = data.stay
   if (stay === null) {
     return <p className="small faint guest-sidebar__section">No booking on this conversation.</p>
@@ -151,44 +161,54 @@ function StaySection({ data }: { data: GuestContext }) {
     .filter(Boolean)
     .join(' · ')
   const party = stay.guests.total
+  const reservation = details?.reservation ?? null
 
   return (
     <section className="guest-sidebar__section" aria-label="Stay">
       {where !== '' && <div className="strong guest-sidebar__where">{where}</div>}
-      <dl className="guest-sidebar__facts">
-        <div>
-          <dt>Check-in</dt>
-          <dd>
-            {formatDay(stay.check_in.date)} · {formatClock(stay.check_in.at, { timeZone: stay.timezone })}
-          </dd>
-        </div>
-        <div>
-          <dt>Check-out</dt>
-          <dd>
-            {formatDay(stay.check_out.date)} · {formatClock(stay.check_out.at, { timeZone: stay.timezone })}
-          </dd>
-        </div>
-        <div>
-          <dt>Nights</dt>
-          <dd>
-            {stay.nights}
-            {party !== null && party > 0 ? ` · ${party} ${party === 1 ? 'guest' : 'guests'}` : ''}
-          </dd>
-        </div>
-        <div>
-          <dt>Booking</dt>
-          <dd>
-            {[stay.status_label, stay.channel_label].filter(Boolean).join(' · ')}
-            {stay.confirmation_code !== null && (
-              <>
-                {' · '}
-                <span className="mono">{stay.confirmation_code}</span>
-              </>
-            )}
-          </dd>
-        </div>
-      </dl>
+      {reservation !== null ? (
+        <ReservationDetails reservation={reservation} className="guest-sidebar__facts guest-sidebar__reservation" />
+      ) : (
+        <dl className="guest-sidebar__facts">
+          <div>
+            <dt>Check-in</dt>
+            <dd>
+              {formatDay(stay.check_in.date)} · {formatClock(stay.check_in.at, { timeZone: stay.timezone })}
+            </dd>
+          </div>
+          <div>
+            <dt>Check-out</dt>
+            <dd>
+              {formatDay(stay.check_out.date)} · {formatClock(stay.check_out.at, { timeZone: stay.timezone })}
+            </dd>
+          </div>
+          <div>
+            <dt>Nights</dt>
+            <dd>
+              {stay.nights}
+              {party !== null && party > 0 ? ` · ${party} ${party === 1 ? 'guest' : 'guests'}` : ''}
+            </dd>
+          </div>
+          <div>
+            <dt>Booking</dt>
+            <dd>
+              {[stay.status_label, stay.channel_label].filter(Boolean).join(' · ')}
+              {stay.confirmation_code !== null && (
+                <>
+                  {' · '}
+                  <span className="mono">{stay.confirmation_code}</span>
+                </>
+              )}
+            </dd>
+          </div>
+        </dl>
+      )}
       <p className="small faint guest-sidebar__zone">Times in {zoneLabel(stay.timezone)}</p>
+      {details?.cancellation != null && (
+        <div className="guest-sidebar__cancellation">
+          <CancellationDetails standing={details.cancellation} />
+        </div>
+      )}
     </section>
   )
 }

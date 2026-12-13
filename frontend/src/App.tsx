@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Navigate, Route, Routes, useLocation, useMatch } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
+import { useTurnoversOnly } from '@/lib/turnoversOnly'
 import { useClientView } from '@/lib/clientView'
 import { AppLayout } from '@/components/AppLayout'
 import { BrandMark } from '@/components/BrandMark'
@@ -37,6 +38,8 @@ import {
   ScheduledTemplatesPage,
   SettingsPage,
   SiteEditorPage,
+  TurnoverChecklistsPage,
+  TurnoverCleanersPage,
   TurnoversPage,
   WebsitesPage,
 } from '@/routes/pages'
@@ -172,6 +175,7 @@ function OwnerRoutes({ preview = false }: { preview?: boolean }) {
 function TenantRoutes() {
   const { session } = useAuth()
   const editingSite = useMatch('/websites/:websiteId/edit')
+  const turnoversOnly = useTurnoversOnly()
 
   // Every route is reachable by anyone signed in; what they may actually do is
   // decided by the server on each request, and the navigation hides what a role
@@ -189,6 +193,21 @@ function TenantRoutes() {
         <Routes>
           <Route path="/accounts" element={<AccountsPage />} />
           <Route path="*" element={<Navigate to="/accounts" replace />} />
+        </Routes>
+      </AppLayout>
+    )
+  }
+
+  // A cleaner's work is their own turnovers and their account. Any other
+  // address (a bookmark, a typed URL) takes them back to their turnovers
+  // rather than to a screen whose every request the server refuses.
+  if (turnoversOnly) {
+    return (
+      <AppLayout>
+        <Routes>
+          <Route path="/turnovers" element={<TurnoversPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="*" element={<Navigate to="/turnovers" replace />} />
         </Routes>
       </AppLayout>
     )
@@ -219,6 +238,8 @@ function TenantRoutes() {
         <Route path="/inbox/scheduled-templates" element={<ScheduledTemplatesPage />} />
         <Route path="/operations" element={<OperationsPage />} />
         <Route path="/turnovers" element={<TurnoversPage />} />
+        <Route path="/turnovers/cleaners" element={<TurnoverCleanersPage />} />
+        <Route path="/turnovers/checklists" element={<TurnoverChecklistsPage />} />
         <Route path="/properties" element={<PropertiesPage />} />
         <Route path="/agent" element={<AgentsPage />} />
         <Route path="/guests" element={<GuestsPage />} />

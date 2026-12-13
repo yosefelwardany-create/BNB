@@ -24,6 +24,17 @@ const AIR = 16
  *
  * Attached with a callback ref, so it starts the moment the list exists (a
  * thread that was still loading has no list yet) and stops when it goes.
+ *
+ * It never moves under somebody who is acting in the list. Moving the list
+ * between a press and its release sends the release to whatever is now under
+ * the pointer, and the browser then fires no click at all: the learning
+ * card's "Save to knowledge base" saved nothing and the thread jumped to the
+ * reply above it, because the press ripple added to the button counted as
+ * "something new arrived". So it ignores
+ *   - the press ripple (lib/interactions) and other purely decorative nodes,
+ *   - changes inside an element marked `data-keep-scroll` (a card somebody is
+ *     filling in: its "Saving…", its error, its saved confirmation),
+ *   - anything at all while a pointer is pressed inside the list.
  */
 export function useStickToBottom<T extends HTMLElement>(latest = '.bubble') {
   return useCallback(
@@ -31,6 +42,7 @@ export function useStickToBottom<T extends HTMLElement>(latest = '.bubble') {
       if (element === null) return
 
       let pinned = true
+      let pressing = false
       const toLatest = () => {
         const end = element.scrollHeight - element.clientHeight
         const items = element.querySelectorAll<HTMLElement>(latest)
@@ -63,12 +75,27 @@ export function useStickToBottom<T extends HTMLElement>(latest = '.bubble') {
       }
       element.addEventListener(RELEASE_EVENT, release)
 
+      // A press inside the list: hold still until it is over, so the click
+      // lands where it was aimed.
+      const press = () => {
+        pressing = true
+      }
+      const unpress = () => {
+        pressing = false
+      }
+      element.addEventListener('pointerdown', press, { passive: true })
+      element.addEventListener('pointerup', unpress, { passive: true })
+      element.addEventListener('pointercancel', unpress, { passive: true })
+      element.addEventListener('pointerleave', unpress, { passive: true })
+
       // New messages, ghosts and cards are added to the list's tree; a reader
       // who has not scrolled away is kept at the latest.
       const observer =
         typeof MutationObserver === 'function'
-          ? new MutationObserver(() => {
-              if (pinned) toLatest()
+          ? new MutationObserver((records) => {
+              if (!pinned || pressing) return
+              if (records.every(isIncidental)) return
+              toLatest()
             })
           : null
       observer?.observe(element, { childList: true, subtree: true })
@@ -76,9 +103,32 @@ export function useStickToBottom<T extends HTMLElement>(latest = '.bubble') {
       return () => {
         element.removeEventListener('scroll', onScroll)
         element.removeEventListener(RELEASE_EVENT, release)
+        element.removeEventListener('pointerdown', press)
+        element.removeEventListener('pointerup', unpress)
+        element.removeEventListener('pointercancel', unpress)
+        element.removeEventListener('pointerleave', unpress)
         observer?.disconnect()
       }
     },
     [latest],
   )
+}
+
+/** Nodes that decorate a control rather than add to the conversation. */
+const DECORATION = '.ripple'
+
+/** Inside this, changes belong to a card somebody is working in. */
+const KEEP_SCROLL = '[data-keep-scroll]'
+
+/**
+ * A change that is not something new in the conversation: inside a card that
+ * is being worked in, or only the press ripple coming and going.
+ */
+function isIncidental(record: MutationRecord): boolean {
+  const target = record.target instanceof Element ? record.target : record.target.parentElement
+  if (target?.closest(KEEP_SCROLL) != null) return true
+
+  const nodes = [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)]
+
+  return nodes.length > 0 && nodes.every((node) => node instanceof Element && node.matches(DECORATION))
 }

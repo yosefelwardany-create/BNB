@@ -217,15 +217,18 @@ class DashboardSummaryTest extends TestCase
     public function test_a_card_the_person_may_not_see_is_absent_rather_than_zero(): void
     {
         $this->book(0, 2);
-        $cleaner = $this->createUser($this->organization, [RoleRegistry::CLEANER]);
-        $this->actingAsUser($cleaner, $this->organization);
+        // A maintenance technician: the properties, nothing else on here. (The
+        // cleaner role used to be this example; since round 9 a cleaner sees
+        // no card at all, which CleanerAccessTest covers.)
+        $technician = $this->createUser($this->organization, [RoleRegistry::MAINTENANCE]);
+        $this->actingAsUser($technician, $this->organization);
 
         $data = $this->getJson('/api/v1/dashboard/summary')->assertOk()->json('data');
 
-        // A cleaner sees the properties (and so what their agents propose to
-        // learn), and none of the bookings, threads, reviews, channels or money.
+        // They see the properties (and so what their agents propose to learn),
+        // and none of the bookings, threads, reviews, channels or money.
         foreach (['stays', 'held_drafts', 'reviews', 'channels', 'occupancy', 'pricing'] as $card) {
-            $this->assertNull($data[$card], "A cleaner should not see the {$card} card.");
+            $this->assertNull($data[$card], "A maintenance technician should not see the {$card} card.");
         }
         $this->assertFalse($data['learning']['may_decide']);
     }

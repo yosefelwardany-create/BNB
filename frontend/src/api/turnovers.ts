@@ -152,6 +152,14 @@ export const turnoversQuery = (selection: TurnoverSelection) =>
 export interface DraftPhoto {
   file: File
   preview: string | null
+  /** Round 9, the cleaner portal: a video as well as a photo. Absent: a photo. */
+  kind?: 'image' | 'video'
+  /** A video's length in seconds, where the browser could read it. */
+  duration?: number | null
+  /** A still from a video, sent with it. */
+  poster?: File | null
+  /** The same key on every retry of this upload. */
+  key?: string
 }
 
 export interface ReadyDraft {

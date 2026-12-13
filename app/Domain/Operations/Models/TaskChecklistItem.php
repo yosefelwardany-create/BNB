@@ -34,7 +34,28 @@ class TaskChecklistItem extends BaseModel
         'organization_id', 'task_id', 'section', 'label', 'position',
         'status', 'requires_photo', 'notes', 'severity',
         'completed_by_id', 'completed_at', 'follow_up_task_id',
+        'proof',
     ];
+
+    /** The proof an item can ask for. Null: none, unless requires_photo. */
+    public const PROOF_PHOTO = 'photo';
+
+    public const PROOF_VIDEO = 'video';
+
+    public const PROOF_ANY = 'any';
+
+    /**
+     * The proof this item asks for, folding the older `requires_photo` flag
+     * in: an item that required a photo before keeps requiring one.
+     */
+    public function proofRequired(): ?string
+    {
+        if ($this->proof !== null) {
+            return $this->proof;
+        }
+
+        return $this->requires_photo ? self::PROOF_PHOTO : null;
+    }
 
     protected function casts(): array
     {
@@ -76,14 +97,27 @@ class TaskChecklistItem extends BaseModel
     }
 
     /**
-     * Whether the item can be marked done, given its photo requirement.
+     * Whether the item can be marked done, given the proof it asks for: a
+     * photo, a video, or either. A photo is not the video an item asks for.
      */
     public function canComplete(): bool
     {
-        if (! $this->requires_photo) {
-            return true;
-        }
+        return match ($this->proofRequired()) {
+            null => true,
+            self::PROOF_PHOTO => $this->photos()->where('media_type', TaskPhoto::IMAGE)->exists(),
+            self::PROOF_VIDEO => $this->photos()->where('media_type', TaskPhoto::VIDEO)->exists(),
+            default => $this->photos()->exists(),
+        };
+    }
 
-        return $this->photos()->exists();
+    /** "a photo", "a video", "a photo or video": what is missing, in words. */
+    public function proofWords(): ?string
+    {
+        return match ($this->proofRequired()) {
+            null => null,
+            self::PROOF_PHOTO => 'a photo',
+            self::PROOF_VIDEO => 'a video',
+            default => 'a photo or video',
+        };
     }
 }
