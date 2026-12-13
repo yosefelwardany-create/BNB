@@ -6,6 +6,9 @@ namespace App\Http\Controllers\Api\V1\Operations;
 
 use App\Domain\Operations\Enums\TaskKind;
 use App\Domain\Operations\Models\ChecklistTemplate;
+use App\Domain\Operations\Services\ChecklistTemplates;
+use App\Domain\Properties\Models\Property;
+use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ChecklistTemplateResource;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +25,11 @@ use Illuminate\Validation\Rule;
  */
 class ChecklistTemplateController extends Controller
 {
+    public function __construct(
+        private readonly ChecklistTemplates $templates,
+        private readonly AccessControl $access,
+    ) {}
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $this->authorize('viewAny', ChecklistTemplate::class);
@@ -55,7 +63,7 @@ class ChecklistTemplateController extends Controller
         $this->authorize('create', ChecklistTemplate::class);
 
         $template = new ChecklistTemplate;
-        $template->fill($request->validate($this->rules()));
+        $template->fill($this->validated($request));
         $template->organization_id = $this->organization()->getKey();
         $template->save();
 
@@ -73,7 +81,7 @@ class ChecklistTemplateController extends Controller
     {
         $this->authorize('update', $checklistTemplate);
 
-        $checklistTemplate->fill($request->validate($this->rules($checklistTemplate)))->save();
+        $checklistTemplate->fill($this->validated($request, $checklistTemplate))->save();
 
         return new ChecklistTemplateResource($checklistTemplate->fresh());
     }
@@ -96,6 +104,84 @@ class ChecklistTemplateController extends Controller
     }
 
     /**
+     * Ready-made rooms to start a checklist from: Kitchen, Bathroom, Bedroom,
+     * Living area, Linens, Restock, Staging / Final check.
+     */
+    public function starters(): JsonResponse
+    {
+        $this->authorize('create', ChecklistTemplate::class);
+
+        return response()->json(['data' => ChecklistTemplates::STARTERS]);
+    }
+
+    /**
+     * Copy this checklist to other listings. Each listing's own checklist for
+     * this kind of work is replaced in place, so a listing never ends up with
+     * two. `dry_run` says what would happen without changing anything.
+     */
+    public function duplicate(Request $request, ChecklistTemplate $checklistTemplate): JsonResponse
+    {
+        $this->authorize('update', $checklistTemplate);
+
+        $data = $request->validate([
+            'property_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'property_ids.*' => ['required', 'string', 'distinct', Rule::exists('properties', 'id')->where('organization_id', $this->organization()->getKey())],
+            'dry_run' => ['sometimes', 'boolean'],
+        ]);
+
+        $restricted = $this->access->restrictedPropertyIds($this->currentUser());
+        abort_if(
+            $restricted !== null && array_diff($data['property_ids'], $restricted) !== [],
+            403,
+            'You can only copy a checklist to listings you look after.',
+        );
+
+        $properties = Property::query()->whereKey($data['property_ids'])->orderBy('name')->get();
+
+        return response()->json([
+            'data' => $this->templates->duplicate($checklistTemplate, $properties, (bool) ($data['dry_run'] ?? false)),
+        ]);
+    }
+
+    /** How many upcoming cleans "Apply to upcoming turnovers" would re-issue. */
+    public function upcoming(ChecklistTemplate $checklistTemplate): JsonResponse
+    {
+        $this->authorize('update', $checklistTemplate);
+
+        $restricted = $this->access->restrictedPropertyIds($this->currentUser());
+
+        return response()->json(['data' => ['count' => $this->templates->upcoming($checklistTemplate, $restricted)->count()]]);
+    }
+
+    /**
+     * Re-issue this checklist on upcoming cleans nobody has started: open,
+     * nothing ticked and no media yet. Work in progress is never touched.
+     */
+    public function apply(ChecklistTemplate $checklistTemplate): JsonResponse
+    {
+        $this->authorize('update', $checklistTemplate);
+        abort_unless($checklistTemplate->is_active, 422, 'Turn this checklist back on before applying it.');
+
+        $restricted = $this->access->restrictedPropertyIds($this->currentUser());
+
+        return response()->json(['data' => ['updated' => $this->templates->apply($checklistTemplate, $restricted)]]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validated(Request $request, ?ChecklistTemplate $template = null): array
+    {
+        $data = $request->validate($this->rules($template));
+
+        if (isset($data['items'])) {
+            $data['items'] = ChecklistTemplates::normalise($data['items']);
+        }
+
+        return $data;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function rules(?ChecklistTemplate $template = null): array
@@ -111,6 +197,7 @@ class ChecklistTemplateController extends Controller
             'items.*.label' => ['required', 'string', 'max:255'],
             'items.*.section' => ['sometimes', 'nullable', 'string', 'max:120'],
             'items.*.requires_photo' => ['sometimes', 'boolean'],
+            'items.*.proof' => ['sometimes', 'nullable', Rule::in(ChecklistTemplates::PROOFS)],
             'is_default' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
         ];
