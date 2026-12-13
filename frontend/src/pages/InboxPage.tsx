@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  BedDouble,
   Bot,
   CalendarClock,
   Copy,
@@ -158,6 +159,10 @@ export function InboxPage() {
   const propertyFilter = searchParams.get('property') ?? ''
   const from = searchParams.get('from') ?? ''
   const to = searchParams.get('to') ?? ''
+  // "Currently hosting": only guests staying right now. Not one of the views
+  // above but a narrowing of whichever is chosen, so it stacks with Unread,
+  // Needs reply, a topic, the property, the days and the search.
+  const hosting = searchParams.get('hosting') === '1'
 
   /** Change part of the view, keeping the rest, without a new history entry. */
   const setView = (changes: Record<string, string | null>) => {
@@ -278,7 +283,7 @@ export function InboxPage() {
 
   // A page at a time: the whole history of every chat is not one request.
   const list = useInfiniteQuery(
-    conversationsQuery({ filter, sort, property: propertyFilter, from, to, search: term }),
+    conversationsQuery({ filter, sort, property: propertyFilter, from, to, search: term, hosting }),
   )
 
   // The same array until a page changes, so the thread list can skip a redraw.
@@ -854,6 +859,23 @@ export function InboxPage() {
               </button>
             )
           })}
+        </div>
+
+        <span className="inbox__chips-divider" aria-hidden="true" />
+        <div className="inbox__filters" role="group" aria-label="Stay">
+          <button
+            type="button"
+            aria-pressed={hosting}
+            className={hosting ? 'btn btn--sm' : 'btn btn--ghost btn--sm'}
+            title="Only guests staying right now: checked in and not yet checked out"
+            onClick={() => {
+              setView({ hosting: hosting ? null : '1' })
+              setSelectedId(null)
+            }}
+          >
+            <BedDouble size={14} aria-hidden /> Currently hosting
+            <NewBadge feature="inbox-currently-hosting" />
+          </button>
         </div>
 
         <span className="inbox__chips-divider" aria-hidden="true" />

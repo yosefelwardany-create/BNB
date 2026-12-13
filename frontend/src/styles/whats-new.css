@@ -1,0 +1,172 @@
+/* ---------------------------------------------------------------------------
+   What's New (components/WhatsNew): the popup after a deploy, the history,
+   and the button at the foot of the sidebar.
+   --------------------------------------------------------------------------- */
+
+.whats-new-trigger__icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+/* Something unseen: a small lime dot on the gift. */
+.whats-new-trigger__dot {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--chrome-bg);
+  animation: whats-new-pulse 2.4s var(--ease-out) infinite;
+}
+
+@keyframes whats-new-pulse {
+  0%, 60%, 100% { transform: scale(1); }
+  30% { transform: scale(1.35); }
+}
+
+.whats-new-backdrop { z-index: 70; }
+
+.dialog.whats-new {
+  width: min(600px, 100%);
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
+.whats-new__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 18px 16px;
+  border-bottom: 1px solid var(--border);
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 60%),
+    var(--surface);
+}
+
+.whats-new__glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 6px 18px color-mix(in oklab, var(--accent) 45%, transparent);
+}
+
+.whats-new__heading { flex: 1; min-width: 0; }
+
+.whats-new__eyebrow {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.whats-new__heading h2 {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.whats-new__close { flex: none; width: 34px; height: 34px; }
+
+.whats-new__body {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 18px;
+}
+
+.whats-new__release { padding: 14px 0 16px; }
+.whats-new__release + .whats-new__release { border-top: 1px dashed var(--border); }
+
+.whats-new__meta {
+  display: flex;
+  align-items: center;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.whats-new__release h3 {
+  margin: 2px 0 10px;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+}
+
+.whats-new__items {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.whats-new__item {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.whats-new__badge {
+  --_c: var(--emerald);
+  --_bg: var(--emerald-subtle);
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--_bg);
+  color: var(--_c);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.whats-new__badge--improved { --_c: var(--sky); --_bg: var(--sky-subtle); }
+.whats-new__badge--fixed { --_c: var(--rose); --_bg: var(--rose-subtle); }
+
+.whats-new__text strong { display: block; font-size: 0.92rem; }
+.whats-new__text p { margin: 2px 0 0; color: var(--text-muted); font-size: 0.87rem; line-height: 1.45; }
+
+.whats-new__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.whats-new__footer .btn--primary { min-width: 104px; }
+
+/* A phone: a sheet from the bottom, the button within a thumb's reach. */
+@media (max-width: 560px) {
+  .whats-new-backdrop { padding: 0; place-items: end stretch; }
+
+  .dialog.whats-new {
+    width: 100%;
+    max-height: 90dvh;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-bottom: 0;
+  }
+
+  .whats-new__item { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+
+  .whats-new__footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .whats-new__footer .btn { flex: 1; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whats-new-trigger__dot { animation: none; }
+}

@@ -11,6 +11,7 @@ import {
   ChartNoAxesCombined,
   ClipboardList,
   FileBarChart,
+  Gift,
   Home,
   Inbox,
   Globe,
@@ -30,6 +31,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
+import { WhatsNew } from '@/components/WhatsNew'
+import { openWhatsNew } from '@/lib/whatsNew'
 import { toggleTheme } from '@/lib/theme'
 import { toast } from '@/lib/toast'
 import { AccountSelector } from '@/components/AccountSelector'
@@ -282,6 +285,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
       run: toggleTheme,
     },
     {
+      id: 'whats-new',
+      label: "What's new",
+      group: 'Interface',
+      icon: Gift,
+      keywords: 'changelog updates release notes new features',
+      run: openWhatsNew,
+    },
+    {
       id: 'sign-out',
       label: 'Sign out',
       group: 'Account',
@@ -353,6 +364,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
               </div>
             </div>
           </div>
+
+          {/* What changed lately, for this person's role; opens by itself
+              after a deploy that brought them something. */}
+          <WhatsNew />
 
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => void signOut()}>
             <LogOut size={16} className="nav-link__icon" aria-hidden />

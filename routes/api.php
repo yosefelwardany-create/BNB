@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Auth\AuthenticationController;
+use App\Http\Controllers\Api\V1\Auth\ChangelogController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
 use App\Http\Controllers\Api\V1\Auth\MfaController;
 use App\Http\Controllers\Api\V1\Auth\PasswordResetController;
@@ -112,6 +113,16 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('auth/me', [AuthenticationController::class, 'me'])
         ->middleware('organization:optional')
         ->name('auth.me');
+
+    /*
+     * "What's New" (config/changelog.php): the public releases for this
+     * person's role, and putting them away once read. Optional organization
+     * for the same reason as auth/me; when one is selected it decides the role.
+     */
+    Route::middleware('organization:optional')->prefix('changelog')->name('changelog.')->group(function (): void {
+        Route::get('/', [ChangelogController::class, 'index'])->name('index');
+        Route::post('seen', [ChangelogController::class, 'seen'])->middleware('throttle:30,1')->name('seen');
+    });
 
     Route::middleware('organization')->group(function (): void {
 

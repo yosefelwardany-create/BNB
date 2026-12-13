@@ -30,6 +30,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string $id
  * @property string $email
  * @property UserStatus $status
+ * @property string|null $last_seen_changelog_id The newest "What's New" release put away (config/changelog.php).
  */
 class User extends Authenticatable implements MustVerifyEmail
 {
