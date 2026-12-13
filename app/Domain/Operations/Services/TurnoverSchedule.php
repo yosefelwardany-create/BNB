@@ -158,7 +158,7 @@ final class TurnoverSchedule
             'can' => [
                 'reassign' => $allows('tasks.assign') && $loaded->status->isOpen(),
                 'reclean' => $this->access->allowsAny($user, ['tasks.create', 'tasks.assign'], $organization) && $state === TurnoverState::Ready,
-                'clear_issue' => $allows('tasks.update') && $state === TurnoverState::IssueFlagged,
+                'clear_issue' => $this->access->allowsAny($user, ['tasks.update', 'tasks.assign'], $organization) && $state === TurnoverState::IssueFlagged,
                 'create_ticket' => $allows('tasks.create'),
                 'create_claim' => $allows('reservations.update') && $reservation !== null,
             ],
