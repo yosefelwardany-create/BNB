@@ -38,6 +38,12 @@ class NotifyAssignedCleaner
     {
         $task = $event->task;
 
+        // A re-clean is announced by its own notice, which says why it is
+        // needed; telling the cleaner "new turnover" as well is noise.
+        if ($task->reclean_of_id !== null) {
+            return;
+        }
+
         if ($this->isTurnover($task) && $task->assigned_to_id !== null) {
             $this->tellAssigned($task, (string) $task->assigned_to_id);
         }

@@ -112,6 +112,27 @@ describe('the notification bell', () => {
     expect(moved.closest('li, button, div')?.parentElement?.querySelector('.lucide-timer')).not.toBeNull()
   })
 
+  it('gives the cleaner assignment, hand-over and re-clean notices their own icons', async () => {
+    const user = userEvent.setup()
+    renderBell({
+      items: [
+        notification({ id: 'ntf_1', type: 'task.assigned', title: 'New turnover: Harbour Loft · Sat 14 Dec', url: '/turnovers' }),
+        notification({ id: 'ntf_2', type: 'task.unassigned', title: 'Turnover moved: Harbour Loft · Sat 14 Dec', url: '/turnovers' }),
+        notification({ id: 'ntf_3', type: 'task.cleaner_handover', title: 'Rita was switched off: 2 turnovers moved', url: '/turnovers' }),
+        notification({ id: 'ntf_4', type: 'task.reclean', title: 'Re-clean needed: Harbour Loft', url: '/turnovers' }),
+      ],
+    })
+
+    await user.click(await screen.findByRole('button', { name: /unread/ }))
+    const iconFor = (text: RegExp) => screen.getByText(text).closest('li, button, div')?.parentElement
+
+    await screen.findByText(/New turnover: Harbour Loft/)
+    expect(iconFor(/New turnover: Harbour Loft/)?.querySelector('.lucide-user-check')).not.toBeNull()
+    expect(iconFor(/Turnover moved: Harbour Loft/)?.querySelector('.lucide-user-minus')).not.toBeNull()
+    expect(iconFor(/Rita was switched off/)?.querySelector('.lucide-users')).not.toBeNull()
+    expect(iconFor(/Re-clean needed/)?.querySelector('.lucide-rotate-ccw')).not.toBeNull()
+  })
+
   it('explains itself when there is nothing yet', async () => {
     const user = userEvent.setup()
     renderBell({ unread: 0, items: [] })

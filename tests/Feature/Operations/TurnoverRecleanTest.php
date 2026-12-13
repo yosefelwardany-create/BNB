@@ -111,6 +111,20 @@ class TurnoverRecleanTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'task.reclean_requested', 'auditable_id' => $this->clean->getKey()]);
     }
 
+    public function test_the_cleaner_hears_about_a_reclean_once(): void
+    {
+        Notification::query()->delete();
+
+        $this->actingAsUser($this->manager, $this->organization)
+            ->postJson('/api/v1/operations/turnovers/'.$this->clean->getKey().'/reclean', ['reason' => 'Hair in the shower'])
+            ->assertCreated();
+
+        // The re-clean notice says why; a second "New turnover" notice for
+        // the same job would only be noise.
+        $types = Notification::query()->where('user_id', $this->rita->getKey())->pluck('type')->all();
+        $this->assertSame(['task.reclean'], $types);
+    }
+
     public function test_asking_twice_returns_the_reclean_that_exists(): void
     {
         $this->actingAsUser($this->manager, $this->organization);
