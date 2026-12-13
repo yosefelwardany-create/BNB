@@ -1,10 +1,26 @@
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, GraduationCap } from 'lucide-react'
+import { CircleAlert, CircleCheck, GraduationCap } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type { PropertyKnowledgeEntry, ReplyLearning } from '@/api/types'
 import { ShareLearning } from '@/components/ShareLearning'
+import { propertyOptionsQuery } from '@/lib/options'
 import { toast } from '@/lib/toast'
+
+/** What the server says happened to each listing a learning was saved to. */
+export interface SavedListing {
+  property_id: string
+  property_name: string | null
+  /** saved (this listing), added, already_knows or refused. */
+  status: string
+  ok: boolean
+  reason: string | null
+}
+
+interface SaveResponse {
+  data: Partial<PropertyKnowledgeEntry> | null
+  meta?: { outcome?: string; listings?: SavedListing[]; saved_count?: number }
+}
 
 /**
  * "Anything new the agent should learn from this?", under a reply a person
@@ -18,9 +34,19 @@ import { toast } from '@/lib/toast'
  * until they press Save, through the knowledge base's own endpoint. Nothing
  * here reaches the guest.
  *
- * Once saved, it offers to add the same entry to other agents. That is only
- * an offer: it opens a chooser, and nothing reaches another agent until the
- * person has read the text and confirmed.
+ * "Apply to listings" saves the same entry to other listings in one go: this
+ * conversation's listing is always included, others can be picked one by one,
+ * or "All listings" takes every listing the person may change. The server
+ * checks each one again and never overwrites a listing that says something
+ * else under that topic; the saved panel says what happened to each.
+ *
+ * Saved to this listing alone, it still offers to add the entry to other
+ * agents. That is only an offer: it opens a chooser, and nothing reaches
+ * another agent until the person has read the text and confirmed.
+ *
+ * Both panels are marked `data-keep-scroll`: typing, pressing and the saved
+ * panel replacing the form are not new messages, so the conversation must not
+ * jump to its latest bubble because of them (see useStickToBottom).
  *
  * The caller shows it only to people who may change the property
  * (`properties.update`).
@@ -71,7 +97,32 @@ function LearningForm({
   const [topic, setTopic] = useState(found.topic)
   const [content, setContent] = useState(found.content)
   const [guestSafe, setGuestSafe] = useState(true)
-  const [saved, setSaved] = useState<{ id: string; topic: string } | null>(null)
+  const [saved, setSaved] = useState<{ id: string | null; topic: string; listings: SavedListing[]; count: number } | null>(
+    null,
+  )
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set())
+  const [allListings, setAllListings] = useState(false)
+
+  // The other listings that can be picked: archived ones answer nobody.
+  const properties = useQuery(propertyOptionsQuery())
+  const others = useMemo(
+    () =>
+      (properties.data?.data ?? [])
+        .filter((property) => property.id !== propertyId && property.status !== 'archived')
+        .map((property) => ({ id: property.id, name: property.name })),
+    [properties.data, propertyId],
+  )
+  const here = (properties.data?.data ?? []).find((property) => property.id === propertyId)?.name ?? 'This listing'
+  const extra = allListings ? others.length : picked.size
+
+  function toggle(listingId: string) {
+    setPicked((current) => {
+      const next = new Set(current)
+      if (next.has(listingId)) next.delete(listingId)
+      else next.add(listingId)
+      return next
+    })
+  }
 
   // Saving under a topic that exists replaces that entry, and leaves who may
   // read it as it was. A new entry is the guest agent's to use unless turned
@@ -81,42 +132,81 @@ function LearningForm({
 
   const save = useMutation({
     mutationFn: () =>
-      api.post<{ data: Partial<PropertyKnowledgeEntry> | null }>(`properties/${propertyId}/agent/knowledge`, {
+      api.post<SaveResponse>(`properties/${propertyId}/agent/knowledge`, {
         topic: topic.trim(),
         content: content.trim(),
         ...(replacing ? {} : { guest_safe: guestSafe }),
+        ...(allListings ? { all_listings: true } : picked.size > 0 ? { property_ids: [...picked] } : {}),
       }),
     onSuccess: (response) => {
       void queryClient.invalidateQueries({ queryKey: ['property-knowledge'] })
-      toast('Saved to the knowledge base. The agent uses it from its next answer.')
 
-      // Offer it to the other agents where the entry can be named; otherwise done.
+      const listings = response?.meta?.listings ?? []
+      const count = response?.meta?.saved_count ?? 1
+      toast(
+        count > 1
+          ? `Saved to ${count} listings. Their agents use it from their next answer.`
+          : 'Saved to the knowledge base. The agent uses it from its next answer.',
+      )
+
       const entry = response?.data
-      if (typeof entry?.id === 'string' && entry.id !== '') setSaved({ id: entry.id, topic: entry.topic ?? topic.trim() })
-      else onDone()
+      const entryId = typeof entry?.id === 'string' && entry.id !== '' ? entry.id : null
+      const askedForOthers = listings.length > 1
+
+      // Saved here alone and nameable: offer it to the other agents. Asked for
+      // other listings too: say what happened to each. Otherwise done.
+      if (entryId === null && !askedForOthers) onDone()
+      else setSaved({ id: entryId, topic: entry?.topic ?? topic.trim(), listings, count })
     },
   })
 
   if (saved !== null) {
+    const refused = saved.listings.filter((listing) => !listing.ok)
+    const askedForOthers = saved.listings.length > 1
+
     return (
-      <section className="learning-prompt learning-prompt--saved" aria-labelledby={`${id}-saved`}>
+      <section
+        className="learning-prompt learning-prompt--saved"
+        aria-labelledby={`${id}-saved`}
+        data-keep-scroll
+      >
         <div className="learning-prompt__header">
           <CircleCheck size={15} aria-hidden />
-          <strong id={`${id}-saved`}>Saved to this agent&rsquo;s knowledge base.</strong>
+          <strong id={`${id}-saved`} role="status">
+            {saved.count > 1 ? `Saved to ${saved.count} listings.` : 'Saved to this agent’s knowledge base.'}
+          </strong>
         </div>
-        <p className="small faint">Other agents may need it too. Nothing is added to them unless you choose.</p>
+
+        {refused.length > 0 && (
+          <ul className="learning-prompt__refused small">
+            {refused.map((listing) => (
+              <li key={listing.property_id}>
+                <CircleAlert size={13} aria-hidden />
+                <span>
+                  <strong>{listing.property_name ?? 'A listing'}</strong>: {listing.reason ?? 'not added.'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {!askedForOthers && (
+          <p className="small faint">Other agents may need it too. Nothing is added to them unless you choose.</p>
+        )}
         <div className="learning-prompt__actions">
           <button type="button" className="btn btn--ghost btn--sm" onClick={onDone}>
             Done
           </button>
-          <ShareLearning propertyId={propertyId} entryId={saved.id} topic={saved.topic} />
+          {!askedForOthers && saved.id !== null && (
+            <ShareLearning propertyId={propertyId} entryId={saved.id} topic={saved.topic} />
+          )}
         </div>
       </section>
     )
   }
 
   return (
-    <section className="learning-prompt" aria-labelledby={`${id}-title`}>
+    <section className="learning-prompt" aria-labelledby={`${id}-title`} data-keep-scroll>
       <div className="learning-prompt__header">
         <GraduationCap size={15} aria-hidden />
         <strong id={`${id}-title`}>Anything new the agent should learn from this?</strong>
@@ -163,6 +253,42 @@ function LearningForm({
           </label>
         )}
 
+        {others.length > 0 && (
+          <fieldset className="learning-prompt__listings" disabled={save.isPending}>
+            <legend className="field__label">Apply to listings</legend>
+            <div className="learning-prompt__chips">
+              <label className="learning-chip learning-chip--locked" title="This conversation’s listing is always included">
+                <input type="checkbox" checked readOnly disabled />
+                <span>{here}</span>
+              </label>
+              {others.map((listing) => (
+                <label key={listing.id} className="learning-chip">
+                  <input
+                    type="checkbox"
+                    checked={allListings || picked.has(listing.id)}
+                    disabled={allListings}
+                    onChange={() => toggle(listing.id)}
+                  />
+                  <span>{listing.name}</span>
+                </label>
+              ))}
+            </div>
+            <label className="row small learning-prompt__all">
+              <input
+                type="checkbox"
+                role="switch"
+                className="switch"
+                checked={allListings}
+                onChange={(event) => setAllListings(event.target.checked)}
+              />
+              All listings ({others.length + 1})
+            </label>
+            <span className="small faint" aria-live="polite">
+              {extra > 0 ? `Saves to ${extra + 1} listings.` : 'Saves to this listing only.'}
+            </span>
+          </fieldset>
+        )}
+
         {save.error !== null && (
           <div className="notice notice--error small" role="alert">
             {save.error instanceof ApiError ? save.error.message : 'It could not be saved.'}
@@ -175,6 +301,7 @@ function LearningForm({
           </button>
           <button
             type="submit"
+            aria-busy={save.isPending}
             className="btn btn--primary btn--sm"
             disabled={save.isPending || topic.trim() === '' || content.trim() === ''}
           >
