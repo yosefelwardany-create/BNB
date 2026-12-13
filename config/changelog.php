@@ -1,0 +1,187 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+|--------------------------------------------------------------------------
+| What's New: the changelog people see in the app
+|--------------------------------------------------------------------------
+|
+| Every release a person should hear about gets one entry here. The first
+| time somebody opens Habitat after a deploy that adds a `public` entry for
+| their role, a "What's New" popup shows it once; afterwards it stays under
+| "What's New" in the sidebar. Served by GET /api/v1/changelog.
+|
+| ADDING A RELEASE (about 30 seconds)
+|
+|   1. Copy the template below to the TOP of `releases` (newest first).
+|   2. Give it a new `id`: the date and a short slug, e.g. 2026-12-20-round-10.
+|      Never reuse or rename an id once it has shipped: people's "seen" marker
+|      points at it.
+|   3. Choose `visibility` and `audience` (below), write the items, deploy.
+|
+|   [
+|       'id' => '2026-12-20-round-10',
+|       'date' => '2026-12-20',
+|       'title' => 'A short headline people will read',
+|       'visibility' => 'public',
+|       'audience' => ['host'],
+|       'items' => [
+|           ['category' => 'new', 'title' => '…', 'description' => '…'],
+|           ['category' => 'improved', 'title' => '…', 'description' => '…'],
+|           ['category' => 'fixed', 'title' => '…', 'description' => '…'],
+|       ],
+|   ],
+|
+| VISIBILITY: PUBLIC OR INTERNAL
+|
+|   'public'    Something people will notice: a new screen, a change to how
+|               something works, a fix they ran into. Shown in the popup and
+|               the history to everybody in its audience.
+|
+|   'internal'  Anything else: refactors, indexes, migrations, dependency
+|               bumps, test or tooling work, a fix nobody saw. Kept here as a
+|               record for the team, and never sent to the browser: it is not
+|               in the API's answer, never opens the popup and never lights the
+|               sidebar dot. A deploy with only internal entries is silent.
+|
+|   An entry with no visibility, or one spelt any other way, is treated as
+|   internal. Forgetting the field can never pop something up by accident.
+|
+| AUDIENCE: WHO IT IS FOR
+|
+|   A list; somebody sees the entry if any one of these describes them in the
+|   account they are signed in to.
+|
+|   'all'       Everybody who signs in: the host team, cleaners and clients.
+|   'host'      The host team in the management workspace: admins, managers,
+|               agents, accountants, staff, read-only members, and the
+|               platform owner.
+|   'client'    Clients of the managed service, in their read-only portal.
+|   'platform-admin'
+|               The platform owner only.
+|   <role slug> Exactly one role, as App\Domain\Users\Support\RoleRegistry
+|               names it: 'cleaner', 'maintenance', 'organization-admin',
+|               'property-manager', 'operations-manager',
+|               'reservations-agent', 'accountant', 'staff', 'read-only',
+|               'super-admin'.
+|
+|   Careful with 'owner': in Habitat it is the slug of the *client* role, not
+|   the host. Write 'client' (or 'host') rather than 'owner'.
+|
+|   Cleaners see the cleaner portal, so host-only news (the inbox, pricing,
+|   the schedule) should say ['host'], and news for cleaners ['cleaner'].
+|
+| ITEMS
+|
+|   `category` is 'new' (✨), 'improved' (🔧) or 'fixed' (🐛). `title` is a few
+|   words; `description` one or two plain sentences about what the person can
+|   now do. Write for the person using the screen, not for the team.
+|
+| tests/Feature/Users/ChangelogTest.php checks every entry here (unique ids,
+| real dates, known categories and audiences, newest first), so a mistake
+| fails CI instead of reaching anybody.
+|
+*/
+
+return [
+
+    'releases' => [
+
+        // Round 9, for the host team.
+        [
+            'id' => '2026-12-13-round-9',
+            'date' => '2026-12-13',
+            'title' => 'Turnovers, cleaners and a calmer inbox',
+            'visibility' => 'public',
+            'audience' => ['host'],
+            'items' => [
+                [
+                    'category' => 'new',
+                    'title' => 'Turnovers and cleaner operations',
+                    'description' => 'Add cleaners by invitation link or with a password, choose who cleans where with a primary and backups for each listing, and let new turnovers assign themselves. Build room-by-room checklists under Turnovers > Checklists, with photo or video proof where you want it.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Turnover schedule and drawer',
+                    'description' => 'See every turnover by month, week or agenda, filtered by property, cleaner or state. Open one to read its checklist, photos, videos, reports and low supplies, reassign it, or send it back for a re-clean.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'A phone-first portal for your cleaners',
+                    'description' => 'Your cleaners get their own portal for today, the next two weeks and a calendar. Use "View as cleaner" on Turnovers to see exactly what one of them sees.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => '"Currently hosting" in the Inbox',
+                    'description' => 'One tap shows only the guests staying with you right now, checked in and not yet checked out, on each property\'s own day. It works together with Unread, Needs reply, the topics, the property filter and the search.',
+                ],
+                [
+                    'category' => 'improved',
+                    'title' => 'Compact reservation bar and guest sidebar',
+                    'description' => 'The reservation line above a conversation stays on one line. Press it to open the guest sidebar, which now holds every detail of the stay, beside the chat or as a drawer on a small screen.',
+                ],
+                [
+                    'category' => 'improved',
+                    'title' => 'Save a learning to several listings',
+                    'description' => 'The learning card has "Apply to listings": pick other listings or all of them, and see how many took it.',
+                ],
+                [
+                    'category' => 'fixed',
+                    'title' => 'Save to knowledge base',
+                    'description' => 'Pressing Save to knowledge base on a learning card sometimes scrolled the conversation and saved nothing. It saves every time now.',
+                ],
+            ],
+        ],
+
+        // Round 9, for cleaners. Their portal is new, so this is their welcome.
+        [
+            'id' => '2026-12-13-round-9-cleaners',
+            'date' => '2026-12-13',
+            'title' => 'Your new cleaning portal',
+            'visibility' => 'public',
+            'audience' => ['cleaner'],
+            'items' => [
+                [
+                    'category' => 'new',
+                    'title' => 'Today, schedule and calendar',
+                    'description' => 'Your turnovers for today, the next 14 days and the month, built for your phone.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Everything for the clean in one place',
+                    'description' => 'Open a turnover for the address with Open in Maps, the access notes, checkout and the next check-in, then Accept, Start and Mark unit ready.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Room-by-room checklist',
+                    'description' => 'Each tap saves straight away, even with a weak signal: it is sent when your phone is back online. Take the photo or video a step asks for right there.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Supplies and reports',
+                    'description' => 'Flag a low supply in one tap, and report an issue, damage or something left behind with photos or a video.',
+                ],
+            ],
+        ],
+
+        // Round 9, internal. Never shown to anybody: an example of an entry
+        // kept for the team's own record.
+        [
+            'id' => '2026-12-13-round-9-internal',
+            'date' => '2026-12-13',
+            'title' => 'Round 9 plumbing',
+            'visibility' => 'internal',
+            'audience' => ['all'],
+            'items' => [
+                [
+                    'category' => 'improved',
+                    'title' => 'Turnover lifecycle columns and media byte ranges',
+                    'description' => 'One turnover state across host and cleaner screens; media served with byte ranges; cleaner profiles, supply flags and report tables.',
+                ],
+            ],
+        ],
+
+    ],
+
+];

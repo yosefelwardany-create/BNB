@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Building2, CalendarDays, Gauge, Globe, LogOut, Moon, Receipt, SlidersHorizontal } from 'lucide-react'
+import { Building2, CalendarDays, Gauge, Gift, Globe, LogOut, Moon, Receipt, SlidersHorizontal } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
+import { WhatsNew } from '@/components/WhatsNew'
+import { openWhatsNew } from '@/lib/whatsNew'
 import { toggleTheme } from '@/lib/theme'
 import type { Command } from '@/components/CommandPalette'
 import { Shell, type ShellNavItem } from '@/components/Shell'
@@ -73,6 +75,14 @@ export function OwnerLayout({ children, preview = false }: { children: ReactNode
       run: toggleTheme,
     },
     {
+      id: 'whats-new',
+      label: "What's new",
+      group: 'Interface',
+      icon: Gift,
+      keywords: 'changelog updates release notes new features',
+      run: openWhatsNew,
+    },
+    {
       id: 'sign-out',
       label: 'Sign out',
       group: 'Account',
@@ -112,6 +122,10 @@ export function OwnerLayout({ children, preview = false }: { children: ReactNode
               <div className="small faint">{preview ? 'Platform owner' : 'Client'}</div>
             </div>
           </div>
+
+          {/* What changed lately, for this person's role; opens by itself
+              after a deploy that brought them something. */}
+          <WhatsNew />
 
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => void signOut()}>
             <LogOut size={16} className="nav-link__icon" aria-hidden />
