@@ -65,6 +65,9 @@ class CleanerPreviewTest extends TestCase
         $item = TaskChecklistItem::query()->sole();
         $base = '/'.$this->task->getKey();
         $query = ['view_as' => $this->rita->getKey()];
+        // Setting up Rita's turnover already told her it is hers; previewing
+        // must add nothing to that.
+        $noticesBefore = Notification::query()->count();
 
         $writes = [
             ['postJson', $base.'/accept'],
@@ -91,7 +94,7 @@ class CleanerPreviewTest extends TestCase
 
         $this->assertSame(TaskStatus::Assigned, $this->task->fresh()->status);
         $this->assertSame('pending', $item->fresh()->status);
-        $this->assertSame(0, Notification::query()->count());
+        $this->assertSame($noticesBefore, Notification::query()->count());
     }
 
     public function test_a_cleaner_can_never_look_through_somebody_elses_eyes(): void
