@@ -33,6 +33,9 @@ use Illuminate\Validation\Rule;
  */
 class TaskController extends Controller
 {
+    /** What somebody who sees only their own work may change on it. */
+    private const OWN_WORK_FIELDS = ['issue_category', 'severity'];
+
     public function __construct(
         private readonly TaskService $tasks,
         private readonly AccessControl $access,
@@ -156,6 +159,19 @@ class TaskController extends Controller
     public function update(Request $request, Task $task): TaskResource
     {
         $this->authorize('update', $task);
+
+        // Somebody who sees only their own work (a cleaner, a maintenance
+        // technician) does it through its own steps: accept, start, the
+        // checklist, photos, ready. Here they may say how bad an issue is;
+        // where the job is, which booking, when and what it costs is decided
+        // by whoever runs the operation.
+        if (! $this->access->allows($this->currentUser(), 'tasks.view')) {
+            abort_if(
+                array_diff(array_keys($request->all()), self::OWN_WORK_FIELDS) !== [],
+                403,
+                'Only somebody who runs the operation can change where, when or for how much a task is done.',
+            );
+        }
 
         $data = $request->validate($this->rules($task));
 
