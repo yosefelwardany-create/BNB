@@ -134,11 +134,40 @@ export interface TurnoverReport {
   created_at: string | null
 }
 
+/** An issue, damage or left-behind report the cleaner sent from their portal. */
+export interface CleanerReport {
+  id: string
+  /** issue, damage or left_behind. */
+  kind: string
+  kind_label: string
+  severity: string | null
+  summary: string
+  details: string | null
+  by: string | null
+  /** Its photos and videos, which are also in the turnover's media. */
+  media_ids: string[]
+  created_at: string | null
+}
+
+/** A supply the cleaner said is running low. */
+export interface SupplyFlag {
+  id: string
+  item: string
+  label: string
+  note: string | null
+  by: string | null
+  created_at: string | null
+  resolved_at: string | null
+}
+
 export interface TurnoverDetail extends ScheduleRow {
   description: string | null
   sections: ChecklistRoom[]
   media: TurnoverMedia[]
   reports: TurnoverReport[]
+  cleaner_reports: CleanerReport[]
+  supply_flags: SupplyFlag[]
+  supplies_open: number
   resolved_issues: { summary: string | null; resolved_at: string | null; by_name: string | null; note: string | null }[]
   ready: { at: string; by_name: string | null; photos: number; note: string | null } | null
   blocked_reason: string | null
@@ -149,6 +178,7 @@ export interface TurnoverDetail extends ScheduleRow {
     clear_issue: boolean
     create_ticket: boolean
     create_claim: boolean
+    resolve_supplies: boolean
   }
 }
 
@@ -233,6 +263,11 @@ export interface RecleanResponse {
 
 export function requestReclean(taskId: string, reason: string) {
   return api.post<RecleanResponse>(`operations/turnovers/${taskId}/reclean`, { reason: reason.trim() === '' ? null : reason.trim() })
+}
+
+/** Marks a supply the cleaner flagged as restocked. */
+export function resolveSupplyFlag(flagId: string) {
+  return api.post<{ data: unknown }>(`operations/supply-flags/${flagId}/resolve`)
 }
 
 export function clearIssue(taskId: string, note: string) {

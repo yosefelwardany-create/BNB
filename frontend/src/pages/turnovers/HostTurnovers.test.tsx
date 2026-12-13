@@ -171,11 +171,14 @@ function detail(overrides: Partial<TurnoverDetail> = {}): { data: TurnoverDetail
         },
       ],
       reports: [{ id: 'cm_1', body: 'The hall lamp flickers.', author: 'Rita Moss', created_at: '2026-12-12T11:50:00+00:00' }],
+      cleaner_reports: [],
+      supply_flags: [],
+      supplies_open: 0,
       resolved_issues: [],
       ready: null,
       blocked_reason: null,
       reservation: { id: 'res_1', confirmation_code: 'HMQ4TEST', is_airbnb: false },
-      can: { reassign: true, reclean: false, clear_issue: false, create_ticket: true, create_claim: true },
+      can: { reassign: true, reclean: false, clear_issue: false, create_ticket: true, create_claim: true, resolve_supplies: true },
       ...overrides,
     },
   }
@@ -364,6 +367,48 @@ describe('The host turnover schedule', () => {
 
     await userEvent.click(within(drawer).getByRole('button', { name: 'Open Cracked mirror' }))
     expect(await screen.findByRole('dialog', { name: 'Cracked mirror' })).toBeInTheDocument()
+  })
+
+  it('shows what the cleaner reported and the supplies they flagged, and marks a supply restocked', async () => {
+    const { api } = setUp({
+      'GET operations/turnovers/schedule/tsk_1': {
+        body: detail({
+          cleaner_reports: [
+            {
+              id: 'rep_1',
+              kind: 'damage',
+              kind_label: 'Damage',
+              severity: 'moderate',
+              summary: 'Cracked bathroom tile',
+              details: 'By the shower.',
+              by: 'Rita Moss',
+              media_ids: ['ph_1'],
+              created_at: '2026-12-12T11:45:00+00:00',
+            },
+          ],
+          supply_flags: [
+            { id: 'sf_1', item: 'toilet_paper', label: 'Toilet paper', note: null, by: 'Rita Moss', created_at: '2026-12-12T11:30:00+00:00', resolved_at: null },
+            { id: 'sf_2', item: 'coffee', label: 'Coffee', note: null, by: 'Rita Moss', created_at: '2026-12-12T11:31:00+00:00', resolved_at: '2026-12-12T11:55:00+00:00' },
+          ],
+          supplies_open: 1,
+        }),
+      },
+      'POST operations/supply-flags/sf_1/resolve': { body: { data: { id: 'sf_1' } } },
+    })
+
+    const drawer = await openDrawer()
+    const reports = within(drawer).getByRole('list', { name: 'Sent by the cleaner' })
+    expect(reports).toHaveTextContent('Damage')
+    expect(reports).toHaveTextContent('Cracked bathroom tile')
+    expect(reports).toHaveTextContent('1 photo or video above')
+
+    const supplies = within(drawer).getByRole('region', { name: /Low supplies/ })
+    expect(supplies).toHaveTextContent('1 to restock')
+    expect(within(supplies).getAllByRole('button', { name: 'Mark restocked' })).toHaveLength(1)
+    expect(supplies).toHaveTextContent(/Restocked/)
+
+    await userEvent.click(within(supplies).getByRole('button', { name: 'Mark restocked' }))
+    await waitFor(() => expect(api.callsTo('POST', 'operations/supply-flags/sf_1/resolve')).toHaveLength(1))
   })
 
   it('reassigns in one click, shows it at once, and puts it back when the server refuses', async () => {

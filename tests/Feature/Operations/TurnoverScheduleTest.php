@@ -10,6 +10,8 @@ use App\Domain\Operations\Enums\TurnoverState;
 use App\Domain\Operations\Models\Task;
 use App\Domain\Operations\Models\TaskComment;
 use App\Domain\Operations\Models\TaskPhoto;
+use App\Domain\Operations\Models\TurnoverReport;
+use App\Domain\Operations\Models\TurnoverSupplyFlag;
 use App\Domain\Operations\Services\TaskService;
 use App\Domain\Operations\Support\TurnoverStateFilter;
 use App\Domain\Organization\Models\Organization;
@@ -366,6 +368,65 @@ class TurnoverScheduleTest extends TestCase
         $this->assertTrue($detail['can']['reassign']);
         $this->assertTrue($detail['can']['clear_issue']);
         $this->assertFalse($detail['can']['reclean']);
+    }
+
+    public function test_the_detail_shows_what_the_cleaner_reported_and_the_supplies_they_flagged(): void
+    {
+        $property = $this->propertyIn($this->organization, 'Europe/Lisbon', ['name' => 'Alfama Loft']);
+        $task = $this->turnoverFor($this->stay($property, '2026-12-08', '2026-12-12'));
+        $this->tasks->assign($task, $this->rita->getKey());
+
+        $report = TurnoverReport::query()->create([
+            'organization_id' => $task->organization_id,
+            'task_id' => $task->getKey(),
+            'property_id' => $property->getKey(),
+            'kind' => TurnoverReport::DAMAGE,
+            'severity' => 'moderate',
+            'summary' => 'Cracked bathroom tile',
+            'details' => 'By the shower, about a hand wide.',
+            'reported_by_id' => $this->rita->getKey(),
+        ]);
+        $evidence = $this->photoOn($task, ['stage' => 'damage', 'turnover_report_id' => $report->getKey()]);
+        TurnoverSupplyFlag::query()->create([
+            'organization_id' => $task->organization_id,
+            'task_id' => $task->getKey(),
+            'property_id' => $property->getKey(),
+            'item' => 'toilet_paper',
+            'flagged_by_id' => $this->rita->getKey(),
+        ]);
+        TurnoverSupplyFlag::query()->create([
+            'organization_id' => $task->organization_id,
+            'task_id' => $task->getKey(),
+            'property_id' => $property->getKey(),
+            'item' => 'coffee',
+            'flagged_by_id' => $this->rita->getKey(),
+            'resolved_at' => now(),
+            'resolved_by_id' => $this->manager->getKey(),
+        ]);
+
+        $detail = $this->actingAsUser($this->manager, $this->organization)
+            ->getJson('/api/v1/operations/turnovers/schedule/'.$task->getKey())
+            ->assertOk()
+            ->json('data');
+
+        $this->assertCount(1, $detail['cleaner_reports']);
+        $this->assertSame([
+            'id' => $report->getKey(),
+            'kind' => 'damage',
+            'severity' => 'moderate',
+            'summary' => 'Cracked bathroom tile',
+            'details' => 'By the shower, about a hand wide.',
+            'by' => 'Rita Moss',
+            'media_ids' => [$evidence->getKey()],
+        ], array_diff_key($detail['cleaner_reports'][0], ['created_at' => true, 'kind_label' => true]));
+        $this->assertSame('Damage', $detail['cleaner_reports'][0]['kind_label']);
+
+        $flags = collect($detail['supply_flags'])->keyBy('item');
+        $this->assertSame('Rita Moss', $flags['toilet_paper']['by']);
+        $this->assertNull($flags['toilet_paper']['resolved_at']);
+        $this->assertNotNull($flags['coffee']['resolved_at']);
+        $this->assertSame(1, $detail['supplies_open']);
+        $this->assertTrue($detail['can']['resolve_supplies']);
     }
 
     public function test_the_number_of_queries_does_not_grow_with_the_turnovers(): void

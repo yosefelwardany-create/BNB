@@ -847,3 +847,22 @@
   .th-card,
   .th-row { transition: none; }
 }
+
+/* What the cleaner sent from the portal: supplies to restock and reports. */
+.th-drawer__heading .chip { margin-left: 6px; font-weight: 500; }
+.th-drawer__heading > svg { vertical-align: -2px; margin-right: 4px; }
+.th-supplies { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.th-supply {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.th-supply p { margin: 2px 0 0; }
+.th-supply--done { opacity: 0.65; }
+.th-report__kind { margin-right: 4px; }
+.th-report--damage { border-left: 3px solid var(--rose); padding-left: 8px; }
+.th-report--issue { border-left: 3px solid var(--amber); padding-left: 8px; }

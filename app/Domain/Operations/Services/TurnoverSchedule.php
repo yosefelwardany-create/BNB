@@ -13,6 +13,8 @@ use App\Domain\Operations\Models\TaskChecklistItem;
 use App\Domain\Operations\Models\TaskComment;
 use App\Domain\Operations\Models\TaskMediaConversion;
 use App\Domain\Operations\Models\TaskPhoto;
+use App\Domain\Operations\Models\TurnoverReport;
+use App\Domain\Operations\Models\TurnoverSupplyFlag;
 use App\Domain\Operations\Support\NextArrivals;
 use App\Domain\Operations\Support\TurnoverStateFilter;
 use App\Domain\Organization\Models\Organization;
@@ -59,6 +61,13 @@ final class TurnoverSchedule
     private const MAX_ROWS = 1500;
 
     public const QUICK = ['unassigned', 'same_day', 'issues'];
+
+    /** How a cleaner's report reads to the host. */
+    private const REPORT_KINDS = [
+        TurnoverReport::ISSUE => 'Issue',
+        TurnoverReport::DAMAGE => 'Damage',
+        TurnoverReport::LEFT_BEHIND => 'Left behind',
+    ];
 
     public function __construct(private readonly AccessControl $access) {}
 
@@ -132,6 +141,21 @@ final class TurnoverSchedule
             ->with('user:id,first_name,last_name')
             ->orderBy('created_at')
             ->get();
+        // What the cleaner sent from their portal: issue, damage and
+        // left-behind reports (their media is in $media too) and supplies
+        // running low. Shown to the host here, not only in their own lists.
+        $cleanerReports = TurnoverReport::query()
+            ->where('task_id', $loaded->getKey())
+            ->with('reportedBy:id,first_name,last_name')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+        $supplies = TurnoverSupplyFlag::query()
+            ->where('task_id', $loaded->getKey())
+            ->with('flaggedBy:id,first_name,last_name')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
 
         $allows = fn (string $permission): bool => $this->access->allows($user, $permission, $organization);
         $state = $loaded->turnoverState();
@@ -147,6 +171,27 @@ final class TurnoverSchedule
                 'author' => $comment->user?->fullName(),
                 'created_at' => $comment->created_at?->toIso8601String(),
             ])->values()->all(),
+            'cleaner_reports' => $cleanerReports->map(fn (TurnoverReport $report): array => [
+                'id' => $report->getKey(),
+                'kind' => $report->kind,
+                'kind_label' => self::REPORT_KINDS[$report->kind] ?? ucfirst(str_replace('_', ' ', (string) $report->kind)),
+                'severity' => $report->severity,
+                'summary' => $report->summary,
+                'details' => $report->details,
+                'by' => $report->reportedBy?->fullName(),
+                'media_ids' => $media->where('turnover_report_id', $report->getKey())->modelKeys(),
+                'created_at' => $report->created_at?->toIso8601String(),
+            ])->values()->all(),
+            'supply_flags' => $supplies->map(fn (TurnoverSupplyFlag $flag): array => [
+                'id' => $flag->getKey(),
+                'item' => $flag->item,
+                'label' => $flag->label(),
+                'note' => $flag->note,
+                'by' => $flag->flaggedBy?->fullName(),
+                'created_at' => $flag->created_at?->toIso8601String(),
+                'resolved_at' => $flag->resolved_at?->toIso8601String(),
+            ])->values()->all(),
+            'supplies_open' => $supplies->filter(fn (TurnoverSupplyFlag $flag): bool => $flag->isOpen())->count(),
             'resolved_issues' => array_values((array) ($loaded->metadata['resolved_issues'] ?? [])),
             'ready' => UnitReadiness::readyInfo($loaded),
             'blocked_reason' => $loaded->status === TaskStatus::Blocked ? $loaded->blocked_reason : null,
@@ -161,6 +206,8 @@ final class TurnoverSchedule
                 'clear_issue' => $this->access->allowsAny($user, ['tasks.update', 'tasks.assign'], $organization) && $state === TurnoverState::IssueFlagged,
                 'create_ticket' => $allows('tasks.create'),
                 'create_claim' => $allows('reservations.update') && $reservation !== null,
+                // The same rule as POST operations/supply-flags/{flag}/resolve.
+                'resolve_supplies' => $allows('tasks.view'),
             ],
         ];
     }

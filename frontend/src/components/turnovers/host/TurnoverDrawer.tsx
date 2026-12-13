@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, CircleMinus, CircleX, Circle, RotateCcw, TriangleAlert, X } from 'lucide-react'
+import { CircleCheck, CircleMinus, CircleX, Circle, PackageOpen, RotateCcw, TriangleAlert, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import {
   clearIssue,
   refreshSchedule,
   requestReclean,
+  resolveSupplyFlag,
   turnoverDetailQuery,
   type ChecklistRoom,
   type ChecklistStep,
@@ -244,13 +245,35 @@ function DrawerBody({
         <MediaGallery turnover={turnover} />
       </section>
 
+      <SuppliesSection turnover={turnover} />
+
       <section className="th-drawer__section" aria-labelledby={`reports-${turnover.id}`}>
         <h3 id={`reports-${turnover.id}`} className="th-drawer__heading">
           Reports
         </h3>
-        {turnover.reports.length === 0 ? (
+        {turnover.cleaner_reports.length > 0 && (
+          <ul className="th-reports" aria-label="Sent by the cleaner">
+            {turnover.cleaner_reports.map((report) => (
+              <li key={report.id} className={`th-report th-report--${report.kind}`}>
+                <p className="th-report__body">
+                  <span className="chip chip--amber th-report__kind">{report.kind_label}</span>
+                  {report.severity !== null && <span className="small muted"> {report.severity}</span>}{' '}
+                  <strong>{report.summary}</strong>
+                </p>
+                {report.details !== null && report.details !== '' && <p className="small">{report.details}</p>}
+                <p className="small muted">
+                  {report.by ?? 'The cleaner'}
+                  {report.created_at !== null && ` · ${formatMoment(report.created_at, { timeZone: zone })}`}
+                  {report.media_ids.length > 0 &&
+                    ` · ${report.media_ids.length} ${report.media_ids.length === 1 ? 'photo or video' : 'photos or videos'} above`}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+        {turnover.reports.length === 0 && turnover.cleaner_reports.length === 0 ? (
           <p className="small muted th-empty-line">No reports yet.</p>
-        ) : (
+        ) : turnover.reports.length === 0 ? null : (
           <ul className="th-reports">
             {turnover.reports.map((report) => (
               <li key={report.id} className="th-report">
@@ -299,6 +322,56 @@ function StepIcon({ status }: { status: ChecklistStep['status'] }) {
   if (status === 'skipped') return <CircleMinus size={16} className="th-step__icon" aria-label="Skipped" />
 
   return <Circle size={16} className="th-step__icon" aria-label="Not done yet" />
+}
+
+/** Supplies the cleaner said are running low, each marked restocked once done. */
+function SuppliesSection({ turnover }: { turnover: TurnoverDetail }) {
+  const queryClient = useQueryClient()
+  const resolve = useMutation({
+    mutationFn: (flagId: string) => resolveSupplyFlag(flagId),
+    onSuccess: () => {
+      toast('Marked restocked')
+      void queryClient.invalidateQueries({ queryKey: turnoverDetailQuery(turnover.id).queryKey })
+      void refreshSchedule(queryClient)
+    },
+    onError: (error) => toast('It was not marked restocked', { tone: 'error', body: error instanceof ApiError ? error.message : undefined }),
+  })
+
+  if (turnover.supply_flags.length === 0) return null
+
+  return (
+    <section className="th-drawer__section" aria-labelledby={`supplies-${turnover.id}`}>
+      <h3 id={`supplies-${turnover.id}`} className="th-drawer__heading">
+        <PackageOpen size={15} aria-hidden /> Low supplies
+        {turnover.supplies_open > 0 && <span className="chip chip--amber">{turnover.supplies_open} to restock</span>}
+      </h3>
+      <ul className="th-supplies">
+        {turnover.supply_flags.map((flag) => (
+          <li key={flag.id} className={flag.resolved_at === null ? 'th-supply' : 'th-supply th-supply--done'}>
+            <div>
+              <strong>{flag.label}</strong>
+              {flag.note !== null && flag.note !== '' && <span className="small"> — {flag.note}</span>}
+              <p className="small muted">
+                {flag.resolved_at === null
+                  ? `${flag.by ?? 'The cleaner'}${flag.created_at !== null ? ` · ${formatMoment(flag.created_at, { timeZone: turnover.timezone })}` : ''}`
+                  : `Restocked ${formatMoment(flag.resolved_at, { timeZone: turnover.timezone })}`}
+              </p>
+            </div>
+            {flag.resolved_at === null && turnover.can.resolve_supplies && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={resolve.isPending && resolve.variables === flag.id}
+                onClick={() => resolve.mutate(flag.id)}
+              >
+                Mark restocked
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 function IssueBlock({ turnover }: { turnover: TurnoverDetail }) {
