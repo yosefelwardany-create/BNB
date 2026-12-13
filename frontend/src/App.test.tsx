@@ -99,6 +99,28 @@ describe('routing', () => {
     expect(await screen.findByRole('link', { name: 'Accounts' })).toBeInTheDocument()
   })
 
+  it('sends a cleaner who types another address back to their turnovers', async () => {
+    const portal = {
+      data: [],
+      meta: {
+        today: '2026-12-13',
+        timezone: 'America/Toronto',
+        cleaner: { id: 'usr_rita', name: 'Rita Moss', first_name: 'Rita' },
+        preview: null,
+        supplies: [],
+        limits: { image_max_mb: 15, video_max_mb: 100, video_max_seconds: 120 },
+        photos_notice: null,
+      },
+    }
+    stub({ permissions: ['tasks.view_own', 'tasks.update', 'tasks.complete'], is_platform_admin: false }, { 'GET cleaner/turnovers': { body: portal } })
+
+    renderWithProviders(<App />, { route: '/inbox' })
+
+    // The inbox is not theirs: they land on their own portal, with no inbox frame.
+    expect(await screen.findByRole('heading', { level: 1, name: /Rita/ }, { timeout: 5_000 })).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText(/Search guests/)).not.toBeInTheDocument()
+  })
+
   it('does not leave a signed-in user on the sign-in screen', async () => {
     stub({ permissions: [] })
 
