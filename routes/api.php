@@ -137,6 +137,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         require __DIR__.'/api/inbox-tools.php';
         require __DIR__.'/api/turnovers.php';
         require __DIR__.'/api/turnover-schedule.php';
+        require __DIR__.'/api/cleaner-portal.php';
         require __DIR__.'/api/attachment-insights.php';
         require __DIR__.'/api/guest-context.php';
     });

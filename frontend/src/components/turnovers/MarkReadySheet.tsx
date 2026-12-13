@@ -3,15 +3,24 @@ import { createPortal } from 'react-dom'
 import { useMutation } from '@tanstack/react-query'
 import { Camera, CircleCheck, ImagePlus, RotateCcw, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
+import type { MediaLimits } from '@/api/cleaner'
 import {
   markUnitReady,
+  type DraftPhoto,
   type MarkReadyResponse,
   type ReadyDraft,
   type Turnover,
   type TurnoverTask,
 } from '@/api/turnovers'
+import { DEFAULT_LIMITS, kindOf, MEDIA_ACCEPT, mediaProblem, readVideo } from '@/components/cleaner/media'
 import { downscalePhoto } from '@/components/turnovers/downscale'
 import { forgetPreview, previewOf, type DraftUpdate } from '@/components/turnovers/draft'
+
+/** Where the clean is, as the sheet's heading names it. */
+type ReadyPlace = { property: Pick<Turnover['property'], 'name'>; unit: { name: string } | null }
+
+/** What the sheet needs of the clean. */
+type ReadyTask = Pick<TurnoverTask, 'id' | 'reference' | 'checklist' | 'checklist_items'>
 
 /**
  * "Mark unit ready": photos first, then confirm.
@@ -26,8 +35,12 @@ import { forgetPreview, previewOf, type DraftUpdate } from '@/components/turnove
  * again, and the server answers a repeat with what it already recorded.
  *
  * Nothing here reaches the guest. Staff are told in Habitat.
+ *
+ * The cleaner portal (round 9) opens the same sheet with `allowVideo`: a
+ * walkthrough video counts as proof, photos and videos already taken during
+ * the clean count too (`proofOnFile`), and `submit` sends them its own way.
  */
-export function MarkReadySheet({
+export function MarkReadySheet<R extends { already_ready: boolean } = MarkReadyResponse>({
   turnover,
   task,
   draft,
@@ -35,21 +48,33 @@ export function MarkReadySheet({
   photosNotice,
   onClose,
   onDone,
+  allowVideo = false,
+  limits = DEFAULT_LIMITS,
+  proofOnFile = 0,
+  submit: send,
 }: {
-  turnover: Turnover
-  task: TurnoverTask
+  turnover: ReadyPlace
+  task: ReadyTask
   draft: ReadyDraft
   onDraftChange: DraftUpdate
   photosNotice: string | null
   onClose: () => void
-  onDone: (result: MarkReadyResponse) => void
+  onDone: (result: R) => void
+  /** Videos as well as photos (the cleaner portal). */
+  allowVideo?: boolean
+  limits?: MediaLimits
+  /** Photos and videos of the finished unit already on the clean. */
+  proofOnFile?: number
+  /** How the draft is sent; round 8's ready endpoint when absent. */
+  submit?: (draft: ReadyDraft) => Promise<R>
 }) {
   const titleId = useId()
   const [preparing, setPreparing] = useState(0)
+  const [refused, setRefused] = useState<string[]>([])
   const takeInput = useRef<HTMLInputElement>(null)
 
   const submit = useMutation({
-    mutationFn: () => markUnitReady(task.id, draft),
+    mutationFn: () => (send !== undefined ? send(draft) : (markUnitReady(task.id, draft) as unknown as Promise<R>)),
     onSuccess: onDone,
   })
 
@@ -72,9 +97,32 @@ export function MarkReadySheet({
 
     setPreparing((count) => count + files.length)
     try {
-      const small = await Promise.all(files.map((file) => downscalePhoto(file)))
-      const chosen = small.map((file) => ({ file, preview: previewOf(file) }))
-      onDraftChange((current) => ({ ...current, photos: [...current.photos, ...chosen] }))
+      if (!allowVideo) {
+        const small = await Promise.all(files.map((file) => downscalePhoto(file)))
+        const chosen = small.map((file) => ({ file, preview: previewOf(file) }))
+        onDraftChange((current) => ({ ...current, photos: [...current.photos, ...chosen] }))
+        return
+      }
+
+      const problems: string[] = []
+      const chosen: DraftPhoto[] = []
+
+      for (const file of files) {
+        const kind = kindOf(file)
+        const facts = kind === 'video' ? await readVideo(file) : { duration: null, poster: null }
+        const problem = mediaProblem(file, limits, { duration: facts.duration })
+
+        if (problem !== null) {
+          problems.push(`${file.name}: ${problem}`)
+          continue
+        }
+
+        const ready = kind === 'image' ? await downscalePhoto(file) : file
+        chosen.push({ file: ready, preview: previewOf(ready), kind: kind ?? 'image', duration: facts.duration, poster: facts.poster })
+      }
+
+      setRefused(problems)
+      if (chosen.length > 0) onDraftChange((current) => ({ ...current, photos: [...current.photos, ...chosen] }))
     } finally {
       setPreparing((count) => count - files.length)
     }
@@ -116,9 +164,10 @@ export function MarkReadySheet({
     (item) => !draft.ticked.includes(item.id) || (item.requires_photo && draft.itemPhotos[item.id] === undefined),
   )
 
+  const noun = allowVideo ? 'photo or video' : 'photo'
   const why =
-    draft.photos.length === 0
-      ? 'Add at least one photo of the finished unit to confirm.'
+    draft.photos.length === 0 && proofOnFile === 0
+      ? `Add at least one ${noun} of the finished unit to confirm.`
       : unticked.length > 0
         ? `Tick every checklist item to confirm (${unticked.length} left).`
         : preparing > 0
@@ -152,17 +201,21 @@ export function MarkReadySheet({
 
         <div className="dialog__body ready-sheet__body">
           <section className="ready-sheet__section" aria-label="Photos">
-            <p className="ready-sheet__lede">At least one photo of the finished unit. The team sees them on the task.</p>
+            <p className="ready-sheet__lede">
+              At least one {noun} of the finished unit. The team sees them on the task.
+              {proofOnFile > 0 &&
+                ` ${proofOnFile} already taken during the clean ${proofOnFile === 1 ? 'counts' : 'count'}: add more, or confirm.`}
+            </p>
 
             <div className="ready-sheet__pickers">
               <label className="btn btn--secondary ready-sheet__pick">
                 <Camera size={16} aria-hidden />
-                <span>Take photos</span>
+                <span>{allowVideo ? 'Take a photo or video' : 'Take photos'}</span>
                 <input
                   ref={takeInput}
                   className="ready-sheet__file"
                   type="file"
-                  accept="image/*"
+                  accept={allowVideo ? MEDIA_ACCEPT : 'image/*'}
                   capture="environment"
                   multiple
                   onChange={(event) => void addPhotos(event)}
@@ -175,7 +228,7 @@ export function MarkReadySheet({
                 <input
                   className="ready-sheet__file"
                   type="file"
-                  accept="image/*"
+                  accept={allowVideo ? MEDIA_ACCEPT : 'image/*'}
                   multiple
                   onChange={(event) => void addPhotos(event)}
                   disabled={submit.isPending}
@@ -184,18 +237,27 @@ export function MarkReadySheet({
             </div>
 
             {count > 0 && (
-              <ul className="ready-sheet__previews" aria-label={`${count} photo${count === 1 ? '' : 's'} chosen`}>
+              <ul className="ready-sheet__previews" aria-label={`${count} ${allowVideo ? 'file' : 'photo'}${count === 1 ? '' : 's'} chosen`}>
                 {draft.photos.map((photo, index) => (
                   <li key={photo.preview ?? `${photo.file.name}-${index}`} className="ready-sheet__preview">
                     {photo.preview === null ? (
                       <span className="ready-sheet__thumb ready-sheet__thumb--name">{photo.file.name}</span>
+                    ) : photo.kind === 'video' ? (
+                      <video
+                        className="ready-sheet__thumb"
+                        src={photo.preview}
+                        preload="metadata"
+                        muted
+                        playsInline
+                        aria-label={`Video ${index + 1}`}
+                      />
                     ) : (
                       <img className="ready-sheet__thumb" src={photo.preview} alt={`Photo ${index + 1}`} />
                     )}
                     <button
                       type="button"
                       className="ready-sheet__remove"
-                      aria-label={`Remove photo ${index + 1}`}
+                      aria-label={`Remove ${photo.kind === 'video' ? 'video' : 'photo'} ${index + 1}`}
                       onClick={() => removePhoto(index)}
                       disabled={submit.isPending}
                     >
@@ -207,8 +269,15 @@ export function MarkReadySheet({
             )}
             {preparing > 0 && (
               <p className="small muted" role="status">
-                Preparing {preparing} photo{preparing === 1 ? '' : 's'}…
+                Preparing {preparing} {allowVideo ? 'file' : 'photo'}{preparing === 1 ? '' : 's'}…
               </p>
+            )}
+            {refused.length > 0 && (
+              <ul className="notice notice--error small ready-sheet__blockers" role="alert">
+                {refused.map((problem) => (
+                  <li key={problem}>{problem}</li>
+                ))}
+              </ul>
             )}
           </section>
 

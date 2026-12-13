@@ -9,11 +9,13 @@ use App\Domain\Operations\Models\TaskChecklistItem;
 use App\Domain\Operations\Models\TaskPhoto;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TaskPhotoResource;
+use App\Support\Storage\ByteRangeFiles;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Photographic evidence attached to a task.
@@ -75,7 +77,12 @@ class TaskPhotoController extends Controller
      * driver in development, for one — so that the storage path never has to
      * be exposed and the tenant check still applies to every read.
      */
-    public function show(TaskPhoto $photo): StreamedResponse
+    /**
+     * The photo or video itself (`?poster=1`: a video's still), with its
+     * stored type and in byte ranges, so a video plays and seeks in every
+     * browser.
+     */
+    public function show(Request $request, TaskPhoto $photo): Response
     {
         $task = $photo->task;
 
@@ -84,10 +91,14 @@ class TaskPhotoController extends Controller
         $this->authorize('view', $task);
 
         $disk = Storage::disk($photo->disk);
+        $poster = $request->boolean('poster');
+        $path = $poster ? $photo->poster_path : $photo->path;
 
-        abort_unless($disk->exists($photo->path), 404);
+        abort_unless(is_string($path) && $path !== '' && $disk instanceof FilesystemAdapter && $disk->exists($path), 404);
 
-        return $disk->response($photo->path);
+        return ByteRangeFiles::respond($disk, $request, $path, [
+            'Cache-Control' => 'private, max-age=300',
+        ], $poster ? null : ($photo->mime_type ?: null));
     }
 
     public function destroy(Task $task, TaskPhoto $photo): JsonResponse

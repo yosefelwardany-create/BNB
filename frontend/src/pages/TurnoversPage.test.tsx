@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { MarkReadyResponse, Turnover, TurnoversResponse } from '@/api/turnovers'
-import { TurnoversPage } from '@/pages/TurnoversPage'
+import { TodayTurnovers } from '@/pages/turnovers/TodayTurnovers'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
 import { stubApi } from '@/test/server'
@@ -10,6 +10,12 @@ import { stubApi } from '@/test/server'
 /**
  * Today's turnovers, as a cleaner holds it: a phone, one column, and a
  * button that will not say "ready" without a photo.
+ *
+ * Round 9 gave cleaners their own portal at /turnovers (see
+ * pages/turnovers/CleanerPortal.test.tsx); this screen is the host's Today
+ * tab now, and the same screen still serves somebody who sees only their own
+ * cleans. So it is rendered directly here, with the same cleaner's
+ * permissions as before.
  *
  * Invented places and people throughout.
  */
@@ -141,7 +147,7 @@ function setUp(routes: Parameters<typeof stubApi>[0] = {}, cards = [turnover()])
 describe("Today's turnovers", () => {
   it('draws a card per turnover on a phone, with every heads-up a cleaner needs', async () => {
     setUp()
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers' })
 
     const cards = await screen.findAllByTestId('turnover-card')
     expect(cards).toHaveLength(1)
@@ -168,7 +174,7 @@ describe("Today's turnovers", () => {
 
   it('switches between yesterday, today and tomorrow', async () => {
     const api = setUp()
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers' })
 
     await screen.findAllByTestId('turnover-card')
     expect(api.callsTo('GET', 'operations/turnovers')[0]?.query.get('offset')).toBe('0')
@@ -184,7 +190,7 @@ describe("Today's turnovers", () => {
 
   it('opens a named date from a notification and draws out the clean it is about', async () => {
     const api = setUp()
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers?date=2026-12-12&task=tsk_1' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers?date=2026-12-12&task=tsk_1' })
 
     const [card] = await screen.findAllByTestId('turnover-card')
     expect(card).toBeDefined()
@@ -196,14 +202,14 @@ describe("Today's turnovers", () => {
 
   it('says plainly when nothing has been given to this cleaner', async () => {
     setUp({}, [])
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers' })
 
     expect(await screen.findByText('No clean on this day has been given to you.')).toBeInTheDocument()
   })
 
   it('will not confirm "ready" until there is a photo', async () => {
     const api = setUp({ 'POST operations/turnovers/tsk_1/ready': { body: READY } })
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers' })
 
     await userEvent.click(await screen.findByRole('button', { name: 'Mark unit ready' }))
     const sheet = await screen.findByRole('dialog', { name: 'Mark unit ready' })
@@ -238,7 +244,7 @@ describe("Today's turnovers", () => {
         return attempts === 1 ? Promise.reject(new TypeError('Failed to fetch')) : { body: READY }
       },
     })
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers' })
 
     await userEvent.click(await screen.findByRole('button', { name: 'Mark unit ready' }))
     const sheet = await screen.findByRole('dialog', { name: 'Mark unit ready' })
@@ -261,7 +267,7 @@ describe("Today's turnovers", () => {
 
   it('keeps the photos when the sheet is closed and opened again', async () => {
     setUp()
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers' })
 
     await userEvent.click(await screen.findByRole('button', { name: 'Mark unit ready' }))
     let sheet = await screen.findByRole('dialog', { name: 'Mark unit ready' })
@@ -284,7 +290,7 @@ describe("Today's turnovers", () => {
         },
       },
     })
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers' })
 
     await userEvent.click(await screen.findByRole('button', { name: 'Mark unit ready' }))
     const sheet = await screen.findByRole('dialog', { name: 'Mark unit ready' })
@@ -312,7 +318,7 @@ describe("Today's turnovers", () => {
         },
       }),
     ])
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers' })
 
     await userEvent.click(await screen.findByRole('button', { name: 'Mark unit ready' }))
     const sheet = await screen.findByRole('dialog', { name: 'Mark unit ready' })
@@ -343,7 +349,7 @@ describe("Today's turnovers", () => {
         },
       }),
     ])
-    renderWithProviders(<TurnoversPage />, { route: '/turnovers' })
+    renderWithProviders(<TodayTurnovers />, { route: '/turnovers' })
 
     expect(await screen.findByText(/Ready at 13:40 by Rita Moss · 2 photos/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mark unit ready' })).not.toBeInTheDocument()
