@@ -226,6 +226,53 @@ class Conversation extends BaseModel
         return $query->where('assigned_to_id', $userId);
     }
 
+    /**
+     * "Currently hosting": threads whose booking is staying right now.
+     *
+     * The same rule as Reservation::inHouseOn and the dashboard's "staying
+     * tonight": confirmed or checked in, arrived on or before today and leaving
+     * after it. Cancelled, checked-out and future bookings, and inquiries, are
+     * not. A guest on their check-out day has left, as everywhere else in
+     * Habitat.
+     *
+     * "Today" is the property's own day (Property::localNow), so a guest in
+     * Lisbon and one in Bogotá are each judged on their own calendar. The
+     * properties' timezones are grouped by the date it is there now, which is
+     * one or two dates in practice, so the query stays a handful of ranges. A
+     * property whose timezone is not one PHP knows is read on `$fallbackZone`.
+     */
+    public function scopeCurrentlyHosting(Builder $query, ?\DateTimeInterface $now = null, string $fallbackZone = 'UTC'): Builder
+    {
+        $now = CarbonImmutable::instance($now ?? CarbonImmutable::now());
+        $known = array_flip(timezone_identifiers_list());
+        $fallbackZone = isset($known[$fallbackZone]) ? $fallbackZone : 'UTC';
+
+        /** @var array<string, list<string>> $zonesByDate */
+        $zonesByDate = [];
+
+        foreach (Property::query()->whereNotNull('timezone')->distinct()->pluck('timezone') as $zone) {
+            $zone = (string) $zone;
+            $date = $now->setTimezone(isset($known[$zone]) ? $zone : $fallbackZone)->toDateString();
+            $zonesByDate[$date][] = $zone;
+        }
+
+        // No property at all: nothing can be staying anywhere.
+        if ($zonesByDate === []) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->whereHas('reservation', fn (Builder $booking) => $booking
+            ->whereIn('status', [ReservationStatus::Confirmed->value, ReservationStatus::CheckedIn->value])
+            ->where(function (Builder $stays) use ($zonesByDate): void {
+                foreach ($zonesByDate as $date => $zones) {
+                    $stays->orWhere(fn (Builder $stay) => $stay
+                        ->where('check_in_date', '<=', $date)
+                        ->where('check_out_date', '>', $date)
+                        ->whereHas('property', fn (Builder $property) => $property->whereIn('timezone', $zones)));
+                }
+            }));
+    }
+
     // ------------------------------------------------------------------
     // Behaviour
     // ------------------------------------------------------------------

@@ -93,13 +93,15 @@ export interface InboxView {
   from: string
   to: string
   search: string
+  /** "Currently hosting": only guests staying right now. Combines with every filter. */
+  hosting: boolean
 }
 
 export const INBOX_PAGE_SIZE = 30
 
 /** The inbox as it opens from the sidebar: every chat, the remembered sort. */
 export function defaultInboxView(): InboxView {
-  return { filter: 'all', sort: rememberedInboxSort(), property: '', from: '', to: '', search: '' }
+  return { filter: 'all', sort: rememberedInboxSort(), property: '', from: '', to: '', search: '', hosting: false }
 }
 
 /** A page at a time: the whole history of every chat is not one request. */
@@ -116,6 +118,7 @@ export const conversationsQuery = (view: InboxView) =>
         ...(view.property !== '' ? { property_id: view.property } : {}),
         ...(view.from !== '' ? { from: view.from } : {}),
         ...(view.to !== '' ? { to: view.to } : {}),
+        ...(view.hosting ? { hosting: 1 } : {}),
       }),
     initialPageParam: 1,
     getNextPageParam: (last) =>

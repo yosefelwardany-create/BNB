@@ -88,6 +88,34 @@ describe('inbox views', () => {
     )
   })
 
+  it('narrows any view to the guests staying now with "Currently hosting"', async () => {
+    const api = renderInbox()
+    const user = userEvent.setup()
+
+    await screen.findByText('Your keys are in the lockbox by the door.')
+    expect(api.callsTo('GET', 'conversations')[0]?.query.has('hosting')).toBe(false)
+
+    const hosting = screen.getByRole('button', { name: /Currently hosting/ })
+    expect(hosting).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(hosting)
+    await waitFor(() => expect(api.callsTo('GET', 'conversations').at(-1)?.query.get('hosting')).toBe('1'))
+    expect(screen.getByRole('button', { name: /Currently hosting/ })).toHaveAttribute('aria-pressed', 'true')
+
+    // It stacks with a view rather than replacing it.
+    await user.click(screen.getByRole('button', { name: /^Unread/ }))
+    await waitFor(() => {
+      const last = api.callsTo('GET', 'conversations').at(-1)
+      expect(last?.query.get('filter')).toBe('unread')
+      expect(last?.query.get('hosting')).toBe('1')
+    })
+
+    // And off again.
+    await user.click(screen.getByRole('button', { name: /Currently hosting/ }))
+    await waitFor(() => expect(api.callsTo('GET', 'conversations').at(-1)?.query.has('hosting')).toBe(false))
+    expect(api.callsTo('GET', 'conversations').at(-1)?.query.get('filter')).toBe('unread')
+  })
+
   it('shows the count of chats the agent handed over beside its filter', async () => {
     renderInbox()
 

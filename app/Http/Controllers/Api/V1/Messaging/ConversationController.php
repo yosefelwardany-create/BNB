@@ -113,6 +113,14 @@ class ConversationController extends Controller
         // UTC for the query: a bound time is written without its zone.
         $zone = $this->organizationTimezone();
 
+        // "Currently hosting": only guests staying right now, on each
+        // property's own day. A narrowing rather than a view, so it combines
+        // with any filter above (unread, needs reply, a topic), the property,
+        // the days and the search.
+        if ($request->boolean('hosting')) {
+            $query->currentlyHosting(now(), $zone);
+        }
+
         if ($request->filled('from')) {
             $query->where('last_message_at', '>=', CarbonImmutable::parse($request->string('from')->toString(), $zone)->startOfDay()->utc());
         }
