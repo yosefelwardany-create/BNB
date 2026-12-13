@@ -6,6 +6,8 @@ import { AppLayout } from '@/components/AppLayout'
 import { NewBadge } from '@/components/NewBadge'
 import { SuggestListingButton } from '@/components/inbox/SuggestListing'
 import { LogChangeRequest } from '@/components/changeRequests/LogChangeRequest'
+import { ViewAsCleaner } from '@/components/turnovers/host/ViewAsCleaner'
+import { TurnoversTabs } from '@/pages/turnovers/TurnoversTabs'
 import { isFresh, NEW_FOR_DAYS, resetSeenFeatures } from '@/lib/newFeatures'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
@@ -208,6 +210,31 @@ describe('New labels', () => {
 
     expect(screen.getByRole('link', { name: 'Turnovers' })).toBeInTheDocument()
     await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['turnovers-platform'] } }]))
+  })
+
+  it('marks the Cleaners tab on Turnovers until it is opened', async () => {
+    const user = userEvent.setup()
+    const seen = ['pinned-nav']
+    const server = stubApi({
+      'GET auth/me': { body: session({ permissions: ['tasks.view', 'users.view', 'tasks.assign'], user: userWho(seen) }) },
+      'PATCH auth/profile': { body: { data: userWho([...seen, 'cleaner-accounts']) } },
+    })
+    renderWithProviders(<TurnoversTabs />, { route: '/turnovers' })
+
+    await user.click(await screen.findByRole('link', { name: /^Cleaners\s*New$/ }))
+
+    expect(screen.getByRole('link', { name: 'Cleaners' })).toBeInTheDocument()
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['cleaner-accounts'] } }]))
+  })
+
+  it('marks "View as cleaner" until it is first used', async () => {
+    const user = userEvent.setup()
+    const server = renderBadge(<ViewAsCleaner />)
+    server.on('GET operations/cleaners/options', { body: { data: [] } })
+
+    await user.click(await screen.findByText(/^View as cleaner$/))
+
+    await waitFor(() => expect(sent(server)).toEqual([{ display: { seen_features: ['view-as-cleaner'] } }]))
   })
 
   it('marks "Log a change request" until it is first used', async () => {

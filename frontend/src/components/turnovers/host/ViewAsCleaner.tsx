@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { Eye } from 'lucide-react'
 import { cleanerOptionsQuery } from '@/api/turnoverSchedule'
+import { NewBadge } from '@/components/NewBadge'
 
 /**
  * "View as cleaner": the cleaner portal exactly as one of your cleaners sees
@@ -19,6 +20,7 @@ export function ViewAsCleaner() {
     <div className="th-viewas">
       <label className="th-viewas__label" htmlFor={id}>
         <Eye size={15} aria-hidden /> View as cleaner
+        <NewBadge feature="view-as-cleaner" />
       </label>
       <select
         id={id}

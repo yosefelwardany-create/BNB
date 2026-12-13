@@ -1,9 +1,11 @@
 import { NavLink } from 'react-router-dom'
+import { NewBadge } from '@/components/NewBadge'
 import { useAuth } from '@/lib/auth'
+import type { NewFeatureKey } from '@/lib/newFeatures'
 
-const TABS = [
+const TABS: { to: string; label: string; end: boolean; permissions: string[]; isNew?: NewFeatureKey }[] = [
   { to: '/turnovers', label: 'Schedule', end: true, permissions: ['tasks.view'] },
-  { to: '/turnovers/cleaners', label: 'Cleaners', end: false, permissions: ['users.view', 'tasks.assign'] },
+  { to: '/turnovers/cleaners', label: 'Cleaners', end: false, permissions: ['users.view', 'tasks.assign'], isNew: 'cleaner-accounts' },
   { to: '/turnovers/checklists', label: 'Checklists', end: false, permissions: ['checklists.manage'] },
 ]
 
@@ -27,6 +29,7 @@ export function TurnoversTabs() {
           className={({ isActive }) => `turnovers-tabs__tab${isActive ? ' turnovers-tabs__tab--active' : ''}`}
         >
           {tab.label}
+          {tab.isNew !== undefined && <NewBadge feature={tab.isNew} />}
         </NavLink>
       ))}
     </nav>
