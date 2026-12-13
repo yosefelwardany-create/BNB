@@ -16,7 +16,10 @@ class TaskAssigned extends AbstractDomainEvent
 {
     public const NAME = 'task.assigned';
 
-    public function __construct(public readonly Task $task)
+    /**
+     * @param  string|null  $previousAssigneeId  who held it before, so they can be told it moved
+     */
+    public function __construct(public readonly Task $task, public readonly ?string $previousAssigneeId = null)
     {
         parent::__construct();
     }
