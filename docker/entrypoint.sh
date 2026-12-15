@@ -62,6 +62,13 @@ if [ "$RUN_MIGRATIONS" = "true" ]; then
     # (clients:provision --reconcile-memberships) that is never run on boot.
     php artisan clients:provision
 
+    # Bookings confirmed on the channel but still shown as an inquiry: closed
+    # here from what is stored, with the conversation moved onto the booking,
+    # then every connection's open inquiries are re-read from the queue.
+    # Idempotent; a failure never stops the deploy.
+    php artisan reservations:sync-statuses --queue \
+        || echo "[habitat] the reservation status repair did not finish; the hourly run will retry." >&2
+
     # A sample client account (Juan Lopez, five properties in Bogotá) for the
     # live platform: no login, no channel connection, nothing sent to anyone.
     # Runs once; with the account already there it changes nothing. The sync

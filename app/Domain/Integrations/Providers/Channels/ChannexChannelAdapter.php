@@ -1551,6 +1551,30 @@ class ChannexChannelAdapter extends AbstractChannelAdapter implements Acknowledg
     }
 
     /**
+     * A booking revision read from Channex's revisions list, as the import
+     * would read it: never acknowledged, since it is not from the feed. Null
+     * when it cannot be read.
+     *
+     * @param  array<string, mixed>  $revision  flattened, as {@see bookingRevisions()} gives it
+     */
+    public function bookingFromRevision(array $revision): ?ChannelReservationPayload
+    {
+        return $this->reservation([self::FROM_LIST => true] + $revision);
+    }
+
+    /**
+     * A live-feed inquiry event, as {@see liveFeedEvent()} reads it, as the
+     * import reads inquiries. Null when it names no room and dates, or its
+     * stay is over.
+     *
+     * @param  array<string, mixed>  $event
+     */
+    public function inquiryFromEvent(array $event): ?ChannelReservationPayload
+    {
+        return $this->inquiry($event);
+    }
+
+    /**
      * The Channex booking a message thread belongs to, read from the thread
      * itself. Null when the thread names none or cannot be read.
      */

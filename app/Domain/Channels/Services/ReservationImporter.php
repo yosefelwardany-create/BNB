@@ -163,6 +163,14 @@ class ReservationImporter
             $account->forceFill(['last_imported_at' => now()])->save();
         }
 
+        // What the import left open that a booking here has answered is
+        // closed now. Local, and never fails the import.
+        try {
+            $counts['reconciled'] = app(ReservationStatusSync::class)->reconcile($account)['closed'];
+        } catch (\Throwable $e) {
+            Log::warning('Could not reconcile open inquiries after an import.', ['exception_type' => $e::class]);
+        }
+
         return $counts;
     }
 
@@ -394,6 +402,18 @@ class ReservationImporter
             return null;
         }
 
+        // The chat is the surest link: Airbnb writes the booking into the
+        // thread the guest asked in, and Channex names that thread on the
+        // booking's revision. Matched on dates and name alone, a guest who
+        // booked one night more than they asked about, or under a fuller name,
+        // left the inquiry behind as "Inquiry" with the whole chat on it, next
+        // to a booking with none.
+        $byThread = ReservationStatusSync::openEnquiryOfThread($account, self::threadOf($payload));
+
+        if ($byThread !== null) {
+            return $byThread;
+        }
+
         $candidates = Reservation::query()
             ->with('guest')
             ->where('channel_account_id', $account->getKey())
@@ -509,8 +529,10 @@ class ReservationImporter
             'language' => $payload->guestLanguage,
         ], static fn (mixed $v): bool => $v !== null && $v !== ''));
 
+        $askedAs = $inquiry?->status->value;
+
         $reservation = DB::transaction(function () use (
-            $account, $listing, $property, $payload, $checkIn, $checkOut, $guest, $conflict, $inquiry
+            $account, $listing, $property, $payload, $checkIn, $checkOut, $guest, $conflict, $inquiry, $askedAs
         ): Reservation {
             $organizationId = $account->organization_id;
 
@@ -560,6 +582,9 @@ class ReservationImporter
                     // one; the inbox reads it
                     // ({@see \App\Domain\Reservations\Services\CancellationStanding}).
                     'cancellation_policy' => ChannelCancellationPolicy::fromRevision($payload->raw),
+                    // The chat the booking was made in, so a later inquiry
+                    // event or message for it is known to be this booking's.
+                    'message_thread_id' => self::threadOf($payload) ?? ($inquiry?->source_metadata['message_thread_id'] ?? null),
                 ], static fn (mixed $value): bool => $value !== null),
                 'metadata' => array_filter([
                     'import_conflict' => $conflict,
@@ -567,6 +592,16 @@ class ReservationImporter
                     'inquiry' => $inquiry?->external_reservation_id,
                 ]) ?: null,
             ])->save();
+
+            if ($askedAs !== null && $askedAs !== $reservation->status->value) {
+                $reservation->statusChanges()->create([
+                    'organization_id' => $organizationId,
+                    'from_status' => $askedAs,
+                    'to_status' => $reservation->status->value,
+                    'actor_type' => 'system',
+                    'reason' => 'The guest booked on the channel; the inquiry became this booking.',
+                ]);
+            }
 
             $this->writeNights($reservation, $payload);
 
@@ -647,11 +682,28 @@ class ReservationImporter
             return ['result' => 'cancelled', 'reservation' => $reservation->fresh(), 'conflicted' => false];
         }
 
+        $thread = self::threadOf($payload);
+
+        if ($thread !== null && ($reservation->source_metadata['message_thread_id'] ?? null) !== $thread) {
+            $reservation->forceFill(['source_metadata' => array_merge($reservation->source_metadata ?? [], ['message_thread_id' => $thread])])->save();
+        }
+
         $checkIn = CarbonImmutable::parse($payload->checkIn);
         $checkOut = CarbonImmutable::parse($payload->checkOut);
 
+        // The channel's word on the booking's state, followed wherever it
+        // moves forward: an inquiry, a pre-approval or a request to book that
+        // the channel now calls confirmed is confirmed here too. Before, only
+        // a cancellation was ever carried over, so a request accepted on
+        // Airbnb stayed "Inquiry" or "Request" here for good. What happens at
+        // the door (checked in, checked out) is this platform's own, and a
+        // channel's "confirmed" never undoes it.
+        $promoted = $this->promote($reservation, $status);
+
         $datesChanged = ! $reservation->check_in_date->isSameDay($checkIn)
-            || ! $reservation->check_out_date->isSameDay($checkOut);
+            || ! $reservation->check_out_date->isSameDay($checkOut)
+            // An enquiry holds no nights; a booking it became needs them.
+            || ($promoted && $reservation->stayNights()->doesntExist());
 
         if (! $datesChanged) {
             // A redelivery of something we already have. Every OTA does this,
@@ -704,6 +756,41 @@ class ReservationImporter
             'reservation' => $reservation->fresh(),
             'conflicted' => $conflict !== null,
         ];
+    }
+
+    /**
+     * Move a reservation's status forward to what the channel now says, and
+     * write down that it moved. Only an open state (inquiry, pre-approved,
+     * request) is ever moved, and only to a booked one; true when it moved.
+     */
+    private function promote(Reservation $reservation, ReservationStatus $to): bool
+    {
+        $from = $reservation->status;
+
+        if (! in_array($from->value, ReservationStatusSync::OPEN, true) || $to !== ReservationStatus::Confirmed) {
+            return false;
+        }
+
+        $reservation->forceFill(['status' => $to->value])->save();
+        $reservation->statusChanges()->create([
+            'organization_id' => $reservation->organization_id,
+            'from_status' => $from->value,
+            'to_status' => $to->value,
+            'actor_type' => 'system',
+            'reason' => 'Source status synchronized from the channel: the booking is confirmed there.',
+        ]);
+
+        return true;
+    }
+
+    /**
+     * The channel's message thread a payload names, if it names one.
+     */
+    private static function threadOf(ChannelReservationPayload $payload): ?string
+    {
+        $thread = $payload->raw['message_thread_id'] ?? null;
+
+        return is_string($thread) && $thread !== '' ? $thread : null;
     }
 
     /**

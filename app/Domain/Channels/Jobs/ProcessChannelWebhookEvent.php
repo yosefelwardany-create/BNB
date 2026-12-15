@@ -8,6 +8,7 @@ use App\Domain\Channels\Models\ChannelWebhookEvent;
 use App\Domain\Channels\Services\AlterationRequests;
 use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Channels\Services\ReservationImporter;
+use App\Domain\Channels\Services\ReservationStatusSync;
 use App\Domain\Integrations\DataObjects\ChannelMessagePayload;
 use App\Domain\Integrations\Providers\Channels\ChannexChannelAdapter;
 use App\Domain\Integrations\Providers\Channels\HostexChannelAdapter;
@@ -21,6 +22,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -89,18 +91,25 @@ class ProcessChannelWebhookEvent implements ShouldQueue
 
             if ($account->channel === 'channex') {
                 $this->channex($event, $reservations);
-
-                return;
+            } else {
+                match (true) {
+                    str_contains($event->type, 'reservation') => $this->reservation($event, $reservations, $hostex),
+                    str_contains($event->type, 'message') => $this->message($event, $messages),
+                    default => $event->settle(
+                        ChannelWebhookEvent::IGNORED,
+                        sprintf('Nothing in this platform reacts to "%s" yet.', $event->type),
+                    ),
+                };
             }
 
-            match (true) {
-                str_contains($event->type, 'reservation') => $this->reservation($event, $reservations, $hostex),
-                str_contains($event->type, 'message') => $this->message($event, $messages),
-                default => $event->settle(
-                    ChannelWebhookEvent::IGNORED,
-                    sprintf('Nothing in this platform reacts to "%s" yet.', $event->type),
-                ),
-            };
+            // Every event re-checks the connection's open inquiries against
+            // the bookings it holds, so one the guest booked is closed at
+            // once. Local; never fails the event.
+            try {
+                app(ReservationStatusSync::class)->reconcile($account);
+            } catch (Throwable $e) {
+                Log::warning('Could not reconcile open inquiries after a webhook.', ['exception_type' => $e::class]);
+            }
         });
     }
 
