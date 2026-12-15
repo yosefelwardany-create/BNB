@@ -849,6 +849,12 @@
   box-shadow: var(--shadow);
   backdrop-filter: blur(12px);
 }
+/*
+ * While a knowledge-base entry is open the bar stays where it is in the page
+ * instead of floating: the entry form is saved by its own button, and a
+ * see-through bar lying over its switch took the clicks meant for the switch.
+ */
+.agent-savebar--docked { position: static; }
 .agent-savebar__note { min-width: 0; margin: 0; color: var(--text-muted); }
 .agent-savebar__error { color: var(--rose); font-weight: 600; }
 
@@ -1185,3 +1191,6 @@ a.link-chip__link:hover { border-color: var(--lime-600); background: var(--accen
     transition: none;
   }
 }
+
+/* Putting a turned-down learning right, under its card. */
+.revise-learning { padding-top: 10px; border-top: 1px dashed var(--border); }

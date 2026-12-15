@@ -286,6 +286,87 @@ class HeldDraftsTest extends TestCase
         $this->assertSame(0, $this->replies($thread));
     }
 
+    public function test_dismissing_a_waiting_draft_discards_it_and_keeps_it_off_the_thread_for_good(): void
+    {
+        [$thread, , $note] = $this->held();
+        $count = Message::query()->count();
+
+        $this->postJson("/api/v1/conversations/{$thread->id}/held-drafts/{$note->id}/dismiss")
+            ->assertOk()
+            ->assertJsonPath('data.held_draft.dismissed', true)
+            ->assertJsonPath('data.held_draft.state', 'discarded')
+            ->assertJsonPath('data.held_draft.by', $this->user->name);
+
+        // Kept, never deleted, marked with who and when.
+        $draft = $note->fresh()->metadata['held_draft'];
+        $this->assertSame($count, Message::query()->count());
+        $this->assertSame($this->user->id, $draft['dismissed_by_id']);
+        $this->assertNotEmpty($draft['dismissed_at']);
+        $this->assertSame('discarded', $draft['state']);
+
+        // Read again, as a refresh would: still dismissed.
+        $shown = collect($this->getJson("/api/v1/conversations/{$thread->id}")->json('data.messages'))->firstWhere('id', $note->id);
+        $this->assertTrue($shown['held_draft']['dismissed']);
+
+        // Twice is the same as once, and a dismissed draft cannot be sent.
+        $this->postJson("/api/v1/conversations/{$thread->id}/held-drafts/{$note->id}/dismiss")->assertOk();
+        $this->assertSame($draft['dismissed_at'], $note->fresh()->metadata['held_draft']['dismissed_at']);
+        $this->postJson("/api/v1/conversations/{$thread->id}/messages", ['body' => self::DRAFT, 'held_draft_id' => $note->id])
+            ->assertStatus(409);
+        $this->assertSame(0, $this->replies($thread));
+        Http::assertNothingSent();
+    }
+
+    public function test_a_sent_draft_is_folded_away_and_the_reply_it_became_stays(): void
+    {
+        [$thread, , $note] = $this->held();
+        $this->postJson("/api/v1/conversations/{$thread->id}/messages", ['body' => self::DRAFT, 'held_draft_id' => $note->id])->assertCreated();
+
+        $this->postJson("/api/v1/conversations/{$thread->id}/held-drafts/{$note->id}/dismiss")
+            ->assertOk()
+            ->assertJsonPath('data.held_draft.state', 'sent')
+            ->assertJsonPath('data.held_draft.dismissed', true);
+
+        $this->assertSame(1, $this->replies($thread));
+        $this->assertSame('sent', $note->fresh()->metadata['held_draft']['state']);
+    }
+
+    public function test_a_draft_being_sent_cannot_be_dismissed(): void
+    {
+        [$thread, , $note] = $this->held();
+        $note->forceFill(['metadata' => [...$note->metadata, 'held_draft' => [
+            ...$note->metadata['held_draft'], 'state' => 'sending', 'claim' => 'other', 'claimed_at' => now()->toISOString(),
+        ]]])->save();
+
+        $this->postJson("/api/v1/conversations/{$thread->id}/held-drafts/{$note->id}/dismiss")
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Somebody is sending this draft right now.');
+        $this->assertArrayNotHasKey('dismissed_at', $note->fresh()->metadata['held_draft']);
+    }
+
+    public function test_dismissing_takes_the_permission_that_answers_guests_and_stays_in_the_organization(): void
+    {
+        [$thread, , $note] = $this->held();
+
+        $this->actingAsUser($this->createUser($this->organization, [RoleRegistry::READ_ONLY]), $this->organization);
+        $this->postJson("/api/v1/conversations/{$thread->id}/held-drafts/{$note->id}/dismiss")->assertForbidden();
+
+        $stranger = $this->createOrganization();
+        $this->actingAsUser($this->createUser($stranger, [RoleRegistry::ORGANIZATION_ADMIN]), $stranger);
+        $this->assertContains(
+            $this->postJson("/api/v1/conversations/{$thread->id}/held-drafts/{$note->id}/dismiss")->status(),
+            [403, 404],
+        );
+
+        // A plain note is not a draft to dismiss.
+        $this->actingAsUser($this->user, $this->organization);
+        $plain = app(ConversationService::class)->addNote($thread->fresh(), 'The cleaner is late today.');
+        $this->postJson("/api/v1/conversations/{$thread->id}/held-drafts/{$plain->id}/dismiss")->assertNotFound();
+
+        $this->assertArrayNotHasKey('dismissed_at', $note->fresh()->metadata['held_draft']);
+        $this->assertArrayNotHasKey('state', $note->fresh()->metadata['held_draft']);
+    }
+
     /**
      * A guest message the agent held, and the note with its draft.
      *

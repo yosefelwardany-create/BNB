@@ -380,6 +380,24 @@ describe('the agent bench', () => {
     expect(await screen.findByText('Answer these on its own')).toBeInTheDocument()
     expect(screen.queryByText(/is not live/)).not.toBeInTheDocument()
   })
+
+  it('docks the floating save bar while a knowledge-base entry is open, so it cannot take the switch\'s clicks', async () => {
+    const server = renderAgents()
+    server.on('GET properties/prp_1/agent/knowledge', { body: { data: [] } })
+
+    const bar = (await screen.findByRole('button', { name: 'Save brief' })).closest('.agent-savebar')
+    expect(bar).not.toHaveClass('agent-savebar--docked')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add an entry' }))
+    const safe = await screen.findByRole('switch', { name: 'The agent may tell guests this' })
+    expect(bar).toHaveClass('agent-savebar--docked')
+    await userEvent.click(safe)
+    expect(safe).toBeChecked()
+    expect(server.callsTo('PATCH', 'properties/prp_1/agent')).toHaveLength(0)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(bar).not.toHaveClass('agent-savebar--docked'))
+  })
 })
 
 /**

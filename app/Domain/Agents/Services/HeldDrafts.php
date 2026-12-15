@@ -169,6 +169,54 @@ final class HeldDrafts
         });
     }
 
+    /**
+     * Put the draft out of the way for good: it stops taking room on the
+     * thread for everybody who reads it.
+     *
+     * A draft still waiting is discarded with it, in the same lock, because a
+     * draft nobody can see must not be sent by somebody who saw it a moment
+     * ago. A draft already sent or discarded is only folded away; what was
+     * sent stays on the thread as its own message. The note itself is kept,
+     * marked with who dismissed it and when, so nothing is lost from the
+     * record; doing it twice is the same as once.
+     */
+    public function dismiss(Conversation $conversation, string $noteId, User $by): Message
+    {
+        return DB::transaction(function () use ($conversation, $noteId, $by): Message {
+            $note = $this->lockedNote($conversation, $noteId);
+            $draft = $note === null ? null : HeldDraft::of($note);
+
+            abort_if($draft === null, 404, 'That is not a draft the agent held on this conversation.');
+
+            if ($draft->dismissed()) {
+                return $note;
+            }
+
+            $now = CarbonImmutable::now()->toIso8601String();
+            $stored = $this->recorded($draft);
+
+            if ($draft->state() !== HeldDraft::SENT && $draft->state() !== HeldDraft::DISCARDED) {
+                $this->refuseUnlessPending($draft, 'This draft was already discarded.');
+
+                $stored = [
+                    ...$stored,
+                    'state' => HeldDraft::DISCARDED,
+                    'discarded_by_id' => $by->getKey(),
+                    'discarded_by_name' => $by->name,
+                    'discarded_at' => $now,
+                ];
+                unset($stored['claim'], $stored['claimed_by_id'], $stored['claimed_at']);
+            }
+
+            return $this->write($note, [
+                ...$stored,
+                'dismissed_by_id' => $by->getKey(),
+                'dismissed_by_name' => $by->name,
+                'dismissed_at' => $now,
+            ])->note;
+        });
+    }
+
     private function lockedNote(Conversation $conversation, string $noteId): ?Message
     {
         return Message::query()

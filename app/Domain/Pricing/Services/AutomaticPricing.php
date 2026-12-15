@@ -134,8 +134,10 @@ class AutomaticPricing
             : collect();
 
         $states = [];
+        $minimums = [];
 
         foreach ($calendar as $day) {
+            $minimums[$day->date] = $day->minimumNights;
             $states[] = new NightState(
                 date: $day->date,
                 day: CarbonImmutable::parse($day->date),
@@ -167,6 +169,7 @@ class AutomaticPricing
                 floor: $floor,
                 override: $override,
                 held: (bool) ($row?->is_held ?? false),
+                minimumNights: $minimums[$state->date] ?? null,
             );
         }
 
@@ -174,28 +177,58 @@ class AutomaticPricing
     }
 
     /**
-     * The next 30 nights of a listing for the Pricing page.
+     * Thirty nights of a listing for the Pricing page: the next 30, or 30
+     * from a later night the page has moved to.
      *
      * Off computes nothing automatic: the table shows the price as the rules
      * and the floor make it, with no adjustment column filled in. Suggest
      * only and Automatic show what the strategies set.
      *
-     * @return array{nights: list<array<string, mixed>>, notes: list<string>}
+     * The strategies read the calendar from the property's own today (how
+     * far ahead a night is, how full the coming weeks are), so a later
+     * window is planned from today and cut out, never planned as if its
+     * first night were today. Nights past the strategies' horizon are ones
+     * automation never sets, so they are shown at the rules' price, as
+     * Automatic would leave them.
+     *
+     * @return array{nights: list<array<string, mixed>>, notes: list<string>, from: string}
      */
-    public function table(Property $property, PropertyPricing $settings, Listing $listing): array
+    public function table(Property $property, PropertyPricing $settings, Listing $listing, ?CarbonImmutable $from = null): array
     {
-        $plan = $this->plan(
-            $property,
-            $settings,
-            $listing,
-            $this->localToday($property),
-            self::TABLE_NIGHTS,
-            withStrategies: ! $settings->isOff(),
-        );
+        $today = $this->localToday($property);
+        $from = $from === null || $from->lessThan($today) ? $today : $from->startOfDay();
+        $offset = (int) $today->diffInDays($from);
+        $end = $offset + self::TABLE_NIGHTS;
+        $horizon = StrategyCatalogue::HORIZON_DAYS;
+        $withStrategies = ! $settings->isOff();
+
+        $nights = [];
+        $notes = [];
+
+        if ($offset < $horizon) {
+            $plan = $this->plan($property, $settings, $listing, $today, min($end, $horizon), withStrategies: $withStrategies);
+            $nights = array_slice($plan['nights'], $offset);
+            $notes = $plan['notes'];
+        }
+
+        if ($end > $horizon) {
+            $start = max($offset, $horizon);
+            $plan = $this->plan($property, $settings, $listing, $today->addDays($start), $end - $start, withStrategies: false);
+            $nights = array_merge($nights, $plan['nights']);
+
+            if ($withStrategies) {
+                $notes[] = sprintf(
+                    'Automatic pricing looks %d days ahead. Nights from %s keep the price the rules give them.',
+                    $horizon,
+                    $today->addDays($horizon)->format('j M Y'),
+                );
+            }
+        }
 
         return [
-            'nights' => array_map(fn (PlannedNight $night): array => $night->toArray(), $plan['nights']),
-            'notes' => $plan['notes'],
+            'nights' => array_map(fn (PlannedNight $night): array => $night->toArray(), $nights),
+            'notes' => $notes,
+            'from' => $from->toDateString(),
         ];
     }
 

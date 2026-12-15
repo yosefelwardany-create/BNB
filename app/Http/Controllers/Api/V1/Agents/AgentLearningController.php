@@ -9,6 +9,7 @@ use App\Domain\Agents\Models\AgentLearningRun;
 use App\Domain\Agents\Models\PropertyKnowledgeEntry;
 use App\Domain\Agents\Services\LearningProposals;
 use App\Domain\Agents\Services\LearningReview;
+use App\Domain\Agents\Services\LearningRevisions;
 use App\Domain\Agents\Services\LearningSchedule;
 use App\Domain\Integrations\Registries\AIProviderRegistry;
 use App\Domain\Properties\Models\Property;
@@ -37,6 +38,7 @@ class AgentLearningController extends Controller
         private readonly LearningSchedule $schedule,
         private readonly LearningProposals $proposals,
         private readonly AccessControl $access,
+        private readonly LearningRevisions $revisions,
     ) {}
 
     public function show(Request $request, Property $property, AIProviderRegistry $providers): JsonResponse
@@ -81,7 +83,7 @@ class AgentLearningController extends Controller
             ->where('property_id', $property->getKey())
             ->when($status === 'open', fn ($query) => $query->open())
             ->when($status === 'decided', fn ($query) => $query->where('status', '!=', AgentLearningProposal::STATUS_PROPOSED))
-            ->with('decidedBy')
+            ->with(['decidedBy', 'revision:id,revised_from_id'])
             ->orderByRaw("CASE WHEN status = 'proposed' THEN 0 ELSE 1 END")
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -120,6 +122,60 @@ class AgentLearningController extends Controller
         $row = $this->proposals->reject($row, $this->user($request), $data['because'] ?? null);
 
         return response()->json(['data' => $this->presentProposal($row->load('decidedBy'), $this->entriesByTopic($property))]);
+    }
+
+    /**
+     * What the agent would write instead of a turned-down proposal, from the
+     * person's instruction ("say space 14, and the height limit"). Writes
+     * nothing: the text comes back to be read, changed and saved.
+     */
+    public function rewrite(Request $request, Property $property, string $proposal): JsonResponse
+    {
+        $this->authorize('view', $property);
+
+        $data = $request->validate(['instruction' => ['required', 'string', 'max:1000']]);
+        $row = $this->find($property, $proposal);
+
+        $rewritten = $this->revisions->rewrite($row, $data['instruction']);
+
+        return response()->json(['data' => [
+            'text' => $rewritten['text'],
+            'provider' => $rewritten['provider'],
+            // What saving it would replace, as the knowledge base stands now.
+            'current_text' => PropertyKnowledgeEntry::query()
+                ->where('property_id', $property->getKey())
+                ->where('topic_key', $row->topic_key)
+                ->value('content'),
+        ]]);
+    }
+
+    /**
+     * Save a turned-down proposal as the person revised it: exactly `text`,
+     * approved by them, as a new proposal pointing back at the old one.
+     */
+    public function revise(Request $request, Property $property, string $proposal): JsonResponse
+    {
+        $this->authorize('view', $property);
+
+        $data = $request->validate([
+            'text' => ['required', 'string', 'max:2000'],
+            'guest_safe' => ['sometimes', 'boolean'],
+            // Set when the text came from a rewrite: the model that wrote it.
+            'provider' => ['sometimes', 'nullable', 'string', 'max:40'],
+        ]);
+        $row = $this->find($property, $proposal);
+
+        $revision = $this->revisions->save(
+            $row,
+            $this->user($request),
+            $data['text'],
+            (bool) ($data['guest_safe'] ?? false),
+            $data['provider'] ?? null,
+        );
+
+        return response()->json([
+            'data' => $this->presentProposal($revision->load('decidedBy'), $this->entriesByTopic($property)),
+        ], 201);
     }
 
     /**
@@ -269,6 +325,12 @@ class AgentLearningController extends Controller
             // The knowledge-base entry an approval wrote, so the screen can
             // offer to add that same entry to other agents.
             'applied_entry_id' => $row->applied_entry_id,
+            // A revision points back at the turned-down one it replaced; a
+            // turned-down one that was revised points at its revision, and
+            // cannot be revised twice.
+            'revised_from_id' => $row->revised_from_id,
+            'revised_as_id' => $row->relationLoaded('revision') ? $row->revision?->getKey() : $row->revision()->value('id'),
+            'is_revisable' => $row->isRevisable(),
             'expires_at' => $row->expires_at?->toIso8601String(),
             'created_at' => $row->created_at?->toIso8601String(),
         ];

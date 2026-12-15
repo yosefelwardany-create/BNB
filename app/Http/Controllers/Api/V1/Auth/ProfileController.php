@@ -66,6 +66,10 @@ class ProfileController extends Controller
             'display.seen_features.*' => ['string', 'regex:'.DisplayPreferences::FEATURE_KEY],
             'display.temperature_unit' => ['sometimes', Rule::in(DisplayPreferences::TEMPERATURE_UNITS)],
             'display.background_animation' => ['sometimes', 'boolean'],
+            'display.inbox_hide_held_replies' => ['sometimes', 'boolean'],
+            // The whole choice each time; an empty list is the essentials alone.
+            'display.inbox_header_details' => ['sometimes', 'array', 'max:'.count(DisplayPreferences::INBOX_HEADER_DETAILS)],
+            'display.inbox_header_details.*' => ['string', Rule::in(DisplayPreferences::INBOX_HEADER_DETAILS)],
             'email' => ['sometimes', 'email', 'max:255'],
             // Checked below rather than with `required_with`, so the failure
             // names the password rather than the email.
@@ -125,6 +129,10 @@ class ProfileController extends Controller
                 // validator accepts ("1", 0, true) arrived.
                 if (array_key_exists('background_animation', $display)) {
                     $display['background_animation'] = filter_var($display['background_animation'], FILTER_VALIDATE_BOOLEAN);
+                }
+
+                if (array_key_exists('inbox_hide_held_replies', $display)) {
+                    $display['inbox_hide_held_replies'] = filter_var($display['inbox_hide_held_replies'], FILTER_VALIDATE_BOOLEAN);
                 }
 
                 $user->display_preferences = DisplayPreferences::resolve(array_merge($current, $display));

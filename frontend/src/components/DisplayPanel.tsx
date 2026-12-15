@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api, ApiError } from '@/api/client'
 import type { SessionUser } from '@/api/types'
+import { AppearancePanel } from '@/components/AppearancePanel'
 import { WeatherAndBackgroundPanel } from '@/components/WeatherAndBackgroundPanel'
+import { InboxDisplayPanel } from '@/components/InboxDisplayPanel'
 import { useAuth } from '@/lib/auth'
 import {
   CLOCK_OPTIONS,
@@ -22,7 +24,8 @@ const SAMPLE = new Date('2026-11-19T16:20:00Z')
  * bubbles, the scheduler, the calendar, reservations and reviews.
  *
  * The choice is kept on your account, so it follows you to another device.
- * Below it, the dashboard weather's unit and the background animation.
+ * Below it, the theme and the dark theme's brightness (kept in this
+ * browser), then the dashboard weather's unit and the background animation.
  * Times that belong to a property are still read on that property's clock,
  * and each screen says which zone it shows.
  */
@@ -118,7 +121,11 @@ export function DisplayPanel() {
         </form>
       </section>
 
+      <AppearancePanel />
+
       <WeatherAndBackgroundPanel />
+
+      <InboxDisplayPanel />
     </>
   )
 }

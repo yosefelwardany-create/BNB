@@ -30,6 +30,15 @@ namespace App\Domain\Users\Support;
  *  - `background_animation`: the faint moving background behind the screens.
  *    On unless this person turns it off; a system asking for reduced motion
  *    always gets the still version whatever this says.
+ *  - `inbox_hide_held_replies`: whether the inbox starts each chat with the
+ *    replies the agent held back (and did not send) folded out of the way.
+ *    Off unless this person turns it on; each chat can still show or hide
+ *    them for itself.
+ *  - `inbox_header_details`: which extra details the inbox's thread header
+ *    always shows beside the essentials (the guest, the status, the dates and
+ *    the room). Known keys only, each once, in the order of
+ *    {@see INBOX_HEADER_DETAILS}; the property's local time to begin with,
+ *    because it also names the clock the thread's times are read on.
  */
 final class DisplayPreferences
 {
@@ -50,6 +59,14 @@ final class DisplayPreferences
         '/accounts', '/websites', '/team', '/settings',
     ];
 
+    /**
+     * The extra details the inbox's thread header can show, in the order it
+     * shows them: the booking channel, its confirmation code, the nights, the
+     * party, the guest's language and country, the total and payout, and the
+     * property's local time.
+     */
+    public const INBOX_HEADER_DETAILS = ['channel', 'code', 'nights', 'guests', 'language', 'money', 'local_time'];
+
     /** More than this and "pinned" stops meaning "the few I use most". */
     public const MAX_PINNED = 20;
 
@@ -66,6 +83,8 @@ final class DisplayPreferences
         'seen_features' => [],
         'temperature_unit' => 'auto',
         'background_animation' => true,
+        'inbox_hide_held_replies' => false,
+        'inbox_header_details' => ['local_time'],
     ];
 
     /**
@@ -73,7 +92,7 @@ final class DisplayPreferences
      * defaults, so a client always receives every key.
      *
      * @param  array<string, mixed>|null  $stored
-     * @return array{date_style: string, clock: string, pinned_nav: list<string>, seen_features: list<string>, temperature_unit: string, background_animation: bool}
+     * @return array{date_style: string, clock: string, pinned_nav: list<string>, seen_features: list<string>, temperature_unit: string, background_animation: bool, inbox_hide_held_replies: bool, inbox_header_details: list<string>}
      */
     public static function resolve(?array $stored): array
     {
@@ -90,6 +109,10 @@ final class DisplayPreferences
                 ? $stored['temperature_unit'] : self::DEFAULTS['temperature_unit'],
             'background_animation' => is_bool($stored['background_animation'] ?? null)
                 ? $stored['background_animation'] : self::DEFAULTS['background_animation'],
+            'inbox_hide_held_replies' => is_bool($stored['inbox_hide_held_replies'] ?? null)
+                ? $stored['inbox_hide_held_replies'] : self::DEFAULTS['inbox_hide_held_replies'],
+            'inbox_header_details' => array_key_exists('inbox_header_details', $stored)
+                ? self::headerDetails($stored['inbox_header_details']) : self::DEFAULTS['inbox_header_details'],
         ];
     }
 
@@ -109,6 +132,25 @@ final class DisplayPreferences
         )));
 
         return array_slice($valid, -self::MAX_SEEN);
+    }
+
+    /**
+     * The header details chosen, known ones only, each once, in the header's
+     * own order whatever order they arrived in. An empty list is a choice
+     * (the essentials alone) and is kept as one.
+     *
+     * @return list<string>
+     */
+    public static function headerDetails(mixed $keys): array
+    {
+        if (! is_array($keys)) {
+            return self::DEFAULTS['inbox_header_details'];
+        }
+
+        return array_values(array_filter(
+            self::INBOX_HEADER_DETAILS,
+            static fn (string $key): bool => in_array($key, $keys, true),
+        ));
     }
 
     /**

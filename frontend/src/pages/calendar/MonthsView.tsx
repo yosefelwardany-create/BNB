@@ -29,6 +29,8 @@ import { calendarReach, inReach, monthOf, monthsInReach, monthWindow, WEEK_START
 import { StayCard } from './StayCard'
 import type { CalendarStay } from './stays'
 import { useMonthsListing } from './view'
+import { DisplayMenu } from './DisplayMenu'
+import { useCalendarDisplay } from './displayOptions'
 
 const NO_RATES: DisplayRate[] = []
 const NO_LISTINGS: CalendarRailListing[] = []
@@ -61,7 +63,11 @@ export function MonthsView({ viewSwitch }: { viewSwitch: ReactNode }) {
   const accountCurrencies = currencies.data?.data ?? []
   const displayRates = currencies.data?.meta.rates ?? NO_RATES
   const [chosenCurrency, chooseCurrency] = useDisplayCurrency(session?.user.id)
-  const displayCurrency = accountCurrencies.some((currency) => currency.code === chosenCurrency) ? chosenCurrency : null
+  // The timeline's gear choices, shared: the currencies the switch offers
+  // and whether a night shows its minimum stay.
+  const [display, changeDisplay, resetDisplay] = useCalendarDisplay(session?.user.id)
+  const switchable = accountCurrencies.filter((currency) => !display.hiddenCurrencies.includes(currency.code))
+  const displayCurrency = switchable.some((currency) => currency.code === chosenCurrency) ? chosenCurrency : null
 
   const today = dateInTimezone(new Date(), session?.organization?.timezone ?? 'UTC')
   const reach = useMemo(() => calendarReach(today), [today])
@@ -302,7 +308,9 @@ export function MonthsView({ viewSwitch }: { viewSwitch: ReactNode }) {
           </button>
         </div>
 
-        {accountCurrencies.length > 0 && (
+        <DisplayMenu display={display} currencies={accountCurrencies} view="months" onChange={changeDisplay} onReset={resetDisplay} />
+
+        {switchable.length > 0 && (
           <div className="field filters__end">
             <span className="field__label">Show prices in</span>
             <Segmented
@@ -311,7 +319,7 @@ export function MonthsView({ viewSwitch }: { viewSwitch: ReactNode }) {
               onChange={(value) => chooseCurrency(value === 'own' ? null : value)}
               options={[
                 { value: 'own', label: 'Listing’s own' },
-                ...accountCurrencies.map((currency) => ({ value: currency.code, label: currency.code })),
+                ...switchable.map((currency) => ({ value: currency.code, label: currency.code })),
               ]}
             />
           </div>
@@ -390,6 +398,7 @@ export function MonthsView({ viewSwitch }: { viewSwitch: ReactNode }) {
                       weekStart={WEEK_STARTS_ON}
                       displayCurrency={displayCurrency}
                       displayRates={displayRates}
+                      showMinStay={display.minStay}
                       canEdit={canSetManual}
                       editingDate={editingPrice?.target.listingId === listing.listing_id ? editingPrice.target.date : null}
                       sectionRef={sectionRefs.get(month)!}

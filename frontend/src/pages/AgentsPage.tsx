@@ -375,6 +375,11 @@ function BriefForm({
   const [automaticReplies, setAutomaticReplies] = useState(brief.automatic_guest_replies ?? false)
   const [persona, setPersona] = useState(brief.persona)
   const [extra, setExtra] = useState(brief.extra_knowledge ?? '')
+  // A knowledge-base entry open for editing below. It is saved by its own
+  // button, and the floating save bar would otherwise sit over its lower half:
+  // the bar is see-through, so its "The agent may tell guests this" switch
+  // showed through it and a click on the switch pressed "Save brief" instead.
+  const [entryOpen, setEntryOpen] = useState(false)
   const [never, setNever] = useState(brief.never.join('\n'))
   const [escalate, setEscalate] = useState(brief.escalate.join('\n'))
   const [autoSend, setAutoSend] = useState<string[]>(brief.auto_send)
@@ -1210,7 +1215,12 @@ function BriefForm({
           </div>
         </section>
 
-        <PropertyKnowledgeBase propertyId={propertyId} mayEdit={mayConfigure} addRequest={teachRequest} />
+        <PropertyKnowledgeBase
+          propertyId={propertyId}
+          mayEdit={mayConfigure}
+          addRequest={teachRequest}
+          onEditingChange={setEntryOpen}
+        />
         <AgentKnowledge propertyId={propertyId} mayEdit={mayConfigure} />
       </SettingsGroup>
 
@@ -1220,7 +1230,9 @@ function BriefForm({
         a save button at the very bottom of a long page is one people miss.
       */}
       {mayConfigure && (
-        <div className="agent-savebar">
+        // Docked at the end of the brief, not floating, while an entry form is
+        // open: see `entryOpen`.
+        <div className={`agent-savebar${entryOpen ? ' agent-savebar--docked' : ''}`}>
           <p className="agent-savebar__note small" role={error !== null ? 'alert' : undefined}>
             {error !== null ? (
               <span className="agent-savebar__error">{error.message}</span>

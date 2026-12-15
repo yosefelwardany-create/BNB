@@ -28,4 +28,15 @@ class HeldDraftController extends Controller
 
         return new MessageResource($this->drafts->discard($conversation, $message, $this->currentUser()));
     }
+
+    /**
+     * The X on a held draft: out of the way for good. A draft still waiting
+     * is discarded with it, so it takes the same permission as discarding.
+     */
+    public function dismiss(Conversation $conversation, string $message): MessageResource
+    {
+        $this->authorize('send', $conversation);
+
+        return new MessageResource($this->drafts->dismiss($conversation, $message, $this->currentUser()));
+    }
 }

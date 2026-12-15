@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AgentLearning } from '@/components/AgentLearning'
 import type { AgentLearningSettings, LearningProposal, LearningRun } from '@/api/learning'
@@ -299,5 +299,139 @@ describe('sharing an approved learning', () => {
 
     await userEvent.click(within(note).getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByText(/Added “Parking” to this agent’s knowledge base/)).not.toBeInTheDocument()
+  })
+})
+
+describe('putting a turned-down learning right', () => {
+  const turnedDown = (overrides: Partial<LearningProposal> = {}) =>
+    proposal({
+      status: 'rejected',
+      is_open: false,
+      is_revisable: true,
+      revised_as_id: null,
+      rejection_reason: 'Wrong space.',
+      decided_by: 'Ana Ferreira',
+      decided_at: '2026-12-14T08:00:00+00:00',
+      ...overrides,
+    })
+
+  const saved = proposal({
+    id: 'lp_2',
+    status: 'approved',
+    is_open: false,
+    origin: 'person',
+    provider: null,
+    applied_entry_id: 'kn_5',
+    revised_from_id: 'lp_1',
+  })
+
+  it('offers it straight after turning one down, and saves the edited text', async () => {
+    const server = renderLearning()
+    server.on('POST properties/prp_1/agent/learning/proposals/lp_1/reject', { body: { data: turnedDown() } })
+    server.on('GET properties/prp_1/agent/knowledge', {
+      body: { data: [{ id: 'kn_5', topic: 'parking', content: 'Street parking only, with a permit.', guest_safe: true, source: 'manual', updated_by: null, updated_at: null }] },
+    })
+    server.on('POST properties/prp_1/agent/learning/proposals/lp_1/revise', { status: 201, body: { data: saved } })
+
+    await userEvent.click(await screen.findByRole('button', { name: /Turn it down/ }))
+    // Once turned down it leaves the waiting list; the card stays to be put right.
+    server.on('GET properties/prp_1/agent/learning/proposals', { body: { data: [], meta: { waiting: 0 } } })
+    await userEvent.click(screen.getByRole('button', { name: /Confirm turning it down/ }))
+
+    expect(await screen.findByText(/If it was nearly right, put it right instead/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Revise' }))
+
+    const text = screen.getByRole('textbox', { name: 'Text to save' })
+    expect(text).toHaveValue('Garage under the building, space 12.')
+    await userEvent.clear(text)
+    await userEvent.type(text, 'Garage under the building, space 14.')
+
+    // Shown against what the entry says now; a change leaves who may read it alone.
+    const revise = screen.getByRole('region', { name: 'Put it right' })
+    await waitFor(() => expect(within(revise).getByRole('figure', { name: 'Before' })).toHaveTextContent('Street parking only, with a permit.'))
+    expect(screen.queryByRole('checkbox', { name: 'The agent may tell guests this' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /Save to knowledge base/ }))
+
+    const calls = server.callsTo('POST', 'properties/prp_1/agent/learning/proposals/lp_1/revise')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.body).toEqual({ text: 'Garage under the building, space 14.' })
+    // Saved: offered to the other agents like any approval.
+    expect(await screen.findByText(/Added “Parking” to this agent’s knowledge base/)).toBeInTheDocument()
+    expect(screen.queryByText(/If it was nearly right/)).not.toBeInTheDocument()
+  })
+
+  it('asks the agent to rewrite it from an instruction, shows the result, and saves only on Save', async () => {
+    const server = renderLearning({ proposals: [turnedDown()] })
+    server.on('GET properties/prp_1/agent/knowledge', { body: { data: [] } })
+    server.on('POST properties/prp_1/agent/learning/proposals/lp_1/rewrite', {
+      body: { data: { text: 'Garage under the building, space 14. Height limit 1.9 m.', provider: 'claude', current_text: null } },
+    })
+    server.on('POST properties/prp_1/agent/learning/proposals/lp_1/revise', { status: 201, body: { data: saved } })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Revise' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Tell the agent what to change' }))
+    expect(screen.queryByRole('button', { name: /Save to knowledge base/ })).not.toBeInTheDocument()
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'What should it add or change?' }),
+      'Space 14, and the height limit.',
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Rewrite it/ }))
+
+    expect(await screen.findByText(/Rewritten by claude/)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Text to save' })).toHaveValue(
+      'Garage under the building, space 14. Height limit 1.9 m.',
+    )
+    expect(server.callsTo('POST', 'properties/prp_1/agent/learning/proposals/lp_1/rewrite')[0]?.body).toEqual({
+      instruction: 'Space 14, and the height limit.',
+    })
+    // Nothing saved by asking.
+    expect(server.callsTo('POST', 'properties/prp_1/agent/learning/proposals/lp_1/revise')).toHaveLength(0)
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'The agent may tell guests this' }))
+    await userEvent.click(screen.getByRole('button', { name: /Save to knowledge base/ }))
+
+    expect(server.callsTo('POST', 'properties/prp_1/agent/learning/proposals/lp_1/revise')[0]?.body).toEqual({
+      text: 'Garage under the building, space 14. Height limit 1.9 m.',
+      guest_safe: true,
+      provider: 'claude',
+    })
+  })
+
+  it('says so when the agent cannot rewrite it, and leaves editing by hand open', async () => {
+    const server = renderLearning({ proposals: [turnedDown()] })
+    server.on('GET properties/prp_1/agent/knowledge', { body: { data: [] } })
+    server.on('POST properties/prp_1/agent/learning/proposals/lp_1/rewrite', {
+      status: 422,
+      body: { message: 'Echo is not a live model here, so the agent cannot rewrite this. Edit the text yourself instead.' },
+    })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Revise' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Tell the agent what to change' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'What should it add or change?' }), 'Space 14.')
+    await userEvent.click(screen.getByRole('button', { name: /Rewrite it/ }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Edit the text yourself/)
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit the text' }))
+    expect(screen.getByRole('textbox', { name: 'Text to save' })).toBeInTheDocument()
+  })
+
+  it('offers nothing to revise once it was revised', async () => {
+    renderLearning({ proposals: [turnedDown({ revised_as_id: 'lp_2' })] })
+
+    expect(await screen.findByText('Revised and saved in its place.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Revise' })).not.toBeInTheDocument()
+  })
+
+  it('offers nothing to revise to somebody who may not manage agents', async () => {
+    renderLearning({
+      current: settings({ may_manage: false }),
+      permissions: ['properties.view'],
+      proposals: [turnedDown()],
+    })
+
+    expect(await screen.findByText(/Turned down: Wrong space\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Revise' })).not.toBeInTheDocument()
   })
 })

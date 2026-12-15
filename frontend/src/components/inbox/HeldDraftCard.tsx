@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Check, Pencil, Send, Trash2 } from 'lucide-react'
+import { Check, Pencil, Send, Trash2, X } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import type { HeldDraft, Message } from '@/api/types'
 import { formatMoment } from '@/lib/datetime'
@@ -26,6 +26,10 @@ interface SendResult {
  * A send the channel refuses leaves the draft waiting, with the reason, so it
  * can be tried again; a send that only reached a local transport says so on
  * the draft rather than claiming the guest has it.
+ *
+ * Its X dismisses it: the note leaves the thread for good, for everybody,
+ * and a draft still waiting is discarded with it (the server does both in
+ * one step, so it cannot be sent by somebody who saw it a moment ago).
  */
 export function HeldDraftCard({
   conversationId,
@@ -36,6 +40,7 @@ export function HeldDraftCard({
   timeZone,
   onSent,
   onChanged,
+  onDismissed,
 }: {
   conversationId: string
   /** The internal note the draft is kept on. */
@@ -53,6 +58,8 @@ export function HeldDraftCard({
   onSent: (message: Message) => void
   /** Something about the draft changed on the server: read the thread again. */
   onChanged: () => void
+  /** Dismissed with its X: the note as the server now has it. */
+  onDismissed?: (note: Message) => void
 }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(draft.reply)
@@ -87,8 +94,14 @@ export function HeldDraftCard({
     onError: onChanged,
   })
 
+  const dismiss = useMutation({
+    mutationFn: () => api.post<{ data: Message }>(`conversations/${conversationId}/held-drafts/${note.id}/dismiss`),
+    onSuccess: (result) => (onDismissed !== undefined ? onDismissed(result.data) : onChanged()),
+    onError: onChanged,
+  })
+
   const pending = draft.state === 'pending'
-  const busy = send.isPending || discard.isPending
+  const busy = send.isPending || discard.isPending || dismiss.isPending
   const discarded = draft.state === 'discarded'
   const empty = text.trim() === ''
 
@@ -102,9 +115,14 @@ export function HeldDraftCard({
       ? send.error instanceof ApiError
         ? { text: send.error.message, retry: !send.error.isConflict }
         : { text: 'The draft could not be sent.', retry: true }
-      : discard.error !== null
+      : discard.error !== null || dismiss.error !== null
         ? {
-            text: discard.error instanceof ApiError ? discard.error.message : 'The draft could not be discarded.',
+            text:
+              (discard.error ?? dismiss.error) instanceof ApiError
+                ? (discard.error ?? dismiss.error)!.message
+                : discard.error !== null
+                  ? 'The draft could not be discarded.'
+                  : 'The draft could not be dismissed.',
             retry: false,
           }
         : refused !== null
@@ -115,10 +133,25 @@ export function HeldDraftCard({
 
   return (
     <div className={`held-draft held-draft--${draft.state}`}>
-      <div className="small">
-        <strong>Automatic reply held for review</strong>
-        <NewBadge feature="held-draft-send" />
-        {draft.reason !== '' && <div className="faint mt-1">{draft.reason}</div>}
+      <div className="small held-draft__head">
+        <div>
+          <strong>Automatic reply held for review</strong>
+          <NewBadge feature="held-draft-send" />
+          {draft.reason !== '' && <div className="faint mt-1">{draft.reason}</div>}
+        </div>
+        {/* Not while somebody is sending it: that has to finish first. */}
+        {canSend && draft.state !== 'sending' && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm held-draft__dismiss"
+            aria-label="Dismiss held reply"
+            title={pending ? 'Dismiss: discard this draft and take it off the thread' : 'Dismiss: take this off the thread'}
+            disabled={busy}
+            onClick={() => dismiss.mutate()}
+          >
+            <X size={14} aria-hidden />
+          </button>
+        )}
       </div>
 
       {discarded && !showDiscarded ? null : editing && pending && canSend ? (

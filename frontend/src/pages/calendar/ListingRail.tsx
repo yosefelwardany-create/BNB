@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import { initials } from '@/lib/format'
+import { ListingPhoto } from './ListingPhoto'
 import { railName, type CalendarRailListing } from './api'
 
 /**
@@ -85,24 +85,12 @@ export function ListingRail({
 }
 
 function Thumbnail({ listing, name }: { listing: CalendarRailListing; name: string }) {
-  const [failed, setFailed] = useState(false)
-
-  if (listing.photo_url === null || failed) {
-    return (
-      <span className="cal-rail__initials" aria-hidden="true">
-        {initials(listing.property_name ?? name)}
-      </span>
-    )
-  }
-
   return (
-    <img
+    <ListingPhoto
+      url={listing.photo_url}
+      name={listing.property_name ?? name}
       className="cal-rail__photo"
-      src={listing.photo_url}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      onError={() => setFailed(true)}
+      fallbackClassName="cal-rail__initials"
     />
   )
 }

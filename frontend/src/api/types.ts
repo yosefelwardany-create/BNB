@@ -41,6 +41,10 @@ export interface SessionUser {
     temperature_unit?: 'auto' | 'c' | 'f'
     /** The faint moving background; on unless turned off. Reduced motion always wins. */
     background_animation?: boolean
+    /** Start every inbox chat with the agent's held replies folded away; off unless turned on. */
+    inbox_hide_held_replies?: boolean
+    /** The extra details the inbox's thread header always shows; the local time to begin with. */
+    inbox_header_details?: string[]
   }
   status: string
   email_verified: boolean
@@ -440,6 +444,12 @@ export interface CalendarRow {
   listing_status: string
   property_id: string
   property_name: string
+  /**
+   * A photo to know the row by: the property's cover, else its next usable
+   * photo, else the listing's own; null when there is none and the grid
+   * draws initials.
+   */
+  photo_url?: string | null
   timezone: string
   currency: string
   /** The property's minimum nightly price in minor units of `currency`, or null when none applies. */
@@ -1049,6 +1059,8 @@ export interface HeldDraft {
   by: string | null
   at: string | null
   last_failure: { reason: string | null; at: string | null } | null
+  /** Put out of the way with its X: never drawn on the thread. Absent from an older server. */
+  dismissed?: boolean
 }
 
 /**

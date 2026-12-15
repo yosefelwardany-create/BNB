@@ -30,6 +30,7 @@ export const MonthSection = memo(function MonthSection({
   weekStart,
   displayCurrency,
   displayRates,
+  showMinStay = false,
   canEdit,
   editingDate,
   sectionRef,
@@ -45,6 +46,8 @@ export const MonthSection = memo(function MonthSection({
   weekStart: number
   displayCurrency: string | null
   displayRates: DisplayRate[]
+  /** Each open night shows its minimum stay where one is set (the calendar's gear). */
+  showMinStay?: boolean
   /** May change a night's manual price (calendar.update and listings.update). */
   canEdit: boolean
   /** The night of this listing whose price editor is open. */
@@ -131,6 +134,7 @@ export const MonthSection = memo(function MonthSection({
                     currency={currency}
                     displayCurrency={displayCurrency}
                     displayRates={displayRates}
+                    showMinStay={showMinStay}
                     listing={listing}
                     listingName={listingName}
                     floor={row?.floor ?? null}
@@ -204,6 +208,7 @@ function Night({
   currency,
   displayCurrency,
   displayRates,
+  showMinStay,
   listing,
   listingName,
   floor,
@@ -222,6 +227,7 @@ function Night({
   currency: string
   displayCurrency: string | null
   displayRates: DisplayRate[]
+  showMinStay: boolean
   listing: CalendarRailListing
   listingName: string
   floor: number | null
@@ -277,6 +283,9 @@ function Night({
           : exact !== null
             ? `${exact}${manual ? ', set by hand' : ''}${converted !== null ? `, about ${price} in ${converted.currency}` : ''}`
             : null,
+        showMinStay && !past && day !== undefined && day.minimum_nights !== null && day.minimum_nights > 1
+          ? `minimum stay ${day.minimum_nights} nights`
+          : null,
         past ? 'past night, read-only' : null,
       ]
         .filter(Boolean)
@@ -293,6 +302,11 @@ function Night({
         <span className="cal-night__price" aria-hidden="true">
           {day?.pending === 'clear' ? '…' : price}
           {manual && day?.pending === undefined && <span className="pc-mark pc-mark--override cal-night__mark" />}
+        </span>
+      )}
+      {showMinStay && !beyond && !past && !sold && day !== undefined && day.minimum_nights !== null && day.minimum_nights > 1 && (
+        <span className="cal-night__minstay" aria-hidden="true" data-testid="calendar-min-stay">
+          {day.minimum_nights}+
         </span>
       )}
     </>

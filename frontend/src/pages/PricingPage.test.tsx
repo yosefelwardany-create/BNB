@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PricingPage } from './PricingPage'
 import { AppLayout } from '@/components/AppLayout'
@@ -15,6 +15,7 @@ import type {
 import { formatMoney } from '@/lib/format'
 import { money, session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
+import { currentToasts } from '@/lib/toast'
 import { stubApi, type StubbedCall } from '@/test/server'
 
 /**
@@ -785,5 +786,186 @@ describe('a link to one property', () => {
 
     await waitFor(() => expect(server.callsTo('GET', `pricing/properties/${PROPERTY}`).length).toBeGreaterThan(0))
     expect(server.callsTo('GET', 'pricing/properties/prop_elsewhere')).toHaveLength(0)
+  })
+})
+
+describe('PricingPage nights, edited in place and together', () => {
+  const MANUAL = ['revenue.view', 'revenue.manage', 'calendar.update', 'listings.update']
+  const DAYS = 'calendar/listings/lst_1/days'
+  const SAVED = { body: { message: '1 date(s) updated.', updated: 1 } }
+
+  async function rows() {
+    const table = await screen.findByRole('table', { name: 'Next 30 nights' })
+
+    return within(table).getAllByRole('row').slice(1)
+  }
+
+  it('edits a night’s price where it stands: Enter saves at once, through the calendar’s endpoint', async () => {
+    const api = stub(MANUAL, detail(), { [`PATCH ${DAYS}`]: SAVED })
+    renderWithProviders(<PricingPage />)
+
+    const row = nth(await rows(), 0)
+    await userEvent.click(within(row).getByRole('button', { name: '€100 on Thu 10 Dec 2026: change the price' }))
+
+    const input = within(row).getByRole('textbox', { name: 'Price for Thu 10 Dec 2026, in EUR' })
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('100.00')
+    await userEvent.clear(input)
+    await userEvent.type(input, '110{Enter}')
+
+    // Shown at once, before the server has answered.
+    expect(within(row).getByText(formatMoney(money(11000)))).toBeInTheDocument()
+    await waitFor(() => expect(api.callsTo('PATCH', DAYS)).toHaveLength(1))
+    expect(nth(api.callsTo('PATCH', DAYS), 0).body).toEqual({ from: '2026-12-10', to: '2026-12-10', rate_override: 11000 })
+  })
+
+  it('leaves the price as it was on Escape, and sends nothing for a price left unchanged', async () => {
+    const api = stub(MANUAL, detail(), { [`PATCH ${DAYS}`]: SAVED })
+    renderWithProviders(<PricingPage />)
+
+    const row = nth(await rows(), 0)
+    const price = within(row).getByRole('button', { name: /change the price$/ })
+    await userEvent.click(price)
+    await userEvent.type(within(row).getByRole('textbox'), '5{Escape}')
+
+    expect(within(row).queryByRole('textbox')).not.toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: /change the price$/ })).toHaveFocus()
+
+    // In and out again without a change: nothing to send, nothing pinned.
+    await userEvent.click(within(row).getByRole('button', { name: /change the price$/ }))
+    await userEvent.click(document.body)
+    expect(within(row).queryByRole('textbox')).not.toBeInTheDocument()
+    expect(api.callsTo('PATCH', DAYS)).toHaveLength(0)
+  })
+
+  it('saves on leaving the field, refuses a price below the floor there, and says a refusal in a toast', async () => {
+    const page = detail()
+    page.settings.floor = money(8000)
+    const api = stub(MANUAL, page, { [`PATCH ${DAYS}`]: { status: 422, body: { message: 'Invalid.', errors: { rate_override: ['Below the floor.'] } } } })
+    renderWithProviders(<PricingPage />)
+
+    const row = nth(await rows(), 1)
+    await userEvent.click(within(row).getByRole('button', { name: /change the price$/ }))
+    const input = within(row).getByRole('textbox')
+    await userEvent.clear(input)
+    await userEvent.type(input, '70{Enter}')
+
+    expect(within(row).getByRole('alert')).toHaveTextContent('below this property’s minimum nightly price of €80')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(api.callsTo('PATCH', DAYS)).toHaveLength(0)
+
+    await userEvent.clear(input)
+    await userEvent.type(input, '95')
+    fireEvent.blur(input)
+
+    await waitFor(() => expect(api.callsTo('PATCH', DAYS)).toHaveLength(1))
+    expect(nth(api.callsTo('PATCH', DAYS), 0).body).toEqual({ from: '2026-12-11', to: '2026-12-11', rate_override: 9500 })
+
+    // Put back, with the reason beside the night and in a toast.
+    await waitFor(() => expect(within(row).getByRole('alert')).toHaveTextContent('Not saved: Below the floor.'))
+    expect(currentToasts().some((item) => item.tone === 'error' && item.body?.includes('Below the floor.'))).toBe(true)
+  })
+
+  it('chooses nights by click, shift-click and drag, and changes them together in one request per run', async () => {
+    const api = stub(MANUAL, detail(), { [`PATCH ${DAYS}`]: SAVED })
+    renderWithProviders(<PricingPage />)
+
+    const all = await rows()
+    // A click on the night, then a shift-click four nights on.
+    await userEvent.click(within(nth(all, 0)).getByText('10 Dec 2026'))
+    await userEvent.keyboard('{Shift>}')
+    await userEvent.click(within(nth(all, 3)).getByText('13 Dec 2026'))
+    await userEvent.keyboard('{/Shift}')
+
+    // Pressed on one night and dragged over two more.
+    fireEvent.pointerDown(within(nth(all, 10)).getByText('20 Dec 2026'), { button: 0 })
+    fireEvent.pointerOver(within(nth(all, 11)).getByText('21 Dec 2026'))
+    fireEvent.pointerOver(within(nth(all, 12)).getByText('22 Dec 2026'))
+    fireEvent.pointerUp(window)
+    fireEvent.click(within(nth(all, 12)).getByText('22 Dec 2026'))
+
+    // The keyboard can choose too: the night's checkbox.
+    within(nth(all, 20)).getByRole('checkbox', { name: 'Choose Wed 30 Dec 2026' }).focus()
+    await userEvent.keyboard(' ')
+
+    const chosen = all.filter((row) => row.getAttribute('aria-selected') === 'true')
+    expect(chosen).toHaveLength(8)
+
+    const bar = screen.getByRole('region', { name: 'Change the chosen nights' })
+    expect(bar).toHaveTextContent('8 nights chosen')
+    await userEvent.type(within(bar).getByLabelText('Price per night (EUR)'), '150')
+    await userEvent.type(within(bar).getByLabelText('Minimum stay (nights)'), '3')
+    await userEvent.click(within(bar).getByRole('button', { name: 'Apply to 8 nights' }))
+
+    await waitFor(() => expect(api.callsTo('PATCH', DAYS)).toHaveLength(3))
+    expect(api.callsTo('PATCH', DAYS).map((call) => call.body)).toEqual([
+      { from: '2026-12-10', to: '2026-12-13', rate_override: 15000, minimum_nights: 3 },
+      { from: '2026-12-20', to: '2026-12-22', rate_override: 15000, minimum_nights: 3 },
+      { from: '2026-12-30', to: '2026-12-30', rate_override: 15000, minimum_nights: 3 },
+    ])
+
+    // Done: the choice is cleared.
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Change the chosen nights' })).not.toBeInTheDocument())
+  })
+
+  it('takes the chosen nights’ manual prices off, and refuses an empty change', async () => {
+    const api = stub(MANUAL, detail(), { [`PATCH ${DAYS}`]: SAVED })
+    renderWithProviders(<PricingPage />)
+
+    const all = await rows()
+    await userEvent.click(within(nth(all, 2)).getByRole('checkbox'))
+    await userEvent.click(within(nth(all, 3)).getByRole('checkbox'))
+
+    const bar = screen.getByRole('region', { name: 'Change the chosen nights' })
+    await userEvent.click(within(bar).getByRole('button', { name: 'Apply to 2 nights' }))
+    expect(within(bar).getByRole('alert')).toHaveTextContent('Type a price, a minimum stay, or both.')
+    expect(api.callsTo('PATCH', DAYS)).toHaveLength(0)
+
+    await userEvent.click(within(bar).getByRole('button', { name: 'Remove manual prices' }))
+    await waitFor(() => expect(api.callsTo('PATCH', DAYS)).toHaveLength(1))
+    expect(nth(api.callsTo('PATCH', DAYS), 0).body).toEqual({ from: '2026-12-12', to: '2026-12-13', rate_override: null })
+  })
+
+  it('moves to later nights, with the same editing there', async () => {
+    const page = detail({ nights_from: '2026-12-10', nights_latest_from: '2027-11-10' })
+    const later = detail({
+      nights_from: '2027-01-09',
+      nights_latest_from: '2027-11-10',
+      nights: Array.from({ length: 30 }, (_, offset) => night(offset + 30)),
+    })
+    const api = stub(MANUAL, page, {
+      [`PATCH ${DAYS}`]: SAVED,
+      [`GET pricing/properties/${PROPERTY}`]: (call) => ({ body: { data: call.query.get('from') === null ? page : later } }),
+    })
+    renderWithProviders(<PricingPage />)
+
+    await screen.findByRole('table', { name: 'Next 30 nights' })
+    expect(screen.getByRole('button', { name: 'Earlier 30 nights' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Later 30 nights' }))
+
+    const table = await screen.findByRole('table', { name: '30 nights from 9 Jan 2027' })
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(31))
+    expect(api.calls.some((call) => call.path === `pricing/properties/${PROPERTY}` && call.query.get('from') === '2027-01-09')).toBe(true)
+
+    const first = nth(within(table).getAllByRole('row'), 1)
+    await userEvent.click(within(first).getByRole('button', { name: /on Sat 9 Jan 2027: change the price$/ }))
+    await userEvent.clear(within(first).getByRole('textbox'))
+    await userEvent.type(within(first).getByRole('textbox'), '180{Enter}')
+    await waitFor(() => expect(api.callsTo('PATCH', DAYS)).toHaveLength(1))
+    expect(nth(api.callsTo('PATCH', DAYS), 0).body).toEqual({ from: '2027-01-09', to: '2027-01-09', rate_override: 18000 })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back to the next 30' }))
+    expect(await screen.findByRole('table', { name: 'Next 30 nights' })).toBeInTheDocument()
+  })
+
+  it('offers no editing or choosing to somebody who may not change the calendar', async () => {
+    stub(['revenue.view', 'revenue.manage', 'calendar.update'])
+    renderWithProviders(<PricingPage />)
+
+    const row = nth(await rows(), 0)
+    expect(within(row).queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: /change the price$/ })).not.toBeInTheDocument()
+    await userEvent.click(within(row).getByText('10 Dec 2026'))
+    expect(screen.queryByRole('region', { name: 'Change the chosen nights' })).not.toBeInTheDocument()
   })
 })

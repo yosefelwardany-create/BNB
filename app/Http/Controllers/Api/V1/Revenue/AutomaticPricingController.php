@@ -17,6 +17,7 @@ use App\Domain\Properties\Models\Property;
 use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
 use App\Support\Money\Money;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -95,9 +96,34 @@ class AutomaticPricingController extends Controller
     {
         $this->authorizeProperty($property);
 
-        $data = $request->validate(['listing_id' => ['sometimes', 'nullable', 'string']]);
+        $data = $request->validate([
+            'listing_id' => ['sometimes', 'nullable', 'string'],
+            // The first night of the table, for a page moved past the next
+            // 30. Up to a year ahead, the calendar's own reach.
+            'from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+        ]);
 
-        return response()->json(['data' => $this->payload($property, $data['listing_id'] ?? null)]);
+        $from = null;
+
+        if (($data['from'] ?? null) !== null) {
+            $from = CarbonImmutable::parse($data['from']);
+            $latest = $this->latestTableStart($property);
+
+            if ($from->greaterThan($latest)) {
+                throw ValidationException::withMessages(['from' => sprintf(
+                    'Prices can be shown up to a year ahead: start on %s or earlier.',
+                    $latest->toDateString(),
+                )]);
+            }
+        }
+
+        return response()->json(['data' => $this->payload($property, $data['listing_id'] ?? null, $from)]);
+    }
+
+    /** The last first night the table may start on: 30 nights ending a year from the property's today. */
+    private function latestTableStart(Property $property): CarbonImmutable
+    {
+        return $this->pricing->localToday($property)->addYear()->subDays(AutomaticPricing::TABLE_NIGHTS);
     }
 
     public function update(Request $request, Property $property): JsonResponse
@@ -312,7 +338,7 @@ class AutomaticPricingController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function payload(Property $property, ?string $listingId): array
+    private function payload(Property $property, ?string $listingId, ?CarbonImmutable $from = null): array
     {
         $settings = PropertyPricing::for($property);
         $settings->loadMissing('activatedBy');
@@ -320,8 +346,8 @@ class AutomaticPricingController extends Controller
 
         $listing = $listings->firstWhere('id', $listingId) ?? $listings->first();
         $table = $listing instanceof Listing
-            ? $this->pricing->table($property, $settings, $listing)
-            : ['nights' => [], 'notes' => []];
+            ? $this->pricing->table($property, $settings, $listing, $from)
+            : ['nights' => [], 'notes' => [], 'from' => $this->pricing->localToday($property)->toDateString()];
 
         $money = fn (?int $amount): ?array => $amount === null ? null : Money::of($amount, $settings->currency ?? $property->currency)->jsonSerialize();
 
@@ -354,6 +380,10 @@ class AutomaticPricingController extends Controller
             ])->values(),
             'listing_id' => $listing?->getKey(),
             'nights' => $table['nights'],
+            // Where the table starts, and the latest it may: the page moves
+            // through the year 30 nights at a time.
+            'nights_from' => $table['from'],
+            'nights_latest_from' => $this->latestTableStart($property)->toDateString(),
             'notes' => $table['notes'],
             'channels' => $this->channels($property),
             'can_manage' => $this->access->allows($this->currentUser(), 'revenue.manage'),

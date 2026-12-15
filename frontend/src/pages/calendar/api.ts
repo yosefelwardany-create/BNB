@@ -13,7 +13,7 @@ export interface CalendarRailListing {
   property_name: string | null
   currency: string
   timezone: string | null
-  /** The property's cover photo, or null: the rail then shows initials. */
+  /** The property's cover, else its next usable photo, else the listing's own; null: the rail then shows initials. */
   photo_url: string | null
 }
 

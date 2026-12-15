@@ -200,3 +200,75 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ---------- Round 10: a sidebar of labelled groups ---------- */
+
+/* Each group: a small heading, then label and value rows that line up. */
+.guest-sidebar__section { padding: 12px 14px; }
+.guest-sidebar__heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+/* The offers' title reads as one of the group headings too. */
+.guest-sidebar .stay-offers > .guest-sidebar__label {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.guest-sidebar__facts { gap: 5px; }
+.guest-sidebar__facts + .guest-sidebar__facts { margin-top: 5px; }
+.guest-sidebar__facts > div { align-items: center; }
+.guest-sidebar__facts dt { font-size: 12.5px; }
+.guest-sidebar__facts dd .chip { font-size: 11.5px; padding: 1px 8px 1px 6px; }
+.guest-sidebar__facts a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); }
+.guest-sidebar__money { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--border); }
+.guest-sidebar__zone { margin: 8px 0 0; font-size: 11.5px; }
+
+/* A change request waiting is the one thing here to act on: it leads, tinted. */
+.guest-sidebar__change { background: var(--amber-subtle); }
+
+/* The cancellation in three rows; the fine print folds under them. */
+.cancellation-compact__estimate { margin-left: 6px; padding: 0 6px; font-size: 11px; }
+.cancellation-compact__estimate::before { display: none; }
+.cancellation-compact__line { margin: 6px 0 0; }
+.cancellation-compact__more { margin-top: 6px; }
+.cancellation-compact__more > summary { cursor: pointer; color: var(--text-muted); }
+.cancellation-compact__more > p { margin: 4px 0 0; }
+
+/* ---------- Round 10: the thread header's one line ---------- */
+
+.thread-details { min-width: 0; }
+.thread-details__item { white-space: nowrap; }
+.thread-details__item .chip { padding: 0 7px 0 5px; font-size: 11.5px; vertical-align: 1px; }
+.thread-details__item .mono { font-size: 12px; }
+/* In the line that opens the sidebar, the word "Reservation" is for screen
+   readers; the line itself is the header's. */
+.reservation-panel__toggle--line > .truncate { flex: 1 1 auto; }
+
+/* The held replies toggle shows how many it has folded away. */
+.held-replies-toggle .inbox__count { margin-left: 2px; }
+
+/* ---------- Round 10: Airbnb's label ---------- */
+
+/* A dark red with light text, the same in either theme: Airbnb at a glance,
+   and never mistaken for the bright red (rose) kept for what is urgent. It
+   does not pulse, as only the states needing attention do. */
+.chip--wine {
+  --_c: #fdf1f3;
+  --_bg: #7d1c2c;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%);
+}
+
+/* Settings > Display, the inbox's card: the header's details as a short grid. */
+.inbox-display__details { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; margin-top: 8px; }
+.inbox-display__detail { align-items: flex-start; gap: 8px; }
+.inbox-display__detail input { margin-top: 3px; }

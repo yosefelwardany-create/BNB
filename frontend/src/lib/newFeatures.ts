@@ -81,6 +81,9 @@ export const NEW_FEATURES = {
   'pricing-bulk-nights': { label: 'Editing and bulk-editing nights on Pricing', since: '2026-12-15' },
   'dark-brightness': { label: 'Dark theme brightness', since: '2026-12-15' },
   'calendar-display-options': { label: 'Calendar display options', since: '2026-12-15' },
+  // Round 10: the inbox's held replies, header and reservation sidebar
+  'inbox-held-replies': { label: 'Hiding and dismissing held bot replies', since: '2026-12-15' },
+  'inbox-header-details': { label: 'Choosing what the chat header shows', since: '2026-12-15' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Copy, PanelRight } from 'lucide-react'
 import { ApiError } from '@/api/client'
@@ -8,6 +9,8 @@ import { formatClock, formatDay, formatMoment, zoneLabel } from '@/lib/datetime'
 import { formatMoney } from '@/lib/format'
 import { toast } from '@/lib/toast'
 import { NewBadge } from '@/components/NewBadge'
+import { Chip } from '@/components/Chip'
+import { channelChipColour } from './topics'
 
 /**
  * The booking in one line at the foot of the thread's header: its status,
@@ -21,6 +24,11 @@ import { NewBadge } from '@/components/NewBadge'
  * standing — live in the guest sidebar, and pressing the line opens it. On a
  * narrow screen the sidebar is a drawer over the conversation; on a wide one
  * a column beside it. Either way the conversation keeps its height.
+ *
+ * In the inbox the line is the header's own (round 10): the thread passes
+ * what its header shows — the essentials and the details this person chose
+ * to always see — as `summary`, so the booking is said once, not twice, and
+ * the word "Reservation" is left to screen readers.
  */
 export function ReservationPanel({
   conversationId,
@@ -29,6 +37,8 @@ export function ReservationPanel({
   translation,
   onOpenDetails,
   onTranslationChanged,
+  summary: line,
+  hasBooking = false,
 }: {
   conversationId: string
   stay: ConversationStay | undefined
@@ -37,27 +47,36 @@ export function ReservationPanel({
   /** Opens the guest sidebar, where the booking's details are. */
   onOpenDetails: () => void
   onTranslationChanged: () => void
+  /** What the line says, in place of its own summary. */
+  summary?: ReactNode
+  /** The thread has a booking, even before the stay has arrived. */
+  hasBooking?: boolean
 }) {
   const reservation = stay?.reservation ?? null
+  const own = line === undefined
 
   return (
     <section className="reservation-panel" aria-label="Reservation">
       <div className="reservation-panel__bar">
-        {reservation !== null ? (
+        {reservation !== null || (!own && hasBooking) ? (
           <button
             type="button"
-            className="reservation-panel__toggle"
+            className={own ? 'reservation-panel__toggle' : 'reservation-panel__toggle reservation-panel__toggle--line'}
             aria-controls="guest-sidebar"
             aria-haspopup="dialog"
             title="Show the booking’s details beside the conversation"
             onClick={onOpenDetails}
           >
-            <span className="strong">Reservation</span>
-            <span className="small faint truncate">{summary(reservation, stay?.cancellation ?? null)}</span>
+            <span className={own ? 'strong' : 'sr-only'}>Reservation</span>
+            <span className="small faint truncate">
+              {own && reservation !== null ? summary(reservation, stay?.cancellation ?? null) : line}
+            </span>
             <PanelRight size={14} aria-hidden className="reservation-panel__open" />
           </button>
         ) : (
-          <span className="small faint reservation-panel__none">{loading ? 'Loading the booking…' : 'No booking on this conversation'}</span>
+          <span className="small faint reservation-panel__none truncate">
+            {!own ? line : loading ? 'Loading the booking…' : 'No booking on this conversation'}
+          </span>
         )}
         <ChatTranslationSwitch conversationId={conversationId} translation={translation} onChanged={onTranslationChanged} />
       </div>
@@ -87,16 +106,27 @@ function summary(reservation: StayReservation, cancellation: CancellationStandin
 }
 
 /**
- * Every detail of the booking, as the guest sidebar lists them: check-in and
- * check-out on the property's clock, nights, the party, when it was booked,
- * the channel's reference (with a copy button), the channel and the status.
+ * Every detail of the booking: check-in and check-out on the property's
+ * clock, nights, the party, when it was booked, the channel's reference (with
+ * a copy button), the channel and the status.
+ *
+ * The guest sidebar draws it in two groups (round 10): `stay` (the dates,
+ * nights and party) and `booking` (status, channel, code and when it was
+ * booked, the channel as its coloured chip), each with short labels, and adds
+ * its own rows to the second through `children`. A row with nothing to say
+ * is left out there rather than drawn as a dash.
  */
 export function ReservationDetails({
   reservation,
   className = 'reservation-panel__grid',
+  part = 'all',
+  children,
 }: {
   reservation: StayReservation
   className?: string
+  part?: 'all' | 'stay' | 'booking'
+  /** More rows, after the booking's own. */
+  children?: ReactNode
 }) {
   const zone = reservation.timezone
   const guests = reservation.guests
@@ -109,64 +139,81 @@ export function ReservationDetails({
     .filter(Boolean)
     .join(', ')
 
+  const grouped = part !== 'all'
+  const code = reservation.confirmation_code
+  const copy = code !== null && (
+    <button
+      type="button"
+      className="btn btn--ghost btn--sm"
+      aria-label={`Copy ${reservation.reference_label.toLowerCase()}`}
+      title="Copy"
+      onClick={() => {
+        void copyText(code).then((copied) =>
+          copied ? toast('Copied', { body: code }) : toast('Could not copy', { body: 'Select the code and copy it by hand.', tone: 'error' }),
+        )
+      }}
+    >
+      <Copy size={13} aria-hidden />
+    </button>
+  )
+
+  const stay: Row[] = [
+    { label: 'Check-in', value: `${formatDay(reservation.check_in.date)} · ${formatClock(reservation.check_in.at, { timeZone: zone })}` },
+    { label: 'Check-out', value: `${formatDay(reservation.check_out.date)} · ${formatClock(reservation.check_out.at, { timeZone: zone })}` },
+    { label: 'Nights', value: reservation.nights },
+    { label: 'Guests', value: party !== '' ? party : (guests.total ?? '—') },
+  ]
+  const booked: Row = {
+    label: 'Booked',
+    value: reservation.booked_at !== null ? formatMoment(reservation.booked_at, { timeZone: zone }) : '—',
+  }
+  const reference: Row = {
+    // Grouped, the label is short; the channel's own name for it is on hover.
+    label: grouped ? 'Code' : reservation.reference_label,
+    title: grouped ? reservation.reference_label : undefined,
+    value: (
+      <>
+        <span className="mono">{code ?? '—'}</span>
+        {copy}
+      </>
+    ),
+    className: 'row reservation-panel__code',
+  }
+  const booking: Row[] = grouped
+    ? [
+        { label: 'Status', value: reservation.status_label },
+        ...(reservation.channel_label !== ''
+          ? [{ label: 'Channel', value: <Chip label={reservation.channel_label} colour={channelChipColour(reservation.channel)} /> }]
+          : []),
+        ...(code !== null ? [reference] : []),
+        ...(reservation.booked_at !== null ? [booked] : []),
+      ]
+    : [
+        booked,
+        reference,
+        { label: 'Channel', value: reservation.channel_label },
+        { label: 'Status', value: reservation.status_label },
+      ]
+  const rows = part === 'stay' ? stay : part === 'booking' ? booking : [...stay, ...booking]
+
   return (
     <dl className={className}>
-      <div>
-        <dt>Check-in</dt>
-        <dd>
-          {formatDay(reservation.check_in.date)} · {formatClock(reservation.check_in.at, { timeZone: zone })}
-        </dd>
-      </div>
-      <div>
-        <dt>Check-out</dt>
-        <dd>
-          {formatDay(reservation.check_out.date)} · {formatClock(reservation.check_out.at, { timeZone: zone })}
-        </dd>
-      </div>
-      <div>
-        <dt>Nights</dt>
-        <dd>{reservation.nights}</dd>
-      </div>
-      <div>
-        <dt>Guests</dt>
-        <dd>{party !== '' ? party : guests.total ?? '—'}</dd>
-      </div>
-      <div>
-        <dt>Booked</dt>
-        <dd>{reservation.booked_at !== null ? formatMoment(reservation.booked_at, { timeZone: zone }) : '—'}</dd>
-      </div>
-      <div>
-        <dt>{reservation.reference_label}</dt>
-        <dd className="row reservation-panel__code">
-          <span className="mono">{reservation.confirmation_code ?? '—'}</span>
-          {reservation.confirmation_code !== null && (
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              aria-label={`Copy ${reservation.reference_label.toLowerCase()}`}
-              title="Copy"
-              onClick={() => {
-                const code = reservation.confirmation_code ?? ''
-                void copyText(code).then((copied) =>
-                  copied ? toast('Copied', { body: code }) : toast('Could not copy', { body: 'Select the code and copy it by hand.', tone: 'error' }),
-                )
-              }}
-            >
-              <Copy size={13} aria-hidden />
-            </button>
-          )}
-        </dd>
-      </div>
-      <div>
-        <dt>Channel</dt>
-        <dd>{reservation.channel_label}</dd>
-      </div>
-      <div>
-        <dt>Status</dt>
-        <dd>{reservation.status_label}</dd>
-      </div>
+      {rows.map((row) => (
+        <div key={row.label}>
+          <dt title={row.title}>{row.label}</dt>
+          <dd className={row.className}>{row.value}</dd>
+        </div>
+      ))}
+      {part !== 'stay' && children}
     </dl>
   )
+}
+
+interface Row {
+  label: string
+  value: ReactNode
+  title?: string
+  className?: string
 }
 
 /**
@@ -176,8 +223,21 @@ export function ReservationDetails({
  * Airbnb policy is worked out from Airbnb's published rules and labelled an
  * estimate; with no policy known, it says so and shows nothing made up.
  */
-export function CancellationDetails({ standing }: { standing: CancellationStanding }) {
+export function CancellationDetails({
+  standing,
+  compact = false,
+}: {
+  standing: CancellationStanding
+  /**
+   * The guest sidebar's version (round 10): the policy, the refund now and
+   * when it next changes as labelled rows, and the rest of what is known
+   * folded under "Policy details", so nothing is lost and little is read.
+   */
+  compact?: boolean
+}) {
   const zone = standing.timezone
+
+  if (compact) return <CompactCancellation standing={standing} />
 
   return (
     <div className="reservation-panel__cancellation">
@@ -220,6 +280,67 @@ export function CancellationDetails({ standing }: { standing: CancellationStandi
         </>
       ) : (
         <p className="small muted">{standing.message}</p>
+      )}
+    </div>
+  )
+}
+
+function CompactCancellation({ standing }: { standing: CancellationStanding }) {
+  const zone = standing.timezone
+  const known = standing.status === 'known'
+  const notes = [
+    standing.tier !== null ? `${standing.tier.label}.` : null,
+    standing.message,
+    standing.paid_note,
+    standing.estimate_note !== null ? `${standing.estimate_note}.` : null,
+    standing.policy?.source_label != null ? `${standing.policy.source_label}.` : null,
+  ].filter((note): note is string => note !== null && note !== '')
+  const percent = (value: number | null) => (value !== null ? ` (${value}%)` : '')
+
+  return (
+    <div className="cancellation-compact">
+      <dl className="guest-sidebar__facts">
+        <div>
+          <dt>Policy</dt>
+          <dd>
+            {standing.policy?.name ?? (known ? 'Unnamed' : 'Not known')}
+            {standing.estimate && (
+              <span className="chip chip--amber cancellation-compact__estimate" title={standing.estimate_note ?? undefined}>
+                Estimate
+              </span>
+            )}
+          </dd>
+        </div>
+        {known && (
+          <div>
+            <dt>Refund now</dt>
+            <dd className={`reservation-panel__stage reservation-panel__stage--${standing.stage ?? 'none'}`}>
+              {standing.stage === 'full' ? 'Full' : standing.stage === 'partial' ? 'Partial' : 'None'}
+              {standing.refund !== null && ` · ${formatMoney(standing.refund)}${percent(standing.refund_percent)}`}
+            </dd>
+          </div>
+        )}
+        {known && standing.next_change !== null && (
+          <div>
+            <dt>Changes</dt>
+            <dd>
+              {formatMoment(standing.next_change.at, { timeZone: zone })}
+              {standing.next_change.refund !== null &&
+                ` → ${formatMoney(standing.next_change.refund)}${percent(standing.next_change.refund_percent)}`}
+            </dd>
+          </div>
+        )}
+      </dl>
+      {!known && standing.message !== null && <p className="small faint cancellation-compact__line">{standing.message}</p>}
+      {known && notes.length > 0 && (
+        <details className="cancellation-compact__more">
+          <summary className="small">Policy details</summary>
+          {notes.map((note) => (
+            <p key={note} className="small faint">
+              {note}
+            </p>
+          ))}
+        </details>
       )}
     </div>
   )

@@ -649,3 +649,23 @@ describe('the timeline’s reach', () => {
     expect(within(future).getByRole('button', { name: /^Manual price .* change or remove$/ })).toBeInTheDocument()
   })
 })
+
+describe('the month view’s display options', () => {
+  it('offers only what the month view draws: the minimum stay and the currencies', async () => {
+    renderCalendar()
+
+    await waitFor(() => expect(within(cell('2026-12-14')).getByText('CA$56')).toBeInTheDocument())
+    expect(within(cell('2026-12-14')).queryByTestId('calendar-min-stay')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Display options' }))
+    const panel = screen.getByRole('dialog', { name: 'Calendar display options' })
+    expect(within(panel).queryByLabelText('Nightly price')).not.toBeInTheDocument()
+    expect(within(panel).queryByLabelText('Compact')).not.toBeInTheDocument()
+
+    await userEvent.click(within(panel).getByLabelText('Minimum stay'))
+    expect(within(cell('2026-12-14')).getByTestId('calendar-min-stay')).toHaveTextContent('28+')
+
+    await userEvent.click(within(panel).getByRole('checkbox', { name: /USD/ }))
+    expect(screen.queryByRole('radio', { name: 'USD' })).not.toBeInTheDocument()
+  })
+})

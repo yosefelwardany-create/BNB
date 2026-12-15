@@ -11,6 +11,7 @@ use App\Support\Concerns\BelongsToOrganization;
 use App\Support\Models\BaseModel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Something the agent would like to know, waiting for a person.
@@ -46,12 +47,15 @@ class AgentLearningProposal extends BaseModel
 
     public const STATUS_EXPIRED = 'expired';
 
+    /** Written, or rewritten from their instruction, by a person revising a turned-down one. */
+    public const ORIGIN_PERSON = 'person';
+
     protected $fillable = [
         'organization_id', 'property_id', 'run_id', 'kind', 'topic', 'topic_key',
         'proposed_content', 'current_content', 'knowledge_entry_id', 'summary',
         'source_conversation_ids', 'confidence', 'origin', 'provider', 'fingerprint',
         'status', 'decided_by_id', 'decided_at', 'rejection_reason',
-        'applied_entry_id', 'expires_at',
+        'applied_entry_id', 'expires_at', 'revised_from_id',
     ];
 
     protected $attributes = ['status' => self::STATUS_PROPOSED];
@@ -90,6 +94,28 @@ class AgentLearningProposal extends BaseModel
     public function knowledgeEntry(): BelongsTo
     {
         return $this->belongsTo(PropertyKnowledgeEntry::class, 'knowledge_entry_id');
+    }
+
+    /** The turned-down proposal this one revises, if it is a revision. */
+    public function revisedFrom(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'revised_from_id');
+    }
+
+    /** The revision a person saved in place of this one, once they have. */
+    public function revision(): HasOne
+    {
+        return $this->hasOne(self::class, 'revised_from_id');
+    }
+
+    /**
+     * Whether a person may revise it now: turned down or left to expire, and
+     * not revised already.
+     */
+    public function isRevisable(): bool
+    {
+        return in_array($this->status, [self::STATUS_REJECTED, self::STATUS_EXPIRED], true)
+            || ($this->status === self::STATUS_PROPOSED && ! $this->isOpen());
     }
 
     /** Whether approval would replace text that is already there. */

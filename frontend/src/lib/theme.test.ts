@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initTheme, setThemePreference, toggleTheme } from '@/lib/theme'
+import { DARK_LIFT_DEFAULT, DARK_LIFT_MAX, initTheme, setDarkLift, setThemePreference, toggleTheme } from '@/lib/theme'
 
 /**
  * Light and dark.
@@ -38,5 +38,34 @@ describe('theme', () => {
     initTheme()
 
     expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  it('lightens the dark theme a little by default, on the root before the first render', () => {
+    initTheme()
+
+    expect(document.documentElement.style.getPropertyValue('--dark-lift')).toBe(`${DARK_LIFT_DEFAULT}%`)
+    expect(DARK_LIFT_DEFAULT).toBeGreaterThan(0)
+  })
+
+  it('applies and remembers a brightness, kept within its range, and forgets the default', () => {
+    setDarkLift(9)
+    expect(document.documentElement.style.getPropertyValue('--dark-lift')).toBe('9%')
+    expect(localStorage.getItem('habitat.theme.darkLift')).toBe('9')
+
+    setDarkLift(99)
+    expect(document.documentElement.style.getPropertyValue('--dark-lift')).toBe(`${DARK_LIFT_MAX}%`)
+
+    setDarkLift(DARK_LIFT_DEFAULT)
+    expect(localStorage.getItem('habitat.theme.darkLift')).toBeNull()
+  })
+
+  it('restores the remembered brightness on the next visit, and ignores nonsense', () => {
+    localStorage.setItem('habitat.theme.darkLift', '0')
+    initTheme()
+    expect(document.documentElement.style.getPropertyValue('--dark-lift')).toBe('0%')
+
+    localStorage.setItem('habitat.theme.darkLift', 'very dark')
+    initTheme()
+    expect(document.documentElement.style.getPropertyValue('--dark-lift')).toBe(`${DARK_LIFT_DEFAULT}%`)
   })
 })
