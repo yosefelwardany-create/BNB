@@ -19,6 +19,7 @@ use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Pricing\Services\PricingEngine;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Properties\Models\Unit;
+use App\Domain\Properties\Support\ListingPhotoUrls;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Reservations\Models\ReservationNight;
 use App\Domain\Users\Services\AccessControl;
@@ -146,6 +147,11 @@ class CalendarController extends Controller
 
         $booked = $this->bookedRates(array_keys($pastBookings), $from, $to);
 
+        // A photo to know each row by, the same one the month view's rail
+        // shows; null where the property has none, and the grid draws its
+        // initials instead.
+        $photos = ListingPhotoUrls::for($listings);
+
         $rows = [];
 
         foreach ($computed as [$listing, $days, $over]) {
@@ -169,6 +175,7 @@ class CalendarController extends Controller
                 'listing_status' => $listing->status->value,
                 'property_id' => $listing->property_id,
                 'property_name' => $listing->property?->displayName(),
+                'photo_url' => $photos[(string) $listing->getKey()] ?? null,
                 'timezone' => $listing->property?->timezone,
                 'currency' => $listing->currency,
                 // The property's minimum nightly price in this listing's
@@ -214,11 +221,14 @@ class CalendarController extends Controller
         $restricted = $this->access->restrictedPropertyIds($this->currentUser());
 
         $listings = $this->visibleListings($bounds->earliest(), $bounds->latest()->addDay(), $restricted, [])
-            // One photo per property, in one query (a limited eager load).
+            // One photo per property, in one query (a limited eager load);
+            // see ListingPhotoUrls for when it has to look further.
             ->with(['property.coverPhoto'])
             ->orderBy('name')
             ->limit(200)
             ->get();
+
+        $photos = ListingPhotoUrls::for($listings);
 
         return response()->json([
             'data' => $listings->map(fn (Listing $listing): array => [
@@ -229,7 +239,7 @@ class CalendarController extends Controller
                 'property_name' => $listing->property?->displayName(),
                 'currency' => $listing->currency,
                 'timezone' => $listing->property?->timezone,
-                'photo_url' => $listing->property?->coverPhoto?->url(),
+                'photo_url' => $photos[(string) $listing->getKey()] ?? null,
             ])->values()->all(),
             'meta' => ['bounds' => $bounds->toArray()],
         ]);

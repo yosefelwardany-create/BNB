@@ -88,6 +88,72 @@ return [
 
     'releases' => [
 
+        // Round 10, for the host team.
+        [
+            'id' => '2026-12-15-round-10',
+            'date' => '2026-12-15',
+            'title' => 'Bookings that stay in sync, and an inbox you can tune',
+            'visibility' => 'public',
+            'audience' => ['host'],
+            'items' => [
+                [
+                    'category' => 'fixed',
+                    'title' => 'Confirmed bookings no longer show as Inquiry',
+                    'description' => 'When a guest books after asking, the booking now takes over the inquiry and its conversation, even on other dates. Habitat re-checks open inquiries on every message, every channel update and once an hour, and the ones left behind earlier were put right.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Property and room colours',
+                    'description' => 'Give each property or room a colour under Properties > Colours. It shows as a dot in the inbox, the calendar and on reservations, so the grey room is easy to spot.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Hide or dismiss held auto-replies',
+                    'description' => 'Hide the agent\'s held, unsent replies in a chat, or everywhere from Settings > Display. Dismiss one with its X and it is gone for good.',
+                ],
+                [
+                    'category' => 'improved',
+                    'title' => 'A cleaner thread header and reservation sidebar',
+                    'description' => 'The header keeps to the essentials, and you choose which extra details always show under Settings > Display. The sidebar is grouped into Stay, Booking, Cancellation, Arrival and Guest. Airbnb chips are dark red now; bright red is only for urgent.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Edit prices right in the table',
+                    'description' => 'Click a night\'s price on Pricing to change it, for the next 30 nights or any dates after. Click, shift-click or drag across nights to set a price or minimum stay for all of them at once.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Put a turned-down learning right',
+                    'description' => 'After turning a learning down, edit its text or tell the agent what to change, review the result and save it to the knowledge base.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'What each agent sent, day by day',
+                    'description' => 'The agent activity log now counts the messages each agent sent per day and lists each one with what it answered, the thread and the property.',
+                ],
+                [
+                    'category' => 'improved',
+                    'title' => 'Choose agents with toggle buttons',
+                    'description' => 'Picking several agents is now a row of buttons that light up when chosen.',
+                ],
+                [
+                    'category' => 'improved',
+                    'title' => 'Calendar photos and display options',
+                    'description' => 'Every property shows a photo now, or its initials when it has none. The new gear button chooses what the calendar shows and which currencies it offers.',
+                ],
+                [
+                    'category' => 'improved',
+                    'title' => 'A lighter dark mode',
+                    'description' => 'Dark mode is a little lighter, and Settings > Display has a slider to make it brighter or darker.',
+                ],
+                [
+                    'category' => 'fixed',
+                    'title' => '"The agent may tell guests this" works again',
+                    'description' => 'On the Agents page the switch was covered by the Save bar, so clicks missed it. It switches every time now.',
+                ],
+            ],
+        ],
+
         // Round 9, for the host team.
         [
             'id' => '2026-12-13-round-9',

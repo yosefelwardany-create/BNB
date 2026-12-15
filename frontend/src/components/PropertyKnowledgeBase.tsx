@@ -22,6 +22,7 @@ export function PropertyKnowledgeBase({
     propertyId,
     mayEdit,
     addRequest = 0,
+    onEditingChange,
 }: {
     propertyId: string;
     mayEdit: boolean;
@@ -31,11 +32,25 @@ export function PropertyKnowledgeBase({
      * a second one that could drift from it.
      */
     addRequest?: number;
+    /**
+     * Told when an entry starts or stops being edited here. The Agents page
+     * floats its "Save brief" bar over this section, and an entry form is
+     * saved by its own button: while one is open the page docks its bar, so
+     * the bar is not lying over the form's switch and taking its clicks.
+     */
+    onEditingChange?: (editing: boolean) => void;
 }) {
     const queryClient = useQueryClient();
     // An entry's id while it is edited, or 'new' while one is added.
     const [editing, setEditing] = useState<string | null>(null);
     const [seenRequest, setSeenRequest] = useState(addRequest);
+
+    useEffect(() => {
+        onEditingChange?.(editing !== null);
+    }, [editing, onEditingChange]);
+
+    // Leaving the page with a form open must not leave the bar docked.
+    useEffect(() => () => onEditingChange?.(false), [onEditingChange]);
 
     if (addRequest !== seenRequest) {
         setSeenRequest(addRequest);
@@ -237,7 +252,7 @@ function EntryForm({
 
     return (
         <form
-            className="stack bordered p-2"
+            className="stack bordered p-2 knowledge-entry-form"
             onSubmit={(event) => {
                 event.preventDefault();
                 save.mutate();

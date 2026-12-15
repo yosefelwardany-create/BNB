@@ -153,15 +153,15 @@
     transform var(--dur-2) var(--ease-out),
     box-shadow var(--dur-2) var(--ease-out),
     border-color var(--dur-2) var(--ease-out),
-    background-color var(--dur-2) var(--ease-out);
+    background-color var(--dur-2) var(--ease-out),
+    opacity var(--dur-2) var(--ease-out);
 }
 .agent-card__main:hover {
   transform: translateY(-2px);
   border-color: var(--border-strong);
   box-shadow: var(--shadow);
 }
-.agent-card__main:focus-visible,
-.agent-card__main:has(.agent-card__check:focus-visible) {
+.agent-card__main:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -226,13 +226,20 @@
   font-size: 12px;
 }
 
-/* Choosing several: the card is a checkbox, with its tick in the corner. */
-.agent-card__check {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
+/*
+ * Choosing several: the card is a toggle button, with its tick in the corner.
+ * The ones not picked are dimmed, so the picked ones read as lit.
+ */
+.agent-roster__cards.is-selecting .agent-card:not(.is-picked) .agent-card__main {
+  opacity: 0.6;
+  box-shadow: none;
+}
+.agent-roster__cards.is-selecting .agent-card:not(.is-picked) .agent-card__face {
+  filter: grayscale(0.8);
+}
+.agent-roster__cards.is-selecting .agent-card:not(.is-picked) .agent-card__main:hover,
+.agent-roster__cards.is-selecting .agent-card:not(.is-picked) .agent-card__main:focus-visible {
+  opacity: 0.9;
 }
 .agent-card__tick {
   position: absolute;
@@ -250,6 +257,7 @@
 }
 .agent-card.is-picked .agent-card__main {
   border-color: var(--lime-600);
+  background: linear-gradient(180deg, var(--accent-subtle), var(--surface) 70%);
   box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-sm);
 }
 .agent-card.is-picked .agent-card__tick {
@@ -849,6 +857,12 @@
   box-shadow: var(--shadow);
   backdrop-filter: blur(12px);
 }
+/*
+ * While a knowledge-base entry is open the bar stays where it is in the page
+ * instead of floating: the entry form is saved by its own button, and a
+ * see-through bar lying over its switch took the clicks meant for the switch.
+ */
+.agent-savebar--docked { position: static; }
 .agent-savebar__note { min-width: 0; margin: 0; color: var(--text-muted); }
 .agent-savebar__error { color: var(--rose); font-weight: 600; }
 
@@ -1185,3 +1199,37 @@ a.link-chip__link:hover { border-color: var(--lime-600); background: var(--accen
     transition: none;
   }
 }
+
+/* Putting a turned-down learning right, under its card. */
+.revise-learning { padding-top: 10px; border-top: 1px dashed var(--border); }
+
+/* ---------- Messages each agent sent, day by day ---------- */
+
+.sent-days__scroll { overflow-x: auto; }
+.sent-days { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.sent-days th,
+.sent-days td { padding: 4px 3px; text-align: center; border-bottom: 1px solid var(--border); }
+.sent-days thead th { font-weight: 600; vertical-align: bottom; }
+.sent-days__day abbr { text-decoration: none; line-height: 1.15; }
+.sent-days__agent { text-align: left !important; white-space: nowrap; display: grid; gap: 1px; padding-right: 10px !important; }
+/* A short column per day: the bar is the shape, the number underneath is the count. */
+.sent-days__cell {
+  position: relative;
+  height: 44px;
+  min-width: 22px;
+  vertical-align: bottom;
+}
+.sent-days__bar {
+  display: block;
+  width: 10px;
+  margin: 0 auto 2px;
+  border-radius: 3px 3px 0 0;
+  background: var(--lime-500);
+}
+.sent-days__cell.is-zero .sent-days__bar { background: var(--border); }
+.sent-days__cell.is-zero .sent-days__count { color: var(--text-faint); }
+.sent-days__total { font-weight: 700; }
+
+.sent-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sent-log p { margin: 0; overflow-wrap: anywhere; }
+.sent-log__context q { quotes: '“' '”'; }

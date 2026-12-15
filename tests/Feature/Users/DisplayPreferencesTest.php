@@ -37,14 +37,14 @@ class DisplayPreferencesTest extends TestCase
     {
         $this->getJson('/api/v1/auth/me')
             ->assertOk()
-            ->assertJsonPath('user.display', ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => [], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true]);
+            ->assertJsonPath('user.display', ['date_style' => 'medium', 'clock' => '24h', 'pinned_nav' => [], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true, 'inbox_hide_held_replies' => false, 'inbox_header_details' => ['local_time']]);
     }
 
     public function test_a_choice_is_kept_and_returned(): void
     {
         $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'long', 'clock' => '12h']])
             ->assertOk()
-            ->assertJsonPath('data.display', ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true]);
+            ->assertJsonPath('data.display', ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true, 'inbox_hide_held_replies' => false, 'inbox_header_details' => ['local_time']]);
 
         $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.date_style', 'long');
     }
@@ -54,7 +54,7 @@ class DisplayPreferencesTest extends TestCase
         $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'dmy']])->assertOk();
         $this->patchJson('/api/v1/auth/profile', ['display' => ['clock' => '12h']])->assertOk();
 
-        $this->assertEquals(['date_style' => 'dmy', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true], $this->user->fresh()->display_preferences);
+        $this->assertEquals(['date_style' => 'dmy', 'clock' => '12h', 'pinned_nav' => [], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true, 'inbox_hide_held_replies' => false, 'inbox_header_details' => ['local_time']], $this->user->fresh()->display_preferences);
     }
 
     public function test_an_unknown_style_is_refused(): void
@@ -97,7 +97,7 @@ class DisplayPreferencesTest extends TestCase
         $this->patchJson('/api/v1/auth/profile', ['display' => ['clock' => '12h']])->assertOk();
 
         $this->assertEquals(
-            ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => ['/calendar'], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true],
+            ['date_style' => 'long', 'clock' => '12h', 'pinned_nav' => ['/calendar'], 'seen_features' => [], 'temperature_unit' => 'auto', 'background_animation' => true, 'inbox_hide_held_replies' => false, 'inbox_header_details' => ['local_time']],
             $this->user->fresh()->display_preferences,
         );
     }
@@ -180,7 +180,7 @@ class DisplayPreferencesTest extends TestCase
         $this->patchJson('/api/v1/auth/profile', ['display' => ['seen_features' => ['pricing-redesign']]])->assertOk();
 
         $this->assertEquals(
-            ['date_style' => 'medium', 'clock' => '12h', 'pinned_nav' => ['/inbox'], 'seen_features' => ['pricing-redesign'], 'temperature_unit' => 'auto', 'background_animation' => true],
+            ['date_style' => 'medium', 'clock' => '12h', 'pinned_nav' => ['/inbox'], 'seen_features' => ['pricing-redesign'], 'temperature_unit' => 'auto', 'background_animation' => true, 'inbox_hide_held_replies' => false, 'inbox_header_details' => ['local_time']],
             $this->user->fresh()->display_preferences,
         );
     }
@@ -265,12 +265,68 @@ class DisplayPreferencesTest extends TestCase
     public function test_choosing_the_new_settings_keeps_the_pins_and_the_seen_labels(): void
     {
         $this->patchJson('/api/v1/auth/profile', ['display' => ['pinned_nav' => ['/inbox'], 'seen_features' => ['pinned-nav']]])->assertOk();
-        $this->patchJson('/api/v1/auth/profile', ['display' => ['temperature_unit' => 'c', 'background_animation' => false]])->assertOk();
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['temperature_unit' => 'c', 'background_animation' => false, 'inbox_hide_held_replies' => false, 'inbox_header_details' => ['local_time']]])->assertOk();
 
         $stored = $this->user->fresh()->display_preferences;
         $this->assertSame(['/inbox'], $stored['pinned_nav']);
         $this->assertSame(['pinned-nav'], $stored['seen_features']);
         $this->assertSame('c', $stored['temperature_unit']);
         $this->assertFalse($stored['background_animation']);
+    }
+
+    public function test_the_inbox_shows_held_replies_and_the_local_time_until_somebody_chooses_otherwise(): void
+    {
+        $this->getJson('/api/v1/auth/me')
+            ->assertJsonPath('user.display.inbox_hide_held_replies', false)
+            ->assertJsonPath('user.display.inbox_header_details', ['local_time']);
+    }
+
+    public function test_the_inbox_choices_are_kept_and_leave_the_other_choices_alone(): void
+    {
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['date_style' => 'dmy', 'pinned_nav' => ['/inbox']]])->assertOk();
+
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['inbox_hide_held_replies' => '1']])
+            ->assertOk()
+            ->assertJsonPath('data.display.inbox_hide_held_replies', true);
+        $this->assertTrue($this->user->fresh()->display_preferences['inbox_hide_held_replies']);
+
+        // Kept in the header's own order, each once, whatever order they came in.
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['inbox_header_details' => ['money', 'channel', 'money', 'code']]])
+            ->assertOk()
+            ->assertJsonPath('data.display.inbox_header_details', ['channel', 'code', 'money'])
+            ->assertJsonPath('data.display.inbox_hide_held_replies', true)
+            ->assertJsonPath('data.display.date_style', 'dmy')
+            ->assertJsonPath('data.display.pinned_nav', ['/inbox']);
+
+        // None at all is a choice too: the essentials alone.
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['inbox_header_details' => []]])
+            ->assertOk()
+            ->assertJsonPath('data.display.inbox_header_details', []);
+        $this->getJson('/api/v1/auth/me')->assertJsonPath('user.display.inbox_header_details', []);
+    }
+
+    public function test_the_header_details_are_exactly_the_inbox_s_in_its_order(): void
+    {
+        // The header is drawn in the browser from this list; a detail added
+        // there and not here could never be chosen.
+        $source = (string) file_get_contents(base_path('frontend/src/components/inbox/inboxDisplay.ts'));
+        $list = substr($source, (int) strpos($source, 'export const HEADER_DETAILS'), (int) strpos($source, 'export const DEFAULT_HEADER_DETAILS') - (int) strpos($source, 'export const HEADER_DETAILS'));
+
+        preg_match_all("/\\bvalue: '([^']+)'/", $list, $matches);
+
+        $this->assertSame(DisplayPreferences::INBOX_HEADER_DETAILS, $matches[1]);
+    }
+
+    public function test_only_known_header_details_are_accepted(): void
+    {
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['inbox_header_details' => ['channel', 'passport_number']]])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('display.inbox_header_details.1');
+        $this->patchJson('/api/v1/auth/profile', ['display' => ['inbox_hide_held_replies' => 'sometimes']])
+            ->assertUnprocessable();
+
+        $this->assertSame(['local_time'], DisplayPreferences::resolve($this->user->fresh()->display_preferences)['inbox_header_details']);
+        // Something stored that the header no longer knows is dropped when read.
+        $this->assertSame(['code'], DisplayPreferences::resolve(['inbox_header_details' => ['retired', 'code']])['inbox_header_details']);
     }
 }

@@ -27,19 +27,18 @@ import { formatMoney } from '@/lib/format'
 import { toast } from '@/lib/toast'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { FloorCard } from './pricing/FloorCard'
-import { ManualPriceButton, ManualPriceEditor } from './pricing/ManualPriceEditor'
+import { ManualPriceEditor } from './pricing/ManualPriceEditor'
 import { ModeCards } from './pricing/ModeCards'
+import { NightsTable } from './pricing/NightsTable'
 import { PreviewStrip, type ManualPriceControls, type PreviewStatus } from './pricing/PreviewStrip'
 import { StrategyCard } from './pricing/StrategyCard'
+import { nightWithManualPrice } from './pricing/bulkNights'
 import {
   MODE_LABELS,
-  moneyOf,
-  percent,
   pluralNights,
   signedMoney,
   toDecimalInput,
   toMinorUnits,
-  weekday,
   type PreviewSpan,
 } from './pricing/format'
 import { cachePatch, nightKey, useManualPrices, type ManualPriceChange, type ManualPriceTarget } from './pricing/manualPrices'
@@ -69,10 +68,12 @@ import { cachePatch, nightKey, useManualPrices, type ManualPriceChange, type Man
  *    `revenue.manage`, and is disabled or not rendered without it. The server
  *    checks both again.
  *  - A night's manual price is the exception: it is changed or removed on the
- *    spot from the 30-night table and the live preview through the
+ *    spot from the table of nights and the live preview through the
  *    calendar's own endpoint, so it takes the calendar's permissions
  *    (`calendar.update` and `listings.update`), is checked against the saved
- *    floor there, and reaches the channels like any calendar edit.
+ *    floor there, and reaches the channels like any calendar edit. The table
+ *    edits a night's price in place, moves through the year 30 nights at a
+ *    time, and changes several chosen nights at once the same way.
  *  - Amounts are typed in the property's currency and sent as minor units.
  */
 export function PricingPage() {
@@ -82,6 +83,8 @@ export function PricingPage() {
   const [listingId, setListingId] = useState<string | null>(null)
   // Kept here so saving (which remounts the editor) does not reset it.
   const [span, setSpan] = useState<PreviewSpan>(14)
+  // The table's first night when moved past the next 30; null is today.
+  const [nightsFrom, setNightsFrom] = useState<string | null>(null)
 
   const properties = useQuery({
     queryKey: ['pricing-properties'],
@@ -123,6 +126,7 @@ export function PricingPage() {
               onChange={(event) => {
                 setChosen(event.target.value)
                 setListingId(null)
+                setNightsFrom(null)
               }}
               style={{ width: 'auto', maxWidth: '100%' }}
             >
@@ -165,6 +169,8 @@ export function PricingPage() {
               listingId={listingId}
               span={span}
               onSpan={setSpan}
+              nightsFrom={nightsFrom}
+              onNightsFrom={setNightsFrom}
             />
           )}
         </QueryState>
@@ -208,11 +214,15 @@ function PricingEditor({
   listingId,
   span,
   onSpan,
+  nightsFrom,
+  onNightsFrom,
 }: {
   detail: PricingPropertyDetail
   listingId: string | null
   span: PreviewSpan
   onSpan: (span: PreviewSpan) => void
+  nightsFrom: string | null
+  onNightsFrom: (from: string | null) => void
 }) {
   const { can } = useAuth()
   const queryClient = useQueryClient()
@@ -291,6 +301,9 @@ function PricingEditor({
       })),
     ],
     refresh: [['pricing-property', detail.property.id], ['pricing-draft-preview', detail.property.id], ['calendar']],
+    // The table pages through the year, so the night may be out of view
+    // by the time the server answers.
+    toastFailures: true,
   })
   const [editing, setEditing] = useState<{ target: ManualPriceTarget; anchor: HTMLElement | SVGElement } | null>(null)
 
@@ -527,7 +540,14 @@ function PricingEditor({
         </div>
       )}
 
-      <NightsTable detail={detail} manual={manual} />
+      <NightsTable
+        key={detail.listing_id ?? 'none'}
+        detail={detail}
+        from={nightsFrom}
+        onFrom={onNightsFrom}
+        manual={manual}
+        onPrice={canSetManual ? manualPrices.change : undefined}
+      />
 
       {editing !== null && (
         <ManualPriceEditor
@@ -562,137 +582,10 @@ function PricingEditor({
   )
 }
 
-/**
- * A night with its manual price changed as the person asked, before the
- * server has answered. A manual price is the night's price and automation
- * leaves the night alone, so nothing else needs working out; a removed one
- * has no price to show until the server says what the rules make it.
- */
+/** The nights with one night's manual price changed as the person asked, before the server has answered. */
 function withManualPrice(nights: PricingNight[], { target, amount }: ManualPriceChange): PricingNight[] {
-  return nights.map((night) => {
-    if (night.listing_id !== target.listingId || night.date !== target.date) return night
-    if (amount === null) return { ...night, override: null, pending: 'clear' }
-
-    const price = moneyOf(amount, target.currency)
-
-    return {
-      ...night,
-      override: price,
-      current: price,
-      final: price,
-      adjustment_basis_points: 0,
-      adjustment: moneyOf(0, target.currency),
-      strategies: [],
-      floor_applied: false,
-      changes: false,
-      pending: 'set',
-    }
-  })
-}
-
-function NightsTable({ detail, manual }: { detail: PricingPropertyDetail; manual: ManualPriceControls | undefined }) {
-  const off = detail.settings.mode === 'off'
-
-  return (
-    <section className="card mb-3">
-      <header className="card__header row row--between">
-        <h2>
-          Next 30 nights <NewBadge feature="manual-price-on-the-spot" />
-        </h2>
-        <span className="small muted">
-          {off ? 'Off: no strategy adjustment.' : detail.settings.mode === 'suggest' ? 'Suggest only: what Automatic would set. Nothing is changed.' : 'Automatic.'}
-        </span>
-      </header>
-      {detail.notes.length > 0 && (
-        <div className="card__body">
-          {detail.notes.map((note) => (
-            <div key={note} className="notice notice--info">
-              {note}
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="table-wrap">
-        <table className="data" aria-label="Next 30 nights">
-          <thead>
-            <tr>
-              <th>Night</th>
-              <th className="numeric">Base</th>
-              <th className="numeric">Strategy adjustment</th>
-              <th className="numeric">Floor</th>
-              <th className="numeric">Final</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {detail.nights.map((night) => (
-              <NightRow key={night.date} night={night} off={off} manual={manual} />
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  )
-}
-
-function NightRow({ night, off, manual }: { night: PricingNight; off: boolean; manual: ManualPriceControls | undefined }) {
-  const adjusted = !off && night.adjustment_basis_points !== 0
-  const target = manual?.targetFor(night) ?? null
-  const failure = manual?.failureFor(night.listing_id, night.date) ?? null
-
-  return (
-    <tr>
-      <td>
-        {formatDay(night.date)} <span className="faint small">{weekday(night.date)}</span>
-      </td>
-      <td className="numeric">{formatMoney(night.base)}</td>
-      <td className="numeric">
-        {adjusted ? (
-          <>
-            {signedMoney(night.adjustment)} <span className="muted small">({percent(night.adjustment_basis_points)})</span>
-            {night.strategies.length > 0 && (
-              <div className="faint small">{night.strategies.map((strategy) => `${strategy.label} ${percent(strategy.basis_points)}`).join(' · ')}</div>
-            )}
-          </>
-        ) : (
-          '—'
-        )}
-      </td>
-      <td className="numeric">{formatMoney(night.floor)}</td>
-      <td className="numeric">
-        {night.pending === 'clear' ? (
-          <span className="faint small">Back to the rules…</span>
-        ) : (
-          <>
-            <strong>{formatMoney(night.final)}</strong>
-            {night.pending === 'set' && <div className="faint small">Saving…</div>}
-            {night.changes && !off && <div className="faint small">now {formatMoney(night.current)}</div>}
-          </>
-        )}
-      </td>
-      <td>
-        <span className="row wrap" style={{ gap: 4 }}>
-          {target !== null && manual !== undefined ? (
-            <ManualPriceButton
-              target={target}
-              open={manual.openKey === nightKey(target.listingId, target.date)}
-              onOpen={manual.open}
-            />
-          ) : (
-            night.override !== null && <Chip label="Manual price" colour="amber" />
-          )}
-          {!night.available && <Chip label="Booked or closed" colour="slate" />}
-          {night.floor_applied && <Chip label="At floor" colour="rose" />}
-          {night.held && <Chip label="Reverted" colour="sky" />}
-        </span>
-        {failure !== null && (
-          <p className="manual-price-failure" role="alert">
-            {failure.change.amount === null ? 'Not removed: ' : 'Not saved: '}
-            {failure.message}
-          </p>
-        )}
-      </td>
-    </tr>
+  return nights.map((night) =>
+    night.listing_id !== target.listingId || night.date !== target.date ? night : nightWithManualPrice(night, amount, target.currency),
   )
 }
 

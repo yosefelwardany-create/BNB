@@ -114,6 +114,14 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Open inquiries and requests to book, asked about again: one the guest
+    // booked, declined or let expire on the channel is brought in line here,
+    // even when no message or webhook said so. Queued per connection.
+    $schedule->command('reservations:sync-statuses --queue')
+        ->hourlyAt(23)
+        ->withoutOverlapping()
+        ->onOneServer();
+
     // Operations: create the cleaning and preparation tasks implied by
     // upcoming departures.
     $schedule->command('operations:generate-turnover-tasks')

@@ -1,4 +1,5 @@
 import { memo, useCallback, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { UnitColorDot } from '@/components/UnitColorDot'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
@@ -33,6 +34,9 @@ import { MonthsView } from './calendar/MonthsView'
 import { calendarReach } from './calendar/reach'
 import { ViewSwitch } from './calendar/ViewSwitch'
 import { useCalendarView } from './calendar/view'
+import { DisplayMenu } from './calendar/DisplayMenu'
+import { ListingPhoto } from './calendar/ListingPhoto'
+import { useCalendarDisplay, type CalendarDisplay } from './calendar/displayOptions'
 import { NewBadge } from '@/components/NewBadge'
 
 const NO_LISTINGS: CalendarListing[] = []
@@ -91,8 +95,13 @@ function TimelineCalendar({ viewSwitch }: { viewSwitch: ReactNode }) {
   const accountCurrencies = currencies.data?.data ?? []
   const displayRates = currencies.data?.meta.rates ?? NO_RATES
   const [chosenCurrency, chooseCurrency] = useDisplayCurrency(session?.user.id)
-  // A choice no longer in the account's list falls back to each listing's own.
-  const displayCurrency = accountCurrencies.some((currency) => currency.code === chosenCurrency) ? chosenCurrency : null
+
+  // What the rows and nights show, from the gear beside the date controls.
+  const [display, changeDisplay, resetDisplay] = useCalendarDisplay(session?.user.id)
+  // The currencies the switch offers: the account's, less any put away in
+  // the gear. A choice no longer offered falls back to each listing's own.
+  const switchable = accountCurrencies.filter((currency) => !display.hiddenCurrencies.includes(currency.code))
+  const displayCurrency = switchable.some((currency) => currency.code === chosenCurrency) ? chosenCurrency : null
 
   const { options: blockProperties } = usePropertyOptions()
   const blockDialog = useRecordDialog<never>()
@@ -293,7 +302,7 @@ function TimelineCalendar({ viewSwitch }: { viewSwitch: ReactNode }) {
   const [editingPrice, setEditingPrice] = useState<{ target: ManualPriceTarget; anchor: HTMLElement } | null>(null)
   const editManualPrice = useCallback(
     (target: ManualPriceTarget, anchor: HTMLElement) => setEditingPrice({ target, anchor }),
-    [],
+    [setEditingPrice],
   )
 
   const changeNights = useMutation({
@@ -522,7 +531,9 @@ function TimelineCalendar({ viewSwitch }: { viewSwitch: ReactNode }) {
           </button>
         </div>
 
-        {accountCurrencies.length > 0 && (
+        <DisplayMenu display={display} currencies={accountCurrencies} onChange={changeDisplay} onReset={resetDisplay} />
+
+        {switchable.length > 0 && display.price && (
           <div className="field filters__end">
             <span className="field__label">Show prices in</span>
             <Segmented
@@ -531,7 +542,7 @@ function TimelineCalendar({ viewSwitch }: { viewSwitch: ReactNode }) {
               onChange={(value) => chooseCurrency(value === 'own' ? null : value)}
               options={[
                 { value: 'own', label: 'Listing’s own' },
-                ...accountCurrencies.map((currency) => ({ value: currency.code, label: currency.code })),
+                ...switchable.map((currency) => ({ value: currency.code, label: currency.code })),
               ]}
             />
           </div>
@@ -551,7 +562,7 @@ function TimelineCalendar({ viewSwitch }: { viewSwitch: ReactNode }) {
         </div>
       )}
 
-      {displayCurrency !== null && (
+      {displayCurrency !== null && display.price && (
         <p className="small muted mb-3" data-testid="calendar-currency-note">
           Prices shown in {displayCurrency}, rounded to whole units, for reading only, at the stored rate and its
           date. Each listing’s own currency is what prices are typed, saved and sent to channels in.
@@ -593,7 +604,11 @@ function TimelineCalendar({ viewSwitch }: { viewSwitch: ReactNode }) {
           emptyTitle="Nothing to show a calendar for"
           emptyBody="Add a property and it appears here. A listing does not have to be published — a draft shows too, because bookings can be taken against one by hand."
         >
-          <div className="calendar" onMouseOver={pointAt} onMouseLeave={() => hoverColumn(null)}>
+          <div
+            className={`calendar${display.density === 'compact' ? ' calendar--compact' : ''}`}
+            onMouseOver={pointAt}
+            onMouseLeave={() => hoverColumn(null)}
+          >
             <style ref={highlight} />
             <table>
               <thead>
@@ -605,7 +620,7 @@ function TimelineCalendar({ viewSwitch }: { viewSwitch: ReactNode }) {
                       data-date={key}
                       className={[
                         'calendar__header',
-                        weekend ? 'calendar__day--weekend' : '',
+                        weekend && display.weekends ? 'calendar__day--weekend' : '',
                         key === today ? 'calendar__day--today' : '',
                         key < today ? 'calendar__day--past' : '',
                       ]
@@ -636,6 +651,7 @@ function TimelineCalendar({ viewSwitch }: { viewSwitch: ReactNode }) {
                       occupants={occupants}
                       displayCurrency={displayCurrency}
                       displayRates={displayRates}
+                      display={display}
                       onEditManualPrice={canSetManual ? editManualPrice : undefined}
                       editingDate={editingPrice?.target.listingId === row.listing_id ? editingPrice.target.date : null}
                     />
@@ -775,6 +791,7 @@ const ListingRow = memo(function ListingRow({
   occupants,
   displayCurrency,
   displayRates,
+  display,
   onEditManualPrice,
   editingDate,
 }: {
@@ -786,6 +803,8 @@ const ListingRow = memo(function ListingRow({
   occupants: Map<string, Occupant>
   displayCurrency: string | null
   displayRates: DisplayRate[]
+  /** What the person chose to see, from the gear. */
+  display: CalendarDisplay
   /** Absent for somebody who may not change the calendar's prices. */
   onEditManualPrice?: (target: ManualPriceTarget, anchor: HTMLElement) => void
   /** The night of this listing whose manual price editor is open. */
@@ -798,8 +817,22 @@ const ListingRow = memo(function ListingRow({
   return (
     <tr ref={measure} data-index={index}>
       <td className="calendar__listing">
-        <div className="strong truncate">{row.property_name}</div>
-        <div className="small faint truncate">{row.listing_name}</div>
+        <div className={display.photo ? 'calendar__listing-head' : undefined}>
+          {display.photo && (
+            <ListingPhoto
+              url={row.photo_url}
+              name={row.property_name}
+              className="calendar__photo"
+              fallbackClassName="calendar__photo calendar__photo--initials"
+            />
+          )}
+          <div className="calendar__listing-names">
+            <div className="strong truncate">
+              <UnitColorDot propertyId={row.property_id} listingId={row.listing_id} size={8} /> {row.property_name}
+            </div>
+            <div className="small faint truncate">{row.listing_name}</div>
+          </div>
+        </div>
         {/* Said plainly: these nights can be booked by hand but
             no guest can reach them. */}
         {row.listing_status !== 'published' && (
@@ -812,25 +845,34 @@ const ListingRow = memo(function ListingRow({
               : `No ${row.currency}→${displayCurrency} rate yet: shown in ${row.currency}`}
           </div>
         )}
-        <div className="small faint">
-          {row.summary.occupancy_rate}% occupied
-        </div>
-        <div className="occupancy" aria-hidden="true">
-          <span style={{ width: `${Math.min(100, row.summary.occupancy_rate)}%` }} />
-        </div>
+        {display.occupancy && (
+          <>
+            <div className="small faint">
+              {row.summary.occupancy_rate}% occupied
+            </div>
+            <div className="occupancy" aria-hidden="true">
+              <span style={{ width: `${Math.min(100, row.summary.occupancy_rate)}%` }} />
+            </div>
+          </>
+        )}
       </td>
 
-      {columns.map(({ key, weekend }) => {
+      {columns.map(({ key, weekend }, position) => {
         const day = byDate.get(key)
-        const guest =
-          occupants.get(`${row.listing_id}|${key}`) ??
-          occupants.get(`property:${row.property_id}|${key}`)
+        const guestOn = (date: string | undefined) =>
+          date === undefined
+            ? undefined
+            : (occupants.get(`${row.listing_id}|${date}`) ?? occupants.get(`property:${row.property_id}|${date}`))
+        const guest = guestOn(key)
+        // The name is written once per stay in view, on its first night, so
+        // a week-long booking does not repeat it seven times.
+        const firstOfStay = guest !== undefined && guestOn(columns[position - 1]?.key) !== guest
 
         const classes = ['calendar__day']
         // Before today: who stayed and what the night cost, read-only.
         const past = day?.past ?? key < today
 
-        if (weekend) classes.push('calendar__day--weekend')
+        if (weekend && display.weekends) classes.push('calendar__day--weekend')
         if (key === today) classes.push('calendar__day--today')
         if (past) classes.push('calendar__day--past')
 
@@ -880,7 +922,7 @@ const ListingRow = memo(function ListingRow({
             {day !== undefined && day.total_units > 1
               ? day.remaining_units
               : day?.sold_units
-                ? guest?.channel !== undefined
+                ? guest?.channel !== undefined && display.channel
                   ? (
                     <span className={`calendar__channel calendar__channel--${channelBadge(guest.channel).tone}`}>
                       {channelBadge(guest.channel).letter}
@@ -888,7 +930,17 @@ const ListingRow = memo(function ListingRow({
                   )
                   : '●'
                 : day?.source_available === false ? '×' : ''}
-            {day?.pending === 'clear' ? (
+            {display.guestName && firstOfStay && day?.sold_units ? (
+              <span className="calendar__guest" data-testid="calendar-guest">
+                {guest.name.split(/\s+/)[0]}
+              </span>
+            ) : null}
+            {display.minStay && day !== undefined && day.minimum_nights !== null && day.minimum_nights > 1 && !past && (
+              <span className="calendar__minstay" data-testid="calendar-min-stay">
+                {day.minimum_nights}+
+              </span>
+            )}
+            {!display.price ? null : day?.pending === 'clear' ? (
               <span className="calendar__price calendar__price--pending" title="Back to the pricing rules…">…</span>
             ) : typeof day?.rate === 'number' && day.rate_override !== null && day.pending === undefined && onEditManualPrice !== undefined && !past ? (
               // A manual price: the price itself opens its editor.

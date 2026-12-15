@@ -114,7 +114,9 @@ function renderInbox({
   context = contextFixture(),
   upsells = upsellsFixture(),
   changeRequests = [],
+  thread = {},
 }: {
+  thread?: Partial<Conversation>
   route?: string
   rows?: Conversation[]
   summary?: Record<string, number>
@@ -127,7 +129,7 @@ function renderInbox({
     'GET organization/announcements': { body: { data: [], meta: { maintenance_notice: null } } },
     'GET conversations/summary': { body: { data: summary } },
     'GET conversations': { body: page(rows) },
-    'GET conversations/con_1': { body: { data: conversation({ translation: threadTranslation() }) } },
+    'GET conversations/con_1': { body: { data: conversation({ translation: threadTranslation(), ...thread }) } },
     'GET conversations/con_1/scheduled': { body: { data: [] } },
     'GET conversations/con_1/reply-suggestions': { body: { data: null } },
     'GET conversations/con_1/stay': { body: { data: stayFixture() } },
@@ -202,15 +204,28 @@ describe('the guest sidebar', () => {
 
     const sidebar = await screen.findByRole('complementary', { name: 'Guest details' })
     expect(within(header).queryByText('Check-in')).not.toBeInTheDocument()
+    // Grouped (round 10): the stay, the booking and the cancellation each
+    // under their own heading, with short labels.
     const stay = await within(sidebar).findByRole('region', { name: 'Stay' })
-    for (const label of ['Check-in', 'Check-out', 'Nights', 'Guests', 'Booked', 'Channel', 'Status']) {
+    for (const label of ['Check-in', 'Check-out', 'Nights', 'Guests', 'Room']) {
       expect(within(stay).getByText(label)).toBeInTheDocument()
     }
     expect(within(stay).getByText('Guests').nextSibling).toHaveTextContent('2 adults, 1 child')
-    expect(within(stay).getByText('HMTEST1234')).toBeInTheDocument()
-    expect(within(stay).getByRole('button', { name: 'Copy airbnb confirmation code' })).toBeInTheDocument()
-    expect(stay).toHaveTextContent('Cancellation')
-    expect(stay).toHaveTextContent('A full refund applies now.')
+    expect(within(stay).getByText('Room').nextSibling).toHaveTextContent('Harbour Loft')
+    const booking = within(sidebar).getByRole('region', { name: 'Booking' })
+    for (const label of ['Status', 'Channel', 'Code', 'Booked', 'Total', 'Payout']) {
+      expect(within(booking).getByText(label)).toBeInTheDocument()
+    }
+    expect(within(booking).getByText('HMTEST1234')).toBeInTheDocument()
+    expect(within(booking).getByRole('button', { name: 'Copy airbnb confirmation code' })).toBeInTheDocument()
+    // Airbnb in its dark red; bright red is for what is urgent.
+    expect(within(booking).getByText('Airbnb')).toHaveClass('chip--wine')
+    const cancellation = within(sidebar).getByRole('region', { name: 'Cancellation' })
+    expect(within(cancellation).getByText('Refund now').nextSibling).toHaveTextContent('Full · €860.00 (100%)')
+    expect(within(cancellation).getByText('Policy').nextSibling).toHaveTextContent('Firm')
+    // The fine print is kept, folded.
+    expect(within(cancellation).getByText('Policy details')).toBeInTheDocument()
+    expect(cancellation).toHaveTextContent('Full refund up to 30 days before check-in.')
     expect(localStorage.getItem('habitat.inbox.guest-details:usr_1')).toBe('open')
   })
 
@@ -295,6 +310,50 @@ describe('the guest sidebar', () => {
       expect(scrolled.mock.contexts.some((element) => (element as Element).classList.contains('change-requests'))).toBe(true),
     )
     scrolled.mockRestore()
+  })
+
+  it('groups who the guest is and how to reach them, leaving out what it does not know', async () => {
+    windowWidth(1440)
+    renderInbox({
+      thread: {
+        guest: {
+          id: 'gst_1',
+          first_name: 'Marta',
+          last_name: 'Silva',
+          display_name: 'Marta Silva',
+          email: 'marta@example.test',
+          phone: '+351 900 000 000',
+          country_code: 'PT',
+          language: 'pt',
+          stats: { reservations: 1, nights: 4, lifetime_value: null, first_stay_date: null, last_stay_date: null, is_returning: false },
+        },
+      },
+    })
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Guest details' })
+    const guest = await within(sidebar).findByRole('region', { name: 'Guest' })
+    expect(within(guest).getByText('Language').nextSibling).toHaveTextContent('Portuguese')
+    expect(within(guest).getByText('Country').nextSibling).toHaveTextContent('Portugal')
+    expect(within(guest).getByRole('link', { name: 'marta@example.test' })).toHaveAttribute('href', 'mailto:marta@example.test')
+    expect(within(guest).getByRole('link', { name: '+351 900 000 000' })).toHaveAttribute('href', 'tel:+351900000000')
+    // Every group has a heading, in the order they are looked for.
+    expect(within(sidebar).getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+      'Stay',
+      'Booking',
+      'Cancellation',
+      'Arrival details',
+      'Guest',
+      expect.stringContaining('Internal notes'),
+    ])
+  })
+
+  it('leaves the guest group out when there is nothing to say', async () => {
+    windowWidth(1440)
+    renderInbox({ context: contextFixture({ guest: { ...contextFixture().guest!, language: null, country_code: null } }) })
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Guest details' })
+    await within(sidebar).findByRole('region', { name: 'Stay' })
+    expect(within(sidebar).queryByRole('region', { name: 'Guest' })).not.toBeInTheDocument()
   })
 
   it('says when the arrival details are held back or not sent yet', async () => {

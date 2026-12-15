@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
 import { stubApi } from '@/test/server'
 import { DEFAULT_DISPLAY, setDisplayPreferences } from '@/lib/datetime'
+import { DARK_LIFT_DEFAULT, setThemePreference } from '@/lib/theme'
 
 /**
  * Settings > Display: each person chooses how dates and times are written,
@@ -111,5 +112,30 @@ describe('the Display setting', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('That could not be saved.')
     expect(toggle).toBeChecked()
+  })
+
+  it('switches the theme and the dark theme’s brightness as they are changed, with a reset', async () => {
+    const api = renderDisplay()
+
+    await userEvent.click(await screen.findByRole('radio', { name: /^Dark/ }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+
+    const slider = screen.getByRole('slider', { name: 'Dark theme brightness' })
+    expect(slider).toHaveValue(String(DARK_LIFT_DEFAULT))
+    const reset = screen.getByRole('button', { name: 'Reset to default' })
+    expect(reset).toBeDisabled()
+
+    fireEvent.change(slider, { target: { value: '10' } })
+    expect(document.documentElement.style.getPropertyValue('--dark-lift')).toBe('10%')
+    expect(localStorage.getItem('habitat.theme.darkLift')).toBe('10')
+    expect(slider).toHaveAttribute('aria-valuetext', expect.stringMatching(/^Lighter than the default/))
+
+    await userEvent.click(reset)
+    expect(document.documentElement.style.getPropertyValue('--dark-lift')).toBe(`${DARK_LIFT_DEFAULT}%`)
+    expect(slider).toHaveValue(String(DARK_LIFT_DEFAULT))
+
+    // Kept in this browser, not on the account.
+    expect(api.callsTo('PATCH', 'auth/profile')).toHaveLength(0)
+    setThemePreference('light')
   })
 })

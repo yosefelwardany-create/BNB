@@ -96,6 +96,15 @@ final class HeldDraft
         return in_array($state, [self::SENDING, self::SENT, self::DISCARDED], true) ? $state : self::PENDING;
     }
 
+    /**
+     * Put out of the way by a person: no longer drawn on the thread, though
+     * the note and everything it recorded are kept.
+     */
+    public function dismissed(): bool
+    {
+        return is_string($this->stored['dismissed_at'] ?? null);
+    }
+
     public function forMessageId(): ?string
     {
         return is_string($this->stored['for_message_id'] ?? null) ? $this->stored['for_message_id'] : null;
@@ -150,6 +159,9 @@ final class HeldDraft
                 self::DISCARDED => $stored['discarded_at'] ?? null,
                 default => null,
             },
+            // Dismissed with its X: the thread leaves it out. Kept on the
+            // record, so a refresh reads it as dismissed rather than new.
+            'dismissed' => $this->dismissed(),
             // The last send the channel refused, while the draft waits again.
             'last_failure' => $state === self::PENDING && $failure !== null ? [
                 'reason' => $failure['reason'] ?? null,

@@ -32,6 +32,13 @@ Route::prefix('properties/{property}/agent/learning')->name('properties.agent.le
         ->middleware(['permission:agents.manage', 'throttle:60,1'])->name('proposals.approve');
     Route::post('proposals/{proposal}/reject', [AgentLearningController::class, 'reject'])
         ->middleware(['permission:agents.manage', 'throttle:60,1'])->name('proposals.reject');
+    // A turned-down one, put right by a person: a rewrite from their
+    // instruction (a model call, so throttled harder) writes nothing; saving
+    // the revision writes exactly the text they saved.
+    Route::post('proposals/{proposal}/rewrite', [AgentLearningController::class, 'rewrite'])
+        ->middleware(['permission:agents.manage', 'throttle:20,1'])->name('proposals.rewrite');
+    Route::post('proposals/{proposal}/revise', [AgentLearningController::class, 'revise'])
+        ->middleware(['permission:agents.manage', 'throttle:60,1'])->name('proposals.revise');
 
     Route::get('runs', [AgentLearningController::class, 'runs'])
         ->middleware('permission:properties.view')->name('runs');

@@ -7,6 +7,7 @@ import {
   Bot,
   CalendarClock,
   Copy,
+  EyeOff,
   GraduationCap,
   LifeBuoy,
   MessageSquarePlus,
@@ -46,8 +47,7 @@ import { usePropertyOptions } from '@/lib/options'
 import { toast } from '@/lib/toast'
 import { useRecordDialog } from '@/lib/useRecordDialog'
 import { useStickToBottom } from '@/lib/useStickToBottom'
-import { formatDateRange } from '@/lib/format'
-import { formatMoment, zoneLabel } from '@/lib/datetime'
+import { formatMoment } from '@/lib/datetime'
 import { choicePayload, type ScheduleChoice } from '@/api/scheduling'
 import { SchedulePicker } from '@/components/inbox/SchedulePicker'
 import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessages'
@@ -55,7 +55,7 @@ import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
 import { HeldDraftCard } from '@/components/inbox/HeldDraftCard'
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
-import { inquiryAnsweredLine, inquiryAwaitsAnswer } from '@/components/inbox/inquiry'
+import { inquiryAwaitsAnswer } from '@/components/inbox/inquiry'
 import { SpecialOfferButton } from '@/components/inbox/SpecialOffer'
 import { GuestReviewCard } from '@/components/inbox/GuestReview'
 import { AgentPauseBar } from '@/components/inbox/AgentPauseBar'
@@ -88,6 +88,9 @@ import { useGuestSidebar } from '@/components/inbox/guestSidebarState'
 import { AttentionPills } from '@/components/inbox/AttentionPills'
 import { StayUpsellButton } from '@/components/inbox/StayUpsell'
 import { guestContextQuery } from '@/api/guestContext'
+// Round 10: held replies folded away or dismissed, and a header trimmed to the essentials.
+import { isHeldReply, useHeldRepliesHidden, useInboxDisplay } from '@/components/inbox/inboxDisplay'
+import { ThreadHeaderDetails } from '@/components/inbox/ThreadHeaderDetails'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -494,9 +497,20 @@ export function InboxPage() {
   const guestThread = activeId !== null && conversation?.participant_type === 'guest'
   const guestPanel = useGuestSidebar(session?.user.id)
   const sidebarOpen = guestThread && guestPanel.open
-  // The thread's reasons for the header's pills, read in the queue only; the
-  // sidebar reads the same query (one request).
-  const guestContext = useQuery(guestContextQuery(activeId, filter === 'needs_attention'))
+  // What this person chose to always see in the header, and whether chats
+  // start with the agent's held replies folded away (Settings > Display).
+  const inboxDisplay = useInboxDisplay()
+  const heldReplies = useHeldRepliesHidden(session?.user.id, activeId, inboxDisplay.hideHeldReplies)
+  // The thread's reasons for the header's pills, read in the queue only, and
+  // the payout when the header is to show it; the sidebar reads the same
+  // query (one request).
+  const guestContext = useQuery(
+    guestContextQuery(
+      activeId,
+      filter === 'needs_attention' || (guestThread && inboxDisplay.headerDetails.includes('money')),
+    ),
+  )
+  const headerContext = guestContext.data?.data.conversation_id === activeId ? guestContext.data.data : undefined
   const attentionReasons =
     filter === 'needs_attention' && guestContext.data?.data.conversation_id === activeId
       ? guestContext.data.data.attention
@@ -590,6 +604,34 @@ export function InboxPage() {
     },
   })
   const messages = conversation?.messages ?? []
+
+  /*
+   * The thread as drawn: a held reply dismissed with its X never is, and the
+   * others are folded away while this chat hides them (its own choice, else
+   * the account's). Only what is drawn changes; the suggestions, the
+   * learning prompt and the flags read the whole thread as before.
+   */
+  const heldCount = messages.filter(isHeldReply).length
+  const shownMessages = messages.filter(
+    (message) => message.held_draft?.dismissed !== true && !(heldReplies.hidden && isHeldReply(message)),
+  )
+  const listRoom = conversations.find((row) => row.id === activeId)?.room
+
+  /** The X on a held reply: off the thread at once, then read again. */
+  function heldReplyDismissed(note: Message) {
+    queryClient.setQueryData<{ data: Conversation }>(['conversation', activeId ?? ''], (current) =>
+      current === undefined
+        ? current
+        : {
+            ...current,
+            data: {
+              ...current.data,
+              messages: (current.data.messages ?? []).map((message) => (message.id === note.id ? { ...message, ...note } : message)),
+            },
+          },
+    )
+    refreshThread()
+  }
 
   // The thread's tags, and which of them have words in it to mark and go to.
   const flags = useMemo(() => threadFlags(conversation), [conversation])
@@ -1051,6 +1093,28 @@ export function InboxPage() {
                   {activeId !== null && conversation?.participant_type === 'guest' && (
                     <BotStatusButton conversationId={activeId} timeZone={conversation.property?.timezone ?? null} />
                   )}
+                  {/*
+                    The agent's held replies in this chat, folded away or shown
+                    again. Only where there are some: elsewhere it would do nothing.
+                  */}
+                  {heldCount > 0 && (
+                    <button
+                      type="button"
+                      className={heldReplies.hidden ? 'btn btn--sm held-replies-toggle' : 'btn btn--ghost btn--sm held-replies-toggle'}
+                      aria-pressed={heldReplies.hidden}
+                      aria-label="Hide held replies"
+                      title={
+                        heldReplies.hidden
+                          ? `${heldCount === 1 ? '1 held reply is' : `${heldCount} held replies are`} hidden in this chat. Show them`
+                          : 'Hide the replies the agent held back in this chat'
+                      }
+                      onClick={heldReplies.toggle}
+                    >
+                      <EyeOff size={14} aria-hidden /> <span className="inbox-page__long-label">Held replies</span>
+                      {heldReplies.hidden && <span className="inbox__count">{heldCount}</span>}
+                      <NewBadge feature="inbox-held-replies" />
+                    </button>
+                  )}
                   {/* For as long as Channex can take an offer, card or no card. */}
                   {activeId !== null &&
                     conversation?.reservation?.inquiry_answer?.can_offer === true &&
@@ -1090,32 +1154,22 @@ export function InboxPage() {
                   </button>
                   {guestThread && <GuestDetailsToggle open={guestPanel.open} onToggle={guestPanel.toggle} />}
                 </div>
-                <div className="small faint inbox__thread-meta">
-                  {[
-                    ...(conversation?.reservation != null
-                      ? [
-                          conversation.reservation.status_label,
-                          conversation.reservation.confirmation_code,
-                          conversation.reservation.stay?.check_in_date !== undefined
-                            ? formatDateRange(
-                                conversation.reservation.stay.check_in_date,
-                                conversation.reservation.stay.check_out_date,
-                              )
-                            : null,
-                          // Who answered the inquiry, now its card is gone.
-                          inquiryAnsweredLine(
-                            conversation.reservation.inquiry_answer,
-                            conversation.reservation.currency ?? '',
-                            conversation.property?.timezone,
-                          ),
-                        ]
-                      : ['No booking']),
-                    conversation?.property?.name,
-                    `Times in ${zoneLabel(conversation?.property?.timezone)}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </div>
+                {/*
+                  The booking in one line: the essentials, and the details this
+                  person chose to always see. In the line that opens the guest
+                  sidebar while it is closed (below), so it is said once.
+                */}
+                {conversation !== undefined && (sidebarOpen || conversation.participant_type !== 'guest') && (
+                  <div className="small faint inbox__thread-meta">
+                    <ThreadHeaderDetails
+                      conversation={conversation}
+                      stay={stayData}
+                      context={headerContext}
+                      room={listRoom}
+                      details={inboxDisplay.headerDetails}
+                    />
+                  </div>
+                )}
                 {/*
                   Why the thread is filed where it is, in words staff can check;
                   a chip whose words are marked in the thread brings them into
@@ -1156,6 +1210,16 @@ export function InboxPage() {
                     translation={threadTranslation}
                     onOpenDetails={guestPanel.toggle}
                     onTranslationChanged={refreshThread}
+                    hasBooking={conversation.reservation_id != null}
+                    summary={
+                      <ThreadHeaderDetails
+                        conversation={conversation}
+                        stay={stayData}
+                        context={headerContext}
+                        room={listRoom}
+                        details={inboxDisplay.headerDetails}
+                      />
+                    }
                   />
                 )}
               </header>
@@ -1191,7 +1255,7 @@ export function InboxPage() {
                 has no height to scroll.
               */}
               <div key={selectedId ?? `first:${activeId ?? ''}`} ref={stickToBottom} className="inbox__messages">
-                {messages.map((message) => (
+                {shownMessages.map((message) => (
                   <Fragment key={message.id}>
                     <MessageBubble
                       message={message}
@@ -1214,6 +1278,7 @@ export function InboxPage() {
                                 offerLearning(sent)
                               },
                               onChanged: refreshThread,
+                              onDismissed: heldReplyDismissed,
                             }
                           : null
                       }
@@ -1682,6 +1747,7 @@ export function InboxPage() {
               onReviewChange={reviewChangeRequest}
               offerLanguage={offerLanguage}
               onInsert={can('messages.send') ? insertIntoReply : null}
+              contact={conversation?.guest ?? null}
             />
           )}
         </section>
@@ -1798,6 +1864,7 @@ function MessageBubble({
     canSendDirect: boolean
     onSent: (sent: Message) => void
     onChanged: () => void
+    onDismissed: (note: Message) => void
   } | null
 }) {
   const inbound = message.direction === 'inbound'
@@ -1843,6 +1910,7 @@ function MessageBubble({
           timeZone={timeZone}
           onSent={draftActions.onSent}
           onChanged={draftActions.onChanged}
+          onDismissed={draftActions.onDismissed}
         />
       ) : (
         (message.body !== '' || (message.attachments ?? []).length === 0) && (

@@ -29,3 +29,12 @@ export const TOPIC_COLOURS = Object.fromEntries(
 
 /** States a booking is only being asked about in, shown on the row. */
 export const ENQUIRIES = ['inquiry', 'pre_approved', 'quote']
+
+/**
+ * The colour of a booking channel's chip in the inbox. Airbnb is dark red,
+ * close to its own colour, and never the bright red that is kept for what is
+ * urgent; every other channel stays neutral.
+ */
+export function channelChipColour(channel: string | null | undefined): string {
+  return channel === 'airbnb' ? 'wine' : 'slate'
+}

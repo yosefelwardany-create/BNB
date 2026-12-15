@@ -2,18 +2,20 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { CalendarClock, KeyRound, PanelRight, StickyNote, X } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { ApiError } from '@/api/client'
 import { NewBadge } from '@/components/NewBadge'
 import { guestContextQuery, saveGuestNotes, type ArrivalStatus, type GuestContext } from '@/api/guestContext'
 import type { ThreadTranslation } from '@/api/types'
-import type { ConversationStay } from '@/api/inboxTools'
+import type { ConversationStay, StayReservation } from '@/api/inboxTools'
 import { CancellationDetails, ChatTranslationSwitch, ReservationDetails } from '@/components/inbox/ReservationPanel'
-import { formatClock, formatDay, formatMoment, zoneLabel } from '@/lib/datetime'
+import { formatMoment, zoneLabel } from '@/lib/datetime'
 import { formatMoney } from '@/lib/format'
 import { stayText } from '@/lib/adjustment'
 import { toast } from '@/lib/toast'
 import { GUEST_DETAILS_TOGGLE_ID, type GuestSidebarState } from './guestSidebarState'
 import { StayOffers } from './StayUpsell'
+import { placeName } from './inboxDisplay'
 
 /**
  * The guest beside the conversation: who they are and the team's notes on
@@ -26,6 +28,14 @@ import { StayOffers } from './StayUpsell'
  * with a copy button, the channel, the status and where the booking stands
  * against its cancellation policy. The thread's header keeps only one line
  * for the booking, which opens this.
+ *
+ * Since round 10 it reads as a card of labelled groups, each a heading and
+ * short label and value rows, in the order somebody looks for them: a change
+ * request waiting (to act on), the Stay (room, dates, nights, party), the
+ * Booking (status, channel, code, when, what it is worth and pays out), the
+ * Cancellation (policy, refund now, when that changes; the fine print folded
+ * under "Policy details"), the Arrival details, the Guest (language, country,
+ * how to reach them), offers for the stay and the team's notes.
  *
  * On a wide screen (1200px and up) it is a column on the right of the
  * thread: it takes width, never height, so the conversation keeps its full
@@ -64,6 +74,7 @@ export function GuestSidebar({
   onReviewChange,
   offerLanguage,
   onInsert,
+  contact = null,
 }: {
   conversationId: string
   state: GuestSidebarState
@@ -77,6 +88,8 @@ export function GuestSidebar({
   offerLanguage: string
   /** Puts an offer in the reply; null for someone who cannot write to the guest. */
   onInsert: ((text: string) => void) | null
+  /** How to reach the guest, as the thread has them; null when it has none. */
+  contact?: { email: string | null; phone: string | null } | null
 }) {
   const context = useQuery(guestContextQuery(conversationId))
   const data = context.data?.data.conversation_id === conversationId ? context.data.data : undefined
@@ -111,11 +124,6 @@ export function GuestSidebar({
         <div className="guest-sidebar__who">
           <div className="strong truncate">{data?.guest?.name ?? (context.isLoading ? 'Loading…' : 'Guest')}</div>
           <NewBadge feature="guest-sidebar" />
-          {data?.guest != null && (data.guest.language !== null || data.guest.country_code !== null) && (
-            <div className="small faint">
-              {[data.guest.country_code, data.guest.language?.toUpperCase()].filter(Boolean).join(' · ')}
-            </div>
-          )}
         </div>
         <button
           ref={closeButton}
@@ -135,10 +143,16 @@ export function GuestSidebar({
 
       {data !== undefined && (
         <>
-          <StaySection data={data} stay={stay} />
-          <MoneySection data={data} />
           <ChangeSection data={data} onReview={onReviewChange} />
+          <StaySection data={data} stay={stay} />
+          <BookingSection data={data} stay={stay} />
+          {stay?.cancellation != null && (
+            <Group label="Cancellation">
+              <CancellationDetails standing={stay.cancellation} compact />
+            </Group>
+          )}
           {data.arrival !== null && <ArrivalSection arrival={data.arrival} zone={data.stay?.timezone ?? null} />}
+          <GuestSection data={data} contact={contact} />
           {data.stay !== null && <StayOffers conversationId={conversationId} language={offerLanguage} onInsert={onInsert} />}
           <NotesSection data={data} conversationId={conversationId} />
         </>
@@ -151,91 +165,163 @@ export function GuestSidebar({
   )
 }
 
-function StaySection({ data, stay: details }: { data: GuestContext; stay: ConversationStay | undefined }) {
-  const stay = data.stay
-  if (stay === null) {
-    return <p className="small faint guest-sidebar__section">No booking on this conversation.</p>
-  }
-
-  const where = [stay.property?.name, stay.listing !== null && stay.listing.name !== stay.property?.name ? stay.listing.name : null, stay.unit?.name]
-    .filter(Boolean)
-    .join(' · ')
-  const party = stay.guests.total
-  const reservation = details?.reservation ?? null
-
+/** One labelled group: a short heading, then its rows. */
+function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <section className="guest-sidebar__section" aria-label="Stay">
-      {where !== '' && <div className="strong guest-sidebar__where">{where}</div>}
-      {reservation !== null ? (
-        <ReservationDetails reservation={reservation} className="guest-sidebar__facts guest-sidebar__reservation" />
-      ) : (
-        <dl className="guest-sidebar__facts">
-          <div>
-            <dt>Check-in</dt>
-            <dd>
-              {formatDay(stay.check_in.date)} · {formatClock(stay.check_in.at, { timeZone: stay.timezone })}
-            </dd>
-          </div>
-          <div>
-            <dt>Check-out</dt>
-            <dd>
-              {formatDay(stay.check_out.date)} · {formatClock(stay.check_out.at, { timeZone: stay.timezone })}
-            </dd>
-          </div>
-          <div>
-            <dt>Nights</dt>
-            <dd>
-              {stay.nights}
-              {party !== null && party > 0 ? ` · ${party} ${party === 1 ? 'guest' : 'guests'}` : ''}
-            </dd>
-          </div>
-          <div>
-            <dt>Booking</dt>
-            <dd>
-              {[stay.status_label, stay.channel_label].filter(Boolean).join(' · ')}
-              {stay.confirmation_code !== null && (
-                <>
-                  {' · '}
-                  <span className="mono">{stay.confirmation_code}</span>
-                </>
-              )}
-            </dd>
-          </div>
-        </dl>
-      )}
-      <p className="small faint guest-sidebar__zone">Times in {zoneLabel(stay.timezone)}</p>
-      {details?.cancellation != null && (
-        <div className="guest-sidebar__cancellation">
-          <CancellationDetails standing={details.cancellation} />
-        </div>
-      )}
+    <section className="guest-sidebar__section" aria-label={label}>
+      <h3 className="guest-sidebar__heading">{label}</h3>
+      {children}
     </section>
   )
 }
 
-function MoneySection({ data }: { data: GuestContext }) {
-  const money = data.money
-  if (money === null || (money.total === null && money.payout === null)) return null
+/**
+ * The booking as the stay query has it, or, until that arrives, as the guest
+ * details have it (without when it was booked).
+ */
+function reservationOf(data: GuestContext, details: ConversationStay | undefined): StayReservation | null {
+  if (details?.reservation != null) return details.reservation
+  const stay = data.stay
+  if (stay === null) return null
+
+  return {
+    id: stay.reservation_id,
+    status: stay.status,
+    status_label: stay.status_label,
+    is_enquiry: false,
+    channel: stay.channel ?? '',
+    channel_label: stay.channel_label ?? '',
+    confirmation_code: stay.confirmation_code,
+    reference_label: 'Confirmation code',
+    internal_code: stay.internal_code,
+    timezone: stay.timezone,
+    check_in: stay.check_in,
+    check_out: stay.check_out,
+    nights: stay.nights,
+    guests: stay.guests,
+    booked_at: null,
+  }
+}
+
+function StaySection({ data, stay: details }: { data: GuestContext; stay: ConversationStay | undefined }) {
+  const stay = data.stay
+  const reservation = reservationOf(data, details)
+  if (stay === null || reservation === null) {
+    return <p className="small faint guest-sidebar__section">No booking on this conversation.</p>
+  }
+
+  const room = stay.listing !== null && stay.listing.name !== stay.property?.name ? stay.listing.name : null
 
   return (
-    <section className="guest-sidebar__section" aria-label="Money">
-      <dl className="guest-sidebar__facts">
-        <div>
-          <dt>Total</dt>
-          <dd>{formatMoney(money.total)}</dd>
-        </div>
-        <div>
-          <dt>Payout</dt>
-          <dd title={money.payout_basis ?? undefined}>{money.payout === null ? 'Not known yet' : formatMoney(money.payout)}</dd>
-        </div>
-        {money.balance_due !== null && (
+    <Group label="Stay">
+      {(stay.property !== null || room !== null || stay.unit !== null) && (
+        <dl className="guest-sidebar__facts">
+          {stay.property !== null && (
+            <div>
+              <dt>Property</dt>
+              <dd>{stay.property.name}</dd>
+            </div>
+          )}
+          {room !== null && (
+            <div>
+              <dt>Room</dt>
+              <dd>{room}</dd>
+            </div>
+          )}
+          {stay.unit !== null && (
+            <div>
+              <dt>Unit</dt>
+              <dd>{stay.unit.name}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      <ReservationDetails reservation={reservation} part="stay" className="guest-sidebar__facts guest-sidebar__reservation" />
+      <p className="small faint guest-sidebar__zone">Times in {zoneLabel(stay.timezone)}</p>
+    </Group>
+  )
+}
+
+/** Status, channel, code and when it was booked, then the money. */
+function BookingSection({ data, stay: details }: { data: GuestContext; stay: ConversationStay | undefined }) {
+  const reservation = reservationOf(data, details)
+  if (reservation === null) return null
+  const money = data.money
+
+  return (
+    <Group label="Booking">
+      <ReservationDetails reservation={reservation} part="booking" className="guest-sidebar__facts guest-sidebar__reservation">
+        {money !== null && money.total !== null && (
+          <div className="guest-sidebar__money">
+            <dt>Total</dt>
+            <dd>{formatMoney(money.total)}</dd>
+          </div>
+        )}
+        {money !== null && (money.total !== null || money.payout !== null) && (
+          <div>
+            <dt>Payout</dt>
+            <dd title={money.payout_basis ?? undefined}>{money.payout === null ? 'Not known yet' : formatMoney(money.payout)}</dd>
+          </div>
+        )}
+        {money !== null && money.balance_due !== null && (
           <div>
             <dt>Balance due</dt>
             <dd className="guest-sidebar__due">{formatMoney(money.balance_due)}</dd>
           </div>
         )}
+      </ReservationDetails>
+    </Group>
+  )
+}
+
+/** Language, country and how to reach them: only the rows there is something for. */
+function GuestSection({
+  data,
+  contact,
+}: {
+  data: GuestContext
+  contact: { email: string | null; phone: string | null } | null
+}) {
+  const guest = data.guest
+  const language = placeName(guest?.language, 'language')
+  const country = placeName(guest?.country_code, 'region')
+  const email = contact?.email ?? null
+  const phone = contact?.phone ?? null
+  if (language === null && country === null && email === null && phone === null) return null
+
+  return (
+    <Group label="Guest">
+      <dl className="guest-sidebar__facts">
+        {language !== null && (
+          <div>
+            <dt>Language</dt>
+            <dd>{language}</dd>
+          </div>
+        )}
+        {country !== null && (
+          <div>
+            <dt>Country</dt>
+            <dd>{country}</dd>
+          </div>
+        )}
+        {email !== null && (
+          <div>
+            <dt>Email</dt>
+            <dd>
+              <a href={`mailto:${email}`}>{email}</a>
+            </dd>
+          </div>
+        )}
+        {phone !== null && (
+          <div>
+            <dt>Phone</dt>
+            <dd>
+              <a href={`tel:${phone.replace(/\s+/g, '')}`}>{phone}</a>
+            </dd>
+          </div>
+        )}
       </dl>
-    </section>
+    </Group>
   )
 }
 
@@ -294,14 +380,14 @@ function ArrivalSection({ arrival, zone }: { arrival: ArrivalStatus; zone: strin
     arrival.state === 'sent' ? 'ok' : arrival.state === 'withheld' || (arrival.state === 'not_sent' && arrival.arrives_in_days === 0) ? 'warn' : 'plain'
 
   return (
-    <section className="guest-sidebar__section" aria-label="Arrival details">
+    <Group label="Arrival details">
       <div className={`guest-sidebar__arrival guest-sidebar__arrival--${tone}`} title={arrival.rule}>
         <KeyRound size={14} aria-hidden /> <span>{arrivalLine(arrival, zone)}</span>
       </div>
       {arrival.state === 'withheld' && arrival.reasons.length > 0 && (
         <div className="small faint guest-sidebar__line">{arrival.reasons.join(' ')}</div>
       )}
-    </section>
+    </Group>
   )
 }
 
@@ -311,9 +397,9 @@ function NotesSection({ data, conversationId }: { data: GuestContext; conversati
 
   return (
     <section className="guest-sidebar__section" aria-label="Internal notes">
-      <div className="small strong guest-sidebar__label">
-        <StickyNote size={13} aria-hidden /> Internal notes
-      </div>
+      <h3 className="guest-sidebar__heading">
+        <StickyNote size={12} aria-hidden /> Internal notes
+      </h3>
       {!data.can.view_guest ? (
         <p className="small faint">Notes are shown to people who may see guests.</p>
       ) : data.can.edit_notes ? (

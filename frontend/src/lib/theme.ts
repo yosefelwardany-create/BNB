@@ -46,9 +46,66 @@ function apply() {
   listeners.forEach((listener) => listener())
 }
 
+/*
+ * How light the dark theme's backgrounds and surfaces are.
+ *
+ * A percentage of white mixed into the dark palette (see tokens.css), set as
+ * `--dark-lift` on the document root. 0 is the original, deepest palette; the
+ * default sits a little above it, because the original read as too dark on
+ * most screens. The faint and muted text is lifted with the surfaces, so it
+ * keeps its contrast at every step. Remembered per browser, like the theme,
+ * and applied at start-up with it, so the page never flashes the default.
+ */
+export const DARK_LIFT_DEFAULT = 4
+export const DARK_LIFT_MIN = 0
+export const DARK_LIFT_MAX = 12
+
+const LIFT_KEY = 'habitat.theme.darkLift'
+let darkLift = DARK_LIFT_DEFAULT
+
+function readDarkLift(): number {
+  try {
+    const stored = localStorage.getItem(LIFT_KEY)
+    if (stored !== null && stored !== '') {
+      const value = Number(stored)
+      if (Number.isFinite(value)) return clampLift(value)
+    }
+  } catch {
+    // Storage can be unavailable; the default stands.
+  }
+  return DARK_LIFT_DEFAULT
+}
+
+function clampLift(value: number): number {
+  return Math.min(DARK_LIFT_MAX, Math.max(DARK_LIFT_MIN, Math.round(value)))
+}
+
+function applyDarkLift() {
+  document.documentElement.style.setProperty('--dark-lift', `${darkLift}%`)
+  listeners.forEach((listener) => listener())
+}
+
+/** Change the dark theme's lightness, from {@link DARK_LIFT_MIN} (darkest) to {@link DARK_LIFT_MAX}. */
+export function setDarkLift(next: number) {
+  darkLift = clampLift(next)
+  try {
+    if (darkLift === DARK_LIFT_DEFAULT) localStorage.removeItem(LIFT_KEY)
+    else localStorage.setItem(LIFT_KEY, String(darkLift))
+  } catch {
+    // Not remembered, but still applied for this visit.
+  }
+  applyDarkLift()
+}
+
+export function useDarkLift(): number {
+  return useSyncExternalStore(subscribe, () => darkLift, () => DARK_LIFT_DEFAULT)
+}
+
 /** Called once at start-up, before the first render, so nothing flashes. */
 export function initTheme() {
   preference = readPreference()
+  darkLift = readDarkLift()
+  document.documentElement.style.setProperty('--dark-lift', `${darkLift}%`)
   apply()
 
   if (typeof window.matchMedia === 'function') {

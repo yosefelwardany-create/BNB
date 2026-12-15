@@ -270,7 +270,22 @@ class ChannelMessageImporter
             ->first();
 
         if ($existing !== null) {
-            return $this->placeIfWaiting($existing, $account, $payload);
+            $existing = $this->placeIfWaiting($existing, $account, $payload);
+
+            // Every message re-checks the thread's booking: one the channel
+            // now names, while the thread is still filed under the inquiry it
+            // began as, takes the thread over. Never fails the message.
+            try {
+                app(ReservationStatusSync::class)->onMessage($account, $existing, $payload->externalReservationId);
+                $existing->refresh();
+            } catch (\Throwable $e) {
+                Log::warning('Could not re-check a thread\'s booking status.', [
+                    'conversation_id' => $existing->getKey(),
+                    'exception_type' => $e::class,
+                ]);
+            }
+
+            return $existing;
         }
 
         // The booking is the best anchor there is: it carries the property, the

@@ -75,6 +75,8 @@ export interface PricingNight {
   override: Money | null
   /** A person reverted automation on this night. */
   held: boolean
+  /** The night's minimum stay, where one is set. */
+  minimum_nights?: number | null
   /** What the engine charges now. */
   current: Money
   /** What it charges with the strategies (in Suggest only, what it would). */
@@ -113,6 +115,10 @@ export interface PricingPropertyDetail {
   listings: { id: string; name: string; is_primary: boolean }[]
   listing_id: string | null
   nights: PricingNight[]
+  /** The table's first night: today, unless a later window was asked for (`?from=`). */
+  nights_from?: string
+  /** The latest first night the table may start on: 30 nights ending a year ahead. */
+  nights_latest_from?: string
   notes: string[]
   channels: PricingChannel[]
   can_manage: boolean

@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Trash2, Users, X } from 'lucide-react'
+import { Check, Pencil, Trash2, Users, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import type { AgentGroup, AgentHubEntry } from '@/api/types'
 import { AgentAvatar } from '@/components/AgentAvatar'
+import { NewBadge } from '@/components/NewBadge'
 import { agentName } from '@/lib/agentHub'
 import {
   agentGroupsQuery,
@@ -117,7 +118,14 @@ export function AgentGroupBar({
   )
 }
 
-/** A checkbox per agent, with its face and its property. */
+/**
+ * A toggle button per agent, with its face and its property.
+ *
+ * Buttons rather than a list of checkboxes, so the choice reads at a glance
+ * across a whole wall of agents: a chosen agent is lit, the rest are dimmed.
+ * Each is a real button with aria-pressed, so Tab moves between them and
+ * Space or Enter turns one on or off.
+ */
 export function AgentChecklist({
   agents,
   value,
@@ -129,44 +137,52 @@ export function AgentChecklist({
   onChange: (ids: string[]) => void
   label: string
 }) {
+  const chosen = agents.filter((agent) => value.includes(agent.property_id)).length
+
   return (
-    <fieldset className="agent-checklist">
-      <legend className="sr-only">{label}</legend>
+    <div className="agent-checklist" role="group" aria-label={label}>
       {agents.length === 0 ? (
         <p className="small muted">No other agents to choose.</p>
       ) : (
-        <ul className="agent-checklist__list">
-          {agents.map((agent) => {
-            const checked = value.includes(agent.property_id)
+        <>
+          <div className="agent-checklist__head">
+            <span className="small muted" aria-live="polite">
+              {chosen} of {agents.length} chosen
+            </span>
+            <NewBadge feature="agent-toggle-picker" />
+          </div>
+          <ul className="agent-checklist__list">
+            {agents.map((agent) => {
+              const on = value.includes(agent.property_id)
 
-            return (
-              <li key={agent.property_id}>
-                <label className={`agent-checklist__row${checked ? ' is-checked' : ''}`}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() =>
-                      onChange(
-                        checked
-                          ? value.filter((id) => id !== agent.property_id)
-                          : [...value, agent.property_id],
-                      )
+              return (
+                <li key={agent.property_id}>
+                  <button
+                    type="button"
+                    className={`agent-toggle-pick${on ? ' is-on' : ''}`}
+                    aria-pressed={on}
+                    onClick={() =>
+                      onChange(on ? value.filter((id) => id !== agent.property_id) : [...value, agent.property_id])
                     }
-                  />
-                  <span className="agent-checklist__face" aria-hidden="true">
-                    <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={24} />
-                  </span>
-                  <span className="agent-checklist__who">
-                    <strong>{agentName(agent)}</strong>
-                    <span className="small faint">{agent.property.name}</span>
-                  </span>
-                </label>
-              </li>
-            )
-          })}
-        </ul>
+                  >
+                    <span className="agent-toggle-pick__face" aria-hidden="true">
+                      <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={24} />
+                    </span>
+                    <span className="agent-toggle-pick__who">
+                      <strong>{agentName(agent)}</strong>
+                      <span className="small faint">{agent.property.name}</span>
+                    </span>
+                    <span className="agent-toggle-pick__mark" aria-hidden="true">
+                      <Check size={13} />
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
-    </fieldset>
+    </div>
   )
 }
 

@@ -111,3 +111,38 @@ it('says where a shared entry came from, and offers each entry to other agents',
   expect(await screen.findByText(/Shared from Baixa Loft by Ana Ferreira/)).toBeInTheDocument()
   expect(await screen.findByRole('button', { name: 'Share Recycling with other agents' })).toBeInTheDocument()
 })
+
+it('says while an entry is open, and sends "The agent may tell guests this" as switched', async () => {
+  const api = stubApi({
+    'GET auth/me': { body: session() },
+    'GET properties/prp_1/agent/knowledge': { body: { data: [] } },
+    'POST properties/prp_1/agent/knowledge': { status: 201, body: { data: { ...cleaner, id: 'kn_9', topic: 'Pool' } } },
+  })
+  const user = userEvent.setup()
+  const editing: boolean[] = []
+
+  renderWithProviders(
+    <PropertyKnowledgeBase propertyId="prp_1" mayEdit onEditingChange={(open) => editing.push(open)} />,
+  )
+
+  await user.click(await screen.findByRole('button', { name: 'Add an entry' }))
+  // The Agents page docks its floating save bar on this, so the bar is not
+  // lying over the switch below and taking its clicks.
+  expect(editing.at(-1)).toBe(true)
+
+  await user.type(screen.getByLabelText('Topic'), 'Pool')
+  await user.type(screen.getByLabelText('What to know'), 'Open 9 to 7.')
+  const safe = screen.getByRole('switch', { name: 'The agent may tell guests this' })
+  expect(safe).not.toBeChecked()
+  await user.click(safe)
+  expect(safe).toBeChecked()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(api.callsTo('POST', 'properties/prp_1/agent/knowledge')).toHaveLength(1))
+  expect(api.callsTo('POST', 'properties/prp_1/agent/knowledge')[0]?.body).toEqual({
+    topic: 'Pool',
+    content: 'Open 9 to 7.',
+    guest_safe: true,
+  })
+  await waitFor(() => expect(editing.at(-1)).toBe(false))
+})

@@ -172,3 +172,8 @@ textarea.held-draft__text:focus { outline: none; }
 }
 .learning-prompt__refused li { display: flex; gap: 6px; align-items: flex-start; }
 .learning-prompt__refused svg { flex: none; margin-top: 2px; color: var(--amber); }
+
+/* Round 10: the X that dismisses a held reply, at the top right of the card. */
+.held-draft__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.held-draft__dismiss { flex: none; margin: -4px -6px 0 0; padding: 3px 5px; color: var(--text-muted); }
+.held-draft__dismiss:hover { color: var(--text); }

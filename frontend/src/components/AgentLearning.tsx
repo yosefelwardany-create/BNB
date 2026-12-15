@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, GraduationCap, Play, X } from 'lucide-react'
+import { Check, GraduationCap, Pencil, Play, X } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '@/api/client'
 import type {
@@ -8,9 +8,10 @@ import type {
   LearningRun,
 } from '@/api/learning'
 import { Chip } from '@/components/Chip'
+import { ReviseLearning } from '@/components/ReviseLearning'
 import { ShareLearning } from '@/components/ShareLearning'
 import { formatDay, formatMoment } from '@/lib/datetime'
-import { diffWords } from '@/lib/textDiff'
+import { TextChange } from '@/components/TextChange'
 
 /**
  * What the agent proposes to learn from finished conversations, and the log of
@@ -80,6 +81,9 @@ export function AgentLearning({ propertyId }: { propertyId: string }) {
   const [showDecided, setShowDecided] = useState(false)
   // The entry an approval just wrote, offered to the other agents.
   const [learned, setLearned] = useState<{ entryId: string; topic: string } | null>(null)
+  // A proposal just turned down, kept in view so it can be put right at once
+  // rather than only from "Show decided ones too".
+  const [turnedDown, setTurnedDown] = useState<LearningProposal | null>(null)
 
   const settings = useQuery({
     queryKey: ['agent-learning', propertyId, 'settings'],
@@ -102,6 +106,19 @@ export function AgentLearning({ propertyId }: { propertyId: string }) {
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['agent-learning', propertyId] })
+  }
+
+  const onDecided = (decided?: LearningProposal) => {
+    if (decided?.status === 'approved' && decided.applied_entry_id != null) {
+      setLearned({ entryId: decided.applied_entry_id, topic: decided.topic })
+    }
+    // Turned down: kept in view, to be put right if it was nearly right.
+    // Saved as revised: the turned-down one has done its job.
+    setTurnedDown(decided?.status === 'rejected' ? decided : null)
+    refresh()
+    // An approval writes the knowledge base shown further down.
+    void queryClient.invalidateQueries({ queryKey: ['property-knowledge', propertyId] })
+    void queryClient.invalidateQueries({ queryKey: ['agent-activity', propertyId] })
   }
 
   const current = settings.data?.data
@@ -156,6 +173,17 @@ export function AgentLearning({ propertyId }: { propertyId: string }) {
         </div>
 
         {proposals.error && <p role="alert">{proposals.error.message}</p>}
+        {turnedDown !== null && !(proposals.data?.data ?? []).some((row) => row.id === turnedDown.id) && (
+          <ProposalCard
+            key={`turned-down-${turnedDown.id}`}
+            propertyId={propertyId}
+            proposal={turnedDown}
+            mayManage={mayManage}
+            justTurnedDown
+            onDismiss={() => setTurnedDown(null)}
+            onDecided={onDecided}
+          />
+        )}
         {(proposals.data?.data ?? []).length === 0 ? (
           <p className="small muted">
             Nothing waiting. When a review finds something staff keep having to answer, the
@@ -169,15 +197,7 @@ export function AgentLearning({ propertyId }: { propertyId: string }) {
               propertyId={propertyId}
               proposal={proposal}
               mayManage={mayManage}
-              onDecided={(decided) => {
-                if (decided?.status === 'approved' && decided.applied_entry_id != null) {
-                  setLearned({ entryId: decided.applied_entry_id, topic: decided.topic })
-                }
-                refresh()
-                // An approval writes the knowledge base shown further down.
-                void queryClient.invalidateQueries({ queryKey: ['property-knowledge', propertyId] })
-                void queryClient.invalidateQueries({ queryKey: ['agent-activity', propertyId] })
-              }}
+              onDecided={onDecided}
             />
           ))
         )}
@@ -324,13 +344,19 @@ function ProposalCard({
   proposal,
   mayManage,
   onDecided,
+  justTurnedDown = false,
+  onDismiss,
 }: {
   propertyId: string
   proposal: LearningProposal
   mayManage: boolean
   onDecided: (decided?: LearningProposal) => void
+  /** Shown because it was turned down a moment ago: it offers to put it right. */
+  justTurnedDown?: boolean
+  onDismiss?: () => void
 }) {
   const [rejecting, setRejecting] = useState(false)
+  const [revising, setRevising] = useState(false)
   const [because, setBecause] = useState('')
   const [guestSafe, setGuestSafe] = useState(false)
 
@@ -344,11 +370,15 @@ function ProposalCard({
 
   const reject = useMutation({
     mutationFn: () =>
-      api.post(`properties/${propertyId}/agent/learning/proposals/${proposal.id}/reject`, {
+      api.post<{ data: LearningProposal }>(`properties/${propertyId}/agent/learning/proposals/${proposal.id}/reject`, {
         because: because.trim() === '' ? undefined : because.trim(),
       }),
-    onSuccess: () => onDecided(),
+    onSuccess: (response) => onDecided(response?.data),
   })
+
+  // Turned down (or left to expire), not yet put right, and this person may.
+  const mayRevise =
+    mayManage && !proposal.is_open && proposal.is_revisable === true && (proposal.revised_as_id ?? null) === null
 
   const status = PROPOSAL_STATUS[proposal.status] ?? { label: proposal.status, colour: 'slate' as const }
   const isNew = proposal.current_text === null
@@ -367,7 +397,11 @@ function ProposalCard({
       <p className="small faint">
         {proposal.origin === 'model'
           ? `Suggested by ${proposal.provider ?? 'the AI model'}`
-          : 'Local pattern note — no AI'}
+          : proposal.origin === 'person'
+            ? proposal.provider !== null
+              ? `Revised by a person, rewritten by ${proposal.provider} from their instruction`
+              : 'Revised by a person'
+            : 'Local pattern note — no AI'}
         {' · '}confidence {Math.round(proposal.confidence * 100)}%
         {proposal.is_open && proposal.expires_at !== null && <> · expires {formatMoment(proposal.expires_at)}</>}
         {proposal.decided_by !== null && <> · decided by {proposal.decided_by}</>}
@@ -390,6 +424,42 @@ function ProposalCard({
 
       {proposal.rejection_reason !== null && (
         <p className="small faint">Turned down: {proposal.rejection_reason}</p>
+      )}
+
+      {(proposal.revised_as_id ?? null) !== null && (
+        <p className="small faint">Revised and saved in its place.</p>
+      )}
+
+      {justTurnedDown && mayRevise && !revising && (
+        <div className="notice notice--info small" role="status">
+          Turned down. If it was nearly right, put it right instead: edit the text, or tell the agent
+          what to add or change.
+        </div>
+      )}
+
+      {mayRevise && !revising && (
+        <div className="row gap-2">
+          <button type="button" className="btn btn--sm" onClick={() => setRevising(true)}>
+            <Pencil size={14} aria-hidden /> Revise
+          </button>
+          {justTurnedDown && onDismiss !== undefined && (
+            <button type="button" className="btn btn--sm btn--ghost" onClick={onDismiss}>
+              Leave it turned down
+            </button>
+          )}
+        </div>
+      )}
+
+      {mayRevise && revising && (
+        <ReviseLearning
+          propertyId={propertyId}
+          proposal={proposal}
+          onSaved={(revision) => {
+            setRevising(false)
+            onDecided(revision)
+          }}
+          onCancel={() => setRevising(false)}
+        />
       )}
 
       {proposal.is_open && proposal.is_stale && (
@@ -451,55 +521,6 @@ function ProposalCard({
         </div>
       )}
     </article>
-  )
-}
-
-/** Before and after, with what goes struck through and what arrives marked. */
-export function TextChange({ before, after }: { before: string | null; after: string }) {
-  const pieces = diffWords(before ?? '', after)
-  const pane = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0 } as const
-
-  return (
-    <div className="row row--wrap gap-2" style={{ alignItems: 'stretch' }}>
-      <figure className="bordered p-2 small" style={{ flex: '1 1 16rem', margin: 0 }} aria-label="Before">
-        <figcaption className="faint">Before</figcaption>
-        {before === null ? (
-          <p className="faint" style={pane}>
-            No entry yet.
-          </p>
-        ) : (
-          <p style={pane}>
-            {pieces
-              .filter((piece) => piece.type !== 'added')
-              .map((piece, index) =>
-                piece.type === 'removed' ? (
-                  <del key={index} style={{ background: 'var(--rose-subtle)' }}>
-                    {piece.text}
-                  </del>
-                ) : (
-                  <span key={index}>{piece.text}</span>
-                ),
-              )}
-          </p>
-        )}
-      </figure>
-      <figure className="bordered p-2 small" style={{ flex: '1 1 16rem', margin: 0 }} aria-label="After">
-        <figcaption className="faint">After</figcaption>
-        <p style={pane}>
-          {pieces
-            .filter((piece) => piece.type !== 'removed')
-            .map((piece, index) =>
-              piece.type === 'added' ? (
-                <ins key={index} style={{ background: 'var(--emerald-subtle)', textDecoration: 'none' }}>
-                  {piece.text}
-                </ins>
-              ) : (
-                <span key={index}>{piece.text}</span>
-              ),
-            )}
-        </p>
-      </figure>
-    </div>
   )
 }
 

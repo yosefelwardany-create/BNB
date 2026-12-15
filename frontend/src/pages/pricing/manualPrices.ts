@@ -81,11 +81,18 @@ function refusal(failure: unknown): string {
 export function useManualPrices({
   patches,
   refresh,
+  toastFailures = false,
 }: {
   /** The cached queries showing these nights: changed at once, put back on failure. */
   patches: CachePatch[]
   /** Asked for again once the server has answered, whatever it said. */
   refresh: QueryKey[]
+  /**
+   * Also say a refusal in a toast. For a screen where the night may be
+   * scrolled or paged out of view by the time the server answers, so the
+   * reason kept beside the night could go unseen.
+   */
+  toastFailures?: boolean
 }) {
   const queryClient = useQueryClient()
   const [failure, setFailure] = useState<ManualPriceFailure | null>(null)
@@ -114,11 +121,20 @@ export function useManualPrices({
     onError: (error, change, context) => {
       for (const [queryKey, data] of context?.snapshots ?? []) queryClient.setQueryData(queryKey, data)
 
+      const message = refusal(error)
+
       setFailure({
         key: nightKey(change.target.listingId, change.target.date),
-        message: refusal(error),
+        message,
         change,
       })
+
+      if (toastFailures) {
+        toast(change.amount === null ? 'Manual price not removed' : 'Price not saved', {
+          body: `${nightLabel(change.target.date)}: ${message}`,
+          tone: 'error',
+        })
+      }
     },
     onSuccess: (_result, { target, amount }) => {
       const night = nightLabel(target.date)

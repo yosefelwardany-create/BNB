@@ -1,4 +1,5 @@
 import { memo, useCallback, useRef } from 'react'
+import { UnitColorDot } from '@/components/UnitColorDot'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { BedDouble } from 'lucide-react'
 import type { Conversation } from '@/api/types'
@@ -8,7 +9,7 @@ import { ListSkeleton, QueryState } from '@/components/QueryState'
 import { channelLabel } from '@/lib/channelLabel'
 import { formatCompact } from '@/lib/datetime'
 import { observeRectOrAssume } from '@/lib/virtual'
-import { ENQUIRIES, TOPIC_COLOURS } from './topics'
+import { channelChipColour, ENQUIRIES, TOPIC_COLOURS } from './topics'
 import { AttentionPills } from './AttentionPills'
 import { NewBadge } from '@/components/NewBadge'
 
@@ -154,7 +155,12 @@ const ThreadRow = memo(function ThreadRow({
       )}
 
       <div className="row mt-1 wrap">
-        {item.channel !== null && <Chip label={channelLabel(item.source_channel ?? item.channel)} colour="slate" />}
+        {item.channel !== null && (
+          <Chip
+            label={channelLabel(item.source_channel ?? item.channel)}
+            colour={channelChipColour(item.source_channel ?? item.channel)}
+          />
+        )}
 
         {/* In the "Needs attention" queue: why, most urgent first, in place
             of the chips that would say the same again. */}
@@ -204,6 +210,7 @@ function RoomAndAgent({ conversation, labelled }: { conversation: Conversation; 
       {room != null && (
         <span className="inbox-where__room" title={room.kind === 'listing' ? `Room: ${room.name}` : `Property: ${room.name}`}>
           <BedDouble size={12} aria-hidden className="inbox-where__icon" />
+          <UnitColorDot propertyId={conversation.property_id} listingId={conversation.listing_id} size={8} />
           <span className="truncate">{room.name}</span>
         </span>
       )}

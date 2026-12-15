@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\V1\Properties\PortfolioController;
 use App\Http\Controllers\Api\V1\Properties\PropertyController;
 use App\Http\Controllers\Api\V1\Properties\PropertyHelperController;
 use App\Http\Controllers\Api\V1\Properties\PropertyPhotoController;
+use App\Http\Controllers\Api\V1\Properties\UnitColorController;
 use App\Http\Controllers\Api\V1\Properties\UnitController;
 use Illuminate\Support\Facades\Route;
 
@@ -39,6 +40,13 @@ Route::prefix('portfolios')->name('portfolios.')->group(function (): void {
     Route::delete('{portfolio}', [PortfolioController::class, 'destroy'])
         ->middleware('permission:portfolios.manage')->name('destroy');
 });
+
+// The colours people give their properties and rooms, read by the inbox,
+// the calendar and the lists to mark each row.
+Route::get('unit-colors', [UnitColorController::class, 'index'])
+    ->middleware('permission:properties.view')->name('unit-colors.index');
+Route::put('unit-colors', [UnitColorController::class, 'update'])
+    ->middleware('permission:properties.update')->name('unit-colors.update');
 
 Route::prefix('amenities')->name('amenities.')->group(function (): void {
     Route::get('/', [AmenityController::class, 'index'])

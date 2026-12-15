@@ -43,6 +43,8 @@ final class PlannedNight
         public readonly ?Money $floor,
         public readonly ?Money $override,
         public readonly bool $held,
+        /** The night's minimum stay, for the Pricing page's table; null where none is set. */
+        public readonly ?int $minimumNights = null,
     ) {
         $this->current = AutomaticPricing::price($base, $currentBasisPoints, $floor, $override);
         $this->proposed = AutomaticPricing::price($base, $this->targetBasisPoints(), $floor, $override);
@@ -106,6 +108,7 @@ final class PlannedNight
             'floor_applied' => $this->floorApplies(),
             'override' => $this->override?->jsonSerialize(),
             'held' => $this->held,
+            'minimum_nights' => $this->minimumNights,
             'current' => $this->current->jsonSerialize(),
             'final' => $this->proposed->jsonSerialize(),
             'changes' => $this->changes(),

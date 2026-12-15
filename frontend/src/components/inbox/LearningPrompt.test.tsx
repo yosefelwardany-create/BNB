@@ -65,7 +65,7 @@ describe('sharing what was just learned', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Also add to other agents' }))
     const dialog = await screen.findByRole('dialog', { name: 'Also add “Overnight parking” to other agents' })
-    expect(await within(dialog).findByRole('checkbox', { name: /Bea/ })).toBeInTheDocument()
+    expect(await within(dialog).findByRole('button', { name: /Bea/, pressed: false })).toBeInTheDocument()
 
     // Closing the chooser shares nothing.
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))

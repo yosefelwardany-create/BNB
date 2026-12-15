@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Agents\AgentGroupController;
 use App\Http\Controllers\Api\V1\Agents\AgentHubController;
+use App\Http\Controllers\Api\V1\Agents\AgentSentMessagesController;
 use App\Http\Controllers\Api\V1\Agents\KnowledgeShareController;
 use Illuminate\Support\Facades\Route;
 
@@ -24,6 +25,10 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('agents')->name('agents.')->group(function (): void {
     Route::get('/', [AgentHubController::class, 'index'])
         ->middleware('permission:properties.view')->name('index');
+    // The activity log: messages each agent sent, per day, and each one with
+    // what it answered. It quotes guests, so it needs the inbox's permission.
+    Route::get('sent-messages', [AgentSentMessagesController::class, 'index'])
+        ->middleware(['permission:messages.view', 'permission:properties.view'])->name('sent-messages');
     Route::post('bulk', [AgentHubController::class, 'bulk'])
         ->middleware(['permission:properties.update', 'throttle:30,1'])->name('bulk');
 

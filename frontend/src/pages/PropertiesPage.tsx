@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   LifeBuoy,
   MapPin,
+  Palette,
   Pencil,
   Plus,
   Rows3,
@@ -31,6 +32,9 @@ import { useAuth } from '@/lib/auth'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { airbnbLinksQuery } from '@/api/inboxTools'
 import { ListingAirbnbLink } from '@/components/properties/ListingAirbnbLink'
+import { UnitColorsPanel } from '@/components/UnitColorsPanel'
+import { UnitColorDot } from '@/components/UnitColorDot'
+import { NewBadge } from '@/components/NewBadge'
 
 // The API's own list, so the interface cannot offer a type the server refuses.
 const PROPERTY_TYPES = [
@@ -136,6 +140,7 @@ export function PropertiesPage() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [view, setView] = useState<View>(readView)
+  const [colouring, setColouring] = useState(false)
 
   const dialog = useRecordDialog<Property>()
 
@@ -232,12 +237,20 @@ export function PropertiesPage() {
           </div>
         </div>
 
-        {can('properties.create') && (
-          <button type="button" className="btn btn--primary" onClick={dialog.create}>
-            <Plus size={16} aria-hidden /> New property
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="btn" onClick={() => setColouring(true)}>
+            <Palette size={16} aria-hidden /> Colours
+            <NewBadge feature="unit-colors" />
           </button>
-        )}
+          {can('properties.create') && (
+            <button type="button" className="btn btn--primary" onClick={dialog.create}>
+              <Plus size={16} aria-hidden /> New property
+            </button>
+          )}
+        </div>
       </div>
+
+      {colouring && <UnitColorsPanel canEdit={can('properties.update')} onClose={() => setColouring(false)} />}
 
       {/* Held back until the full record has arrived, so the form is never
           seeded from a half-populated row. */}
@@ -336,7 +349,7 @@ export function PropertiesPage() {
                   {properties.map((property) => (
                     <tr key={property.id}>
                       <td>
-                        <div className="strong">{property.name}</div>
+                        <div className="strong row" style={{ gap: 6 }}><UnitColorDot propertyId={property.id} />{property.name}</div>
                         {property.internal_name !== null && (
                           <div className="small faint">{property.internal_name}</div>
                         )}
@@ -434,7 +447,7 @@ function PropertyCard({ property, onEdit }: { property: Property; onEdit?: () =>
       </div>
       <div className="card__body">
         <div className="small faint">{property.property_type_label}</div>
-        <h3 className="property-card__name">{property.name}</h3>
+        <h3 className="property-card__name"><UnitColorDot propertyId={property.id} /> {property.name}</h3>
 
         <PropertyAgent property={property} />
         <PropertyHelpers property={property} />

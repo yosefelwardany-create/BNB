@@ -226,9 +226,9 @@ describe('picking agents by group', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
     await userEvent.click(await screen.findByRole('button', { name: /Lisbon flats/ }))
 
-    expect(screen.getByRole('checkbox', { name: /Alex/ })).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: /Bea/ })).not.toBeChecked()
-    expect(screen.getByRole('checkbox', { name: /Cy/ })).toBeChecked()
+    expect(screen.getByRole('button', { name: /Alex/, pressed: true })).toBePressed()
+    expect(screen.getByRole('button', { name: /Bea/, pressed: false })).not.toBePressed()
+    expect(screen.getByRole('button', { name: /Cy/, pressed: true })).toBePressed()
     expect(screen.getByRole('button', { name: /Lisbon flats/ })).toHaveAttribute('aria-pressed', 'true')
 
     await userEvent.click(screen.getByRole('button', { name: /All agents/ }))
@@ -246,8 +246,8 @@ describe('picking agents by group', () => {
     }))
 
     await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: /Alex/ }))
-    await userEvent.click(screen.getByRole('checkbox', { name: /Bea/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Alex/, pressed: false }))
+    await userEvent.click(screen.getByRole('button', { name: /Bea/, pressed: false }))
     await userEvent.click(screen.getByRole('button', { name: 'Save as group' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'New group' })
@@ -256,5 +256,29 @@ describe('picking agents by group', () => {
 
     expect(server.callsTo('POST', 'agents/groups')[0]?.body).toEqual({ name: 'Riverside', property_ids: ['prp_1', 'prp_2'] })
     expect(server.callsTo('POST', 'agents/bulk')).toHaveLength(0)
+  })
+})
+
+describe('the cards as toggle buttons while selecting several', () => {
+  it('turns each card into a toggle that lights when picked and flips from the keyboard', async () => {
+    renderRoster()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
+
+    const roster = screen.getByRole('region', { name: /Your agents/ })
+    expect(within(roster).queryByRole('checkbox')).not.toBeInTheDocument()
+
+    const bea = within(roster).getByRole('button', { name: /Bea/, pressed: false })
+    expect(bea.closest('.agent-card')).not.toHaveClass('is-picked')
+
+    bea.focus()
+    await userEvent.keyboard(' ')
+    expect(bea).toBePressed()
+    expect(bea.closest('.agent-card')).toHaveClass('is-picked')
+    expect(screen.getByText('selected').parentElement).toHaveTextContent('1 selected')
+
+    await userEvent.keyboard('{Enter}')
+    expect(bea).not.toBePressed()
+    expect(screen.getByText('selected').parentElement).toHaveTextContent('0 selected')
   })
 })

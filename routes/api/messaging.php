@@ -131,6 +131,10 @@ Route::prefix('conversations')->name('conversations.')->group(function (): void 
      */
     Route::post('{conversation}/held-drafts/{message}/discard', [HeldDraftController::class, 'discard'])
         ->middleware('permission:messages.send')->name('held-drafts.discard');
+    // Its X: folded off the thread for good (a waiting draft is discarded
+    // with it), so the same permission as discarding.
+    Route::post('{conversation}/held-drafts/{message}/dismiss', [HeldDraftController::class, 'dismiss'])
+        ->middleware('permission:messages.send')->name('held-drafts.dismiss');
 
     /*
      * What the agent might learn from a reply a person just sent: a

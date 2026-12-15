@@ -41,6 +41,7 @@ class PropertyResource extends JsonResource
         return [
             'id' => $property->getKey(),
             'name' => $property->name,
+            'color' => $property->color,
             'internal_name' => $property->internal_name,
             'display_name' => $property->displayName(),
             'slug' => $property->slug,

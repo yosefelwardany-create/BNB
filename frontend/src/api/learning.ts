@@ -51,8 +51,11 @@ export interface LearningProposal {
   replaces_text: boolean
   sources: { conversation_id: string; url: string }[]
   confidence: number
-  /** `model` when a language model suggested it, `heuristic` for a local pattern note. */
-  origin: 'model' | 'heuristic'
+  /**
+   * `model` when a language model suggested it, `heuristic` for a local
+   * pattern note, `person` for a turned-down one a person revised and saved.
+   */
+  origin: 'model' | 'heuristic' | 'person'
   provider: string | null
   status: LearningProposalStatus
   is_open: boolean
@@ -60,12 +63,26 @@ export interface LearningProposal {
   is_stale: boolean
   /** The knowledge-base entry an approval wrote. */
   applied_entry_id?: string | null
+  /** On a revision: the turned-down proposal it replaced. */
+  revised_from_id?: string | null
+  /** On a turned-down one: the revision a person saved instead, if any. */
+  revised_as_id?: string | null
+  /** Turned down or expired, so a person may revise it (once). */
+  is_revisable?: boolean
   stale_reason: string | null
   rejection_reason: string | null
   decided_by: string | null
   decided_at: string | null
   expires_at: string | null
   created_at: string | null
+}
+
+/** What the agent would write instead, from a person's instruction. Nothing is saved. */
+export interface LearningRewrite {
+  text: string
+  provider: string
+  /** What saving it would replace, as the knowledge base stands now. */
+  current_text: string | null
 }
 
 export type LearningRunStatus = 'running' | 'completed' | 'skipped' | 'failed'
