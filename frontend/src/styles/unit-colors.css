@@ -1,0 +1,133 @@
+/* Property & room colours: the dot that marks a row, and the panel that sets it. */
+
+.unit-color-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  vertical-align: middle;
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--surface) 85%, transparent), 0 0 0 2.5px color-mix(in oklab, var(--text) 18%, transparent);
+}
+
+.unit-color-dot--inherited {
+  opacity: 0.55;
+}
+
+.unit-colors {
+  width: min(640px, 100%);
+}
+
+.unit-colors__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px 8px;
+}
+
+.unit-colors__header h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.unit-colors__lede {
+  margin: 0;
+  padding: 0 18px 12px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.unit-colors__body {
+  overflow: auto;
+  padding: 8px 18px;
+}
+
+.unit-colors__property {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.unit-colors__property:last-child {
+  border-bottom: 0;
+}
+
+.unit-colors__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 6px 0 6px 18px;
+}
+
+.unit-colors__row--property {
+  padding-left: 0;
+  font-weight: 600;
+}
+
+.unit-colors__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.unit-colors__current {
+  font-weight: 400;
+  font-size: 0.8rem;
+}
+
+.unit-colors__swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.unit-colors__swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, #000 15%, transparent);
+  transition: transform 120ms var(--ease-out);
+}
+
+.unit-colors__swatch:hover:not(:disabled) {
+  transform: scale(1.12);
+}
+
+.unit-colors__swatch[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
+}
+
+.unit-colors__swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.unit-colors__swatch:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.unit-colors__custom input {
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.unit-colors__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+}

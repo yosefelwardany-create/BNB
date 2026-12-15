@@ -22,7 +22,6 @@ use App\Domain\Reservations\Models\Reservation;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
-use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
@@ -247,10 +246,7 @@ class BookingStatusSyncTest extends TestCase
 
     public function test_the_resync_is_scheduled_and_runs_on_deploy(): void
     {
-        $scheduled = collect(app(Schedule::class)->events())
-            ->contains(fn ($event): bool => str_contains((string) $event->command, 'reservations:sync-statuses'));
-
-        $this->assertTrue($scheduled);
+        $this->artisan('schedule:list')->expectsOutputToContain('reservations:sync-statuses')->assertSuccessful();
         $this->assertStringContainsString('reservations:sync-statuses', (string) file_get_contents(base_path('docker/entrypoint.sh')));
     }
 

@@ -1,4 +1,5 @@
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { UnitColorDot } from '@/components/UnitColorDot'
 import { CalendarDays, Home, Moon, Users } from 'lucide-react'
 import type { AgentHubEntry, Reservation } from '@/api/types'
 import { AgentChip } from '@/components/AgentChip'
@@ -132,7 +133,11 @@ const ReservationCard = memo(function ReservationCard({
       <div className="res-card__body">
         <div className="res-card__who">
           <h3 id={heading} className="res-card__guest">{guest}</h3>
-          {place !== null && <div className="res-card__place small muted">{place}</div>}
+          {place !== null && (
+            <div className="res-card__place small muted">
+              <UnitColorDot propertyId={reservation.property_id} listingId={reservation.listing_id} size={8} /> {place}
+            </div>
+          )}
         </div>
 
         <div className="res-card__dates">

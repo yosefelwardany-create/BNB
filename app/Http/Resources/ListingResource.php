@@ -27,6 +27,8 @@ class ListingResource extends JsonResource
             'unit_id' => $listing->unit_id,
 
             'name' => $listing->name,
+            // The colour a person gave the room, if any ({@see \App\Http\Controllers\Api\V1\Properties\UnitColorController}).
+            'color' => $listing->color,
             'slug' => $listing->slug,
             'status' => $listing->status->value,
             'is_primary' => $listing->is_primary,
