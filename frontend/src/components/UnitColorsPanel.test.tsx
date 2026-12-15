@@ -49,7 +49,7 @@ describe('UnitColorsPanel', () => {
     await userEvent.click(within(group).getByRole('button', { name: 'Dark green' }))
 
     await waitFor(() => expect(server.callsTo('PUT', 'unit-colors')).toHaveLength(1))
-    expect(server.callsTo('PUT', 'unit-colors')[0].body).toEqual({ listings: { l2: '#14532d' } })
+    expect(server.callsTo('PUT', 'unit-colors')[0]?.body).toEqual({ listings: { l2: '#14532d' } })
     // The room's dot, elsewhere on the screen, shows it at once.
     expect(await screen.findByRole('img', { name: 'Dark green colour' })).toBeInTheDocument()
     expect(within(group).getByRole('button', { name: 'Dark green' })).toHaveAttribute('aria-pressed', 'true')

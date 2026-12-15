@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AgentGroup } from '@/api/types'
-import { AgentGroupsDialog } from '@/components/AgentGroups'
+import { AgentChecklist, AgentGroupsDialog } from '@/components/AgentGroups'
 import { TRIO } from '@/test/agentFixtures'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
@@ -102,5 +103,59 @@ describe('groups of agents', () => {
 
     expect(server.callsTo('DELETE', 'agents/groups/grp_1')).toHaveLength(1)
     expect(server.calls.some((call) => call.path === 'agents/bulk')).toBe(false)
+  })
+})
+
+describe('picking agents with toggle buttons', () => {
+  it('lights a chosen agent, dims the rest, and flips from the keyboard', async () => {
+    const chosen: string[][] = []
+    function Picker() {
+      const [value, setValue] = useState<string[]>(['prp_1'])
+
+      return (
+        <AgentChecklist
+          agents={TRIO}
+          value={value}
+          onChange={(ids) => {
+            chosen.push(ids)
+            setValue(ids)
+          }}
+          label="Agents to add it to"
+        />
+      )
+    }
+    stubApi({ 'GET auth/me': { body: session() } })
+    renderWithProviders(<Picker />)
+
+    const group = screen.getByRole('group', { name: 'Agents to add it to' })
+    // Buttons, not a dropdown or checkboxes.
+    expect(within(group).queryByRole('combobox')).not.toBeInTheDocument()
+    expect(within(group).queryByRole('checkbox')).not.toBeInTheDocument()
+
+    const alex = within(group).getByRole('button', { name: /Alex/ })
+    const bea = within(group).getByRole('button', { name: /Bea/ })
+    expect(alex).toBePressed()
+    expect(alex).toHaveClass('is-on')
+    expect(bea).not.toBePressed()
+    expect(bea).not.toHaveClass('is-on')
+    expect(group).toHaveTextContent('1 of 3 chosen')
+
+    // Tab to the next toggle and Space turns it on; Enter turns it off again.
+    alex.focus()
+    await userEvent.tab()
+    expect(bea).toHaveFocus()
+    await userEvent.keyboard(' ')
+    expect(bea).toBePressed()
+    expect(bea).toHaveClass('is-on')
+    expect(group).toHaveTextContent('2 of 3 chosen')
+    expect(chosen.at(-1)).toEqual(['prp_1', 'prp_2'])
+
+    await userEvent.keyboard('{Enter}')
+    expect(bea).not.toBePressed()
+    expect(chosen.at(-1)).toEqual(['prp_1'])
+
+    await userEvent.click(alex)
+    expect(alex).not.toBePressed()
+    expect(chosen.at(-1)).toEqual([])
   })
 })

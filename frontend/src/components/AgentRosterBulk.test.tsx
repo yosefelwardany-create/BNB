@@ -258,3 +258,27 @@ describe('picking agents by group', () => {
     expect(server.callsTo('POST', 'agents/bulk')).toHaveLength(0)
   })
 })
+
+describe('the cards as toggle buttons while selecting several', () => {
+  it('turns each card into a toggle that lights when picked and flips from the keyboard', async () => {
+    renderRoster()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
+
+    const roster = screen.getByRole('region', { name: /Your agents/ })
+    expect(within(roster).queryByRole('checkbox')).not.toBeInTheDocument()
+
+    const bea = within(roster).getByRole('button', { name: /Bea/, pressed: false })
+    expect(bea.closest('.agent-card')).not.toHaveClass('is-picked')
+
+    bea.focus()
+    await userEvent.keyboard(' ')
+    expect(bea).toBePressed()
+    expect(bea.closest('.agent-card')).toHaveClass('is-picked')
+    expect(screen.getByText('selected').parentElement).toHaveTextContent('1 selected')
+
+    await userEvent.keyboard('{Enter}')
+    expect(bea).not.toBePressed()
+    expect(screen.getByText('selected').parentElement).toHaveTextContent('0 selected')
+  })
+})

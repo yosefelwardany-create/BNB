@@ -124,7 +124,7 @@ describe('sharing a learning with other agents', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Also add to other agents' }))
     const dialog = await screen.findByRole('dialog')
-    await userEvent.click(await within(dialog).findByRole('checkbox', { name: /Cy/ }))
+    await userEvent.click(await within(dialog).findByRole('button', { name: /Cy/, pressed: false }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Review for 1 agent' }))
 
     const safe = await within(dialog).findByRole('switch', { name: 'The agents may tell guests this' })
