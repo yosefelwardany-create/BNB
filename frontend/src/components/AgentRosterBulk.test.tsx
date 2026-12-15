@@ -226,9 +226,9 @@ describe('picking agents by group', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
     await userEvent.click(await screen.findByRole('button', { name: /Lisbon flats/ }))
 
-    expect(screen.getByRole('checkbox', { name: /Alex/ })).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: /Bea/ })).not.toBeChecked()
-    expect(screen.getByRole('checkbox', { name: /Cy/ })).toBeChecked()
+    expect(screen.getByRole('button', { name: /Alex/, pressed: true })).toBePressed()
+    expect(screen.getByRole('button', { name: /Bea/, pressed: false })).not.toBePressed()
+    expect(screen.getByRole('button', { name: /Cy/, pressed: true })).toBePressed()
     expect(screen.getByRole('button', { name: /Lisbon flats/ })).toHaveAttribute('aria-pressed', 'true')
 
     await userEvent.click(screen.getByRole('button', { name: /All agents/ }))
@@ -246,8 +246,8 @@ describe('picking agents by group', () => {
     }))
 
     await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: /Alex/ }))
-    await userEvent.click(screen.getByRole('checkbox', { name: /Bea/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Alex/, pressed: false }))
+    await userEvent.click(screen.getByRole('button', { name: /Bea/, pressed: false }))
     await userEvent.click(screen.getByRole('button', { name: 'Save as group' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'New group' })

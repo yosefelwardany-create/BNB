@@ -53,8 +53,8 @@ describe('groups of agents', () => {
     const name = within(dialog).getByLabelText('Group name')
     await userEvent.clear(name)
     await userEvent.type(name, 'Old town')
-    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Bea/ }))
-    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Cy/ }))
+    await userEvent.click(within(dialog).getByRole('button', { name: /Bea/, pressed: true }))
+    await userEvent.click(within(dialog).getByRole('button', { name: /Cy/, pressed: false }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save group of 2' }))
 
     expect(server.callsTo('PATCH', 'agents/groups/grp_1')[0]?.body).toEqual({
@@ -79,7 +79,7 @@ describe('groups of agents', () => {
     expect(save).toBeDisabled()
 
     await userEvent.type(within(dialog).getByLabelText('Group name'), 'lisbon FLATS')
-    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Alex/ }))
+    await userEvent.click(within(dialog).getByRole('button', { name: /Alex/, pressed: false }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save group of 1' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('There is already a group with that name.')

@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom'
 import { GraduationCap, History, ShieldAlert } from 'lucide-react'
 import { api } from '@/api/client'
 import type { AgentActivity } from '@/api/types'
+import { AgentSentMessages } from '@/components/AgentSentMessages'
 import { Chip } from '@/components/Chip'
+import { useAuth } from '@/lib/auth'
 import { formatMoment } from '@/lib/datetime'
 
 /**
@@ -33,6 +35,7 @@ const KINDS: Record<
 }
 
 export function AgentActivityLog({ propertyId }: { propertyId: string }) {
+  const { can } = useAuth()
   const activity = useQuery({
     queryKey: ['agent-activity', propertyId],
     queryFn: () =>
@@ -60,6 +63,14 @@ export function AgentActivityLog({ propertyId }: { propertyId: string }) {
       </header>
 
       <div className="card__body stack">
+        {/* It quotes guests, so it is for those who may read the inbox. */}
+        {can('messages.view') && (
+          <>
+            <AgentSentMessages propertyId={propertyId} />
+            <h3 className="small">Everything it did</h3>
+          </>
+        )}
+
         {rows.length === 0 ? (
           <p className="small muted">
             Nothing yet. Every question put to this agent and every answer it gives is recorded

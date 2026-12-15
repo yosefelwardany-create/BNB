@@ -1126,8 +1126,8 @@ describe('switching several agents at once', () => {
     })
 
     await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: /Bea/ }))
-    await userEvent.click(screen.getByRole('checkbox', { name: /Cy/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Bea/, pressed: false }))
+    await userEvent.click(screen.getByRole('button', { name: /Cy/, pressed: false }))
 
     expect(screen.getByText('selected').parentElement).toHaveTextContent('2 selected')
 

@@ -801,7 +801,14 @@ describe('PricingPage nights, edited in place and together', () => {
   }
 
   it('edits a night’s price where it stands: Enter saves at once, through the calendar’s endpoint', async () => {
-    const api = stub(MANUAL, detail(), { [`PATCH ${DAYS}`]: SAVED })
+    // Held, so what is on screen before the server answers can be read.
+    let release = () => {}
+    const api = stub(MANUAL, detail(), {
+      [`PATCH ${DAYS}`]: () =>
+        new Promise((resolve) => {
+          release = () => resolve(SAVED)
+        }),
+    })
     renderWithProviders(<PricingPage />)
 
     const row = nth(await rows(), 0)
@@ -813,10 +820,12 @@ describe('PricingPage nights, edited in place and together', () => {
     await userEvent.clear(input)
     await userEvent.type(input, '110{Enter}')
 
-    // Shown at once, before the server has answered.
-    expect(within(row).getByText(formatMoney(money(11000)))).toBeInTheDocument()
+    // Shown straight away, before the server has answered.
+    await waitFor(() => expect(within(row).getByText(formatMoney(money(11000)))).toBeInTheDocument())
     await waitFor(() => expect(api.callsTo('PATCH', DAYS)).toHaveLength(1))
     expect(nth(api.callsTo('PATCH', DAYS), 0).body).toEqual({ from: '2026-12-10', to: '2026-12-10', rate_override: 11000 })
+    expect(within(row).getByText('Saving…')).toBeInTheDocument()
+    release()
   })
 
   it('leaves the price as it was on Escape, and sends nothing for a price left unchanged', async () => {
@@ -872,10 +881,11 @@ describe('PricingPage nights, edited in place and together', () => {
 
     const all = await rows()
     // A click on the night, then a shift-click four nights on.
-    await userEvent.click(within(nth(all, 0)).getByText('10 Dec 2026'))
-    await userEvent.keyboard('{Shift>}')
-    await userEvent.click(within(nth(all, 3)).getByText('13 Dec 2026'))
-    await userEvent.keyboard('{/Shift}')
+    const user = userEvent.setup()
+    await user.click(within(nth(all, 0)).getByText('10 Dec 2026'))
+    await user.keyboard('{Shift>}')
+    await user.click(within(nth(all, 3)).getByText('13 Dec 2026'))
+    await user.keyboard('{/Shift}')
 
     // Pressed on one night and dragged over two more.
     fireEvent.pointerDown(within(nth(all, 10)).getByText('20 Dec 2026'), { button: 0 })

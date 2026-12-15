@@ -40,7 +40,7 @@ import { NewBadge } from '@/components/NewBadge'
  * says what, exactly, is waiting.
  *
  * Choosing a card puts that agent on the stage below. Selecting several turns
- * the cards into checkboxes and offers the common switches for all of them at
+ * the cards into toggle buttons and offers the common switches for all of them at
  * once, with every agent's answer reported separately. A saved group, or
  * "All agents", picks several in one click; picking changes nothing until a
  * switch is pressed and its dialog answered.
@@ -265,13 +265,14 @@ function AgentCard({
       className={`agent-card agent-card--${agent.status}${selected ? ' is-selected' : ''}${picked ? ' is-picked' : ''}`}
     >
       {selecting ? (
-        <label className="agent-card__main">
-          <input type="checkbox" className="agent-card__check" checked={picked} onChange={onToggle} />
+        // A toggle button rather than a hidden checkbox: lit when picked and
+        // dimmed when not, and Space or Enter flips it like any button.
+        <button type="button" className="agent-card__main" aria-pressed={picked} onClick={onToggle}>
           <span className="agent-card__tick" aria-hidden="true">
             <Check size={14} />
           </span>
           {face}
-        </label>
+        </button>
       ) : (
         <button
           type="button"

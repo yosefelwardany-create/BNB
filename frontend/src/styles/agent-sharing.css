@@ -137,37 +137,91 @@
   overflow-y: auto;
 }
 
-.agent-checklist__row {
+.agent-checklist__head {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin: 0 0 6px;
+}
+
+/*
+ * One toggle button per agent. Off is dimmed, with the face drained of
+ * colour, so the chosen ones stand out across the whole list; on is lit in
+ * the accent, with a tick in the corner, the way the presets above light up.
+ */
+.agent-toggle-pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
   min-width: 0;
-  padding: 7px 10px;
+  min-height: 44px;
+  padding: 7px 34px 7px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
+  opacity: 0.62;
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    background-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
 }
-.agent-checklist__row:hover { border-color: var(--border-strong); }
-.agent-checklist__row:focus-within { outline: 2px solid var(--ring); outline-offset: 1px; }
-.agent-checklist__row.is-checked { border-color: var(--lime-600); background: var(--accent-subtle); }
-.agent-checklist__row input { flex: 0 0 auto; margin: 0; }
+.agent-toggle-pick:hover { opacity: 0.9; border-color: var(--border-strong); }
+.agent-toggle-pick:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; opacity: 1; }
+.agent-toggle-pick .agent-toggle-pick__face { filter: grayscale(0.9); transition: filter var(--dur-2) var(--ease-out); }
 
-.agent-checklist__face .property-card__agent-avatar {
+.agent-toggle-pick.is-on {
+  opacity: 1;
+  border-color: var(--lime-600);
+  background: var(--accent-subtle);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.agent-toggle-pick.is-on .agent-toggle-pick__face { filter: none; }
+
+.agent-toggle-pick__face .property-card__agent-avatar {
   width: 24px;
   height: 24px;
   font-size: 0.7rem;
 }
 
-.agent-checklist__who {
+.agent-toggle-pick__who {
   display: grid;
   min-width: 0;
 }
-.agent-checklist__who > * {
+.agent-toggle-pick__who > * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.agent-toggle-pick__mark {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  color: transparent;
+}
+.agent-toggle-pick.is-on .agent-toggle-pick__mark {
+  border-color: var(--lime-600);
+  background: var(--lime-500);
+  color: var(--forest-900);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-toggle-pick,
+  .agent-toggle-pick .agent-toggle-pick__face { transition: none; }
 }
 
 /* ---------- Groups of agents ---------- */

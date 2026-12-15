@@ -131,3 +131,14 @@
   padding: 12px 18px;
   border-top: 1px solid var(--border);
 }
+
+/* On the month view's photo rail: a corner mark on the thumbnail. */
+.cal-rail__item {
+  position: relative;
+}
+
+.cal-rail__dot {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+}

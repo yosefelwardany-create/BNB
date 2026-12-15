@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
+import { UnitColorDot } from '@/components/UnitColorDot'
 import { ListingPhoto } from './ListingPhoto'
 import { railName, type CalendarRailListing } from './api'
 
@@ -76,6 +77,7 @@ export function ListingRail({
             onClick={() => onSelect(listing.listing_id)}
           >
             <Thumbnail listing={listing} name={name} />
+            <UnitColorDot propertyId={listing.property_id} listingId={listing.listing_id} className="cal-rail__dot" />
             <span className="sr-only">{name}</span>
           </button>
         )

@@ -130,7 +130,8 @@ export function NightsTable({
     nights.slice(Math.min(from, to), Math.max(from, to) + 1).map((night) => night.date)
 
   const onPointerDown = (event: PointerEvent, index: number) => {
-    if (!editable || event.button !== 0 || ownControl(event.target)) return
+    // The main button only: a right-click opens the browser's menu, not a choice.
+    if (!editable || event.button > 0 || ownControl(event.target)) return
     const date = nights[index]?.date
     if (date === undefined) return
     drag.current = { start: index, select: !selected.has(date), base: new Set(selected), moved: false }

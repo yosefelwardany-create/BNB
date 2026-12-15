@@ -1,4 +1,5 @@
 import { memo, useCallback, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { UnitColorDot } from '@/components/UnitColorDot'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
@@ -826,7 +827,9 @@ const ListingRow = memo(function ListingRow({
             />
           )}
           <div className="calendar__listing-names">
-            <div className="strong truncate">{row.property_name}</div>
+            <div className="strong truncate">
+              <UnitColorDot propertyId={row.property_id} listingId={row.listing_id} size={8} /> {row.property_name}
+            </div>
             <div className="small faint truncate">{row.listing_name}</div>
           </div>
         </div>

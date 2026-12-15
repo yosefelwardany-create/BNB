@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import { api, ApiError } from '@/api/client'
 import type { LearningProposal, LearningRewrite } from '@/api/learning'
 import type { PropertyKnowledgeEntry } from '@/api/types'
+import { NewBadge } from '@/components/NewBadge'
 import { Segmented } from '@/components/Segmented'
 import { TextChange } from '@/components/TextChange'
 
@@ -86,9 +87,12 @@ export function ReviseLearning({
 
   return (
     <section className="stack stack--tight revise-learning" aria-labelledby={`${id}-title`}>
-      <strong id={`${id}-title`} className="small">
-        Put it right
-      </strong>
+      <span className="row gap-1">
+        <strong id={`${id}-title`} className="small">
+          Put it right
+        </strong>
+        <NewBadge feature="learning-revise" />
+      </span>
       <Segmented<Mode>
         label="How to put it right"
         value={mode}

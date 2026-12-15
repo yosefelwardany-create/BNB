@@ -84,6 +84,10 @@ export const NEW_FEATURES = {
   // Round 10: the inbox's held replies, header and reservation sidebar
   'inbox-held-replies': { label: 'Hiding and dismissing held bot replies', since: '2026-12-15' },
   'inbox-header-details': { label: 'Choosing what the chat header shows', since: '2026-12-15' },
+  // Round 10: agents' learnings, activity log and picking several agents
+  'learning-revise': { label: 'Putting a turned-down learning right', since: '2026-12-15' },
+  'agent-sent-messages': { label: 'Messages each agent sent, day by day', since: '2026-12-15' },
+  'agent-toggle-picker': { label: 'Picking agents with toggle buttons', since: '2026-12-15' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

@@ -77,16 +77,16 @@ describe('sharing a learning with other agents', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Also add “Overnight parking” to other agents' })
 
     // The agent it was learned by is not offered to itself.
-    expect(await within(dialog).findByRole('checkbox', { name: /Bea/ })).toBeInTheDocument()
-    expect(within(dialog).queryByRole('checkbox', { name: /Alex/ })).not.toBeInTheDocument()
+    expect(await within(dialog).findByRole('button', { name: /Bea/, pressed: false })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /Alex/ })).not.toBeInTheDocument()
 
     // A saved group picks its members that can take it, in one click.
     await userEvent.click(await within(dialog).findByRole('button', { name: /Riverside/ }))
-    expect(within(dialog).getByRole('checkbox', { name: /Cy/ })).toBeChecked()
-    expect(within(dialog).getByRole('checkbox', { name: /Bea/ })).not.toBeChecked()
+    expect(within(dialog).getByRole('button', { name: /Cy/ })).toBePressed()
+    expect(within(dialog).getByRole('button', { name: /Bea/ })).not.toBePressed()
 
     await userEvent.click(within(dialog).getByRole('button', { name: /All agents/ }))
-    expect(within(dialog).getByRole('checkbox', { name: /Bea/ })).toBeChecked()
+    expect(within(dialog).getByRole('button', { name: /Bea/ })).toBePressed()
     expect(server.calls.filter((call) => call.method === 'POST')).toHaveLength(0)
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Review for 2 agents' }))
