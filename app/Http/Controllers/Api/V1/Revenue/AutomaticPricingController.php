@@ -12,6 +12,7 @@ use App\Domain\Pricing\Models\AutomaticPricingChange;
 use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Pricing\Services\AutomaticPricing;
 use App\Domain\Pricing\Services\DraftPricingPreview;
+use App\Domain\Pricing\Services\PricingSettingsForm;
 use App\Domain\Pricing\Strategies\StrategyCatalogue;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Users\Services\AccessControl;
@@ -431,10 +432,7 @@ class AutomaticPricingController extends Controller
      */
     private static function settingsRules(): array
     {
-        return [
-            'minimum_nightly_rate' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
-            'fixed_costs_per_night' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
-        ] + StrategyCatalogue::rules();
+        return PricingSettingsForm::rules();
     }
 
     /**
@@ -447,28 +445,7 @@ class AutomaticPricingController extends Controller
      */
     private function fill(PropertyPricing $settings, array $data, Property $property): void
     {
-        if (array_key_exists('minimum_nightly_rate', $data)) {
-            $settings->minimum_nightly_rate = $data['minimum_nightly_rate'] ?: null;
-        }
-
-        if (array_key_exists('fixed_costs_per_night', $data)) {
-            $settings->fixed_costs_per_night = $data['fixed_costs_per_night'] ?: null;
-        }
-
-        if (array_key_exists('strategies', $data)) {
-            $current = $settings->strategyConfig();
-
-            foreach ((array) $data['strategies'] as $key => $given) {
-                if (isset($current[$key]) && is_array($given)) {
-                    $current[$key] = array_merge($current[$key], $given);
-                }
-            }
-
-            $settings->strategies = StrategyCatalogue::normalise($current);
-        }
-
-        // The amounts are typed in the property's currency.
-        $settings->currency = $property->currency;
+        PricingSettingsForm::fill($settings, $data, $property);
     }
 
     private function authorizeProperty(Property $property): void

@@ -7,15 +7,13 @@ namespace App\Http\Controllers\Api\V1\Reservations;
 use App\Domain\Availability\DataObjects\AvailabilityRequest;
 use App\Domain\Availability\DataObjects\DayAvailability;
 use App\Domain\Availability\Events\CalendarBlockChanged;
-use App\Domain\Availability\Events\CalendarDaysChanged;
 use App\Domain\Availability\Models\CalendarBlock;
-use App\Domain\Availability\Models\CalendarDay;
 use App\Domain\Availability\Services\AvailabilityEngine;
+use App\Domain\Availability\Services\CalendarDayEditor;
 use App\Domain\Availability\Services\CalendarListingSummary;
 use App\Domain\Availability\Support\CalendarBounds;
 use App\Domain\Availability\Support\CalendarWindow;
 use App\Domain\Listings\Models\Listing;
-use App\Domain\Pricing\Models\PropertyPricing;
 use App\Domain\Pricing\Services\PricingEngine;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Properties\Models\Unit;
@@ -28,7 +26,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -48,6 +45,7 @@ class CalendarController extends Controller
         private readonly AvailabilityEngine $availability,
         private readonly AccessControl $access,
         private readonly PricingEngine $pricing,
+        private readonly CalendarDayEditor $days,
     ) {}
 
     /**
@@ -348,123 +346,17 @@ class CalendarController extends Controller
             return response()->json(['message' => 'No changes were supplied.'], 422);
         }
 
-        // The property's minimum nightly price (Manage > Pricing) is a hard
-        // floor. A manual price below it is refused rather than kept, so a
-        // mistyped zero cannot sell a night for nothing; somebody who means
-        // it lowers the minimum first. A manual price already below it
-        // predates the floor and is left exactly as a person set it.
-        if (($attributes['rate_override'] ?? null) !== null) {
-            $refusal = PropertyPricing::refusalFor(
-                PropertyPricing::forListing($listing),
-                (int) $attributes['rate_override'],
-                $listing->currency,
-            );
-
-            if ($refusal !== null) {
-                throw ValidationException::withMessages(['rate_override' => $refusal]);
-            }
-        }
-
-        $daysOfWeek = $data['days_of_week'] ?? null;
-        $updated = 0;
-
-        DB::transaction(function () use ($listing, $from, $to, $attributes, $daysOfWeek, &$updated): void {
-            // The range is read once and written in bulk. Night by night it
-            // was two queries a night: half a year, three hundred round trips
-            // to the database, ran past the proxy's time limit while staff
-            // watched the dialog.
-            $existing = CalendarDay::query()
-                ->where('listing_id', $listing->getKey())
-                ->where('calendar_date', '>=', $from->toDateString())
-                ->where('calendar_date', '<=', $to->toDateString())
-                ->get()
-                ->keyBy(fn (CalendarDay $day): string => $day->calendar_date->toDateString());
-
-            $rows = [];
-            $emptied = [];
-
-            for ($cursor = $from; $cursor <= $to; $cursor = $cursor->addDay()) {
-                if ($daysOfWeek !== null && ! in_array((int) $cursor->dayOfWeek, $daysOfWeek, true)) {
-                    continue;
-                }
-
-                $date = $cursor->toDateString();
-                $day = $existing->get($date) ?? new CalendarDay([
-                    'listing_id' => $listing->getKey(),
-                    'calendar_date' => $date,
-                ]);
-
-                $day->fill($attributes + [
-                    'organization_id' => $listing->organization_id,
-                    'updated_by_id' => auth()->id(),
-                ]);
-
-                $updated++;
-
-                // An override reset back to the defaults leaves no row
-                // behind, so the calendar stays free of inert records.
-                if ($day->isEmpty()) {
-                    if ($day->exists) {
-                        $emptied[] = $day->getKey();
-                    }
-
-                    continue;
-                }
-
-                if ($day->exists && ! $day->isDirty()) {
-                    continue;
-                }
-
-                $rows[] = [
-                    'id' => $day->exists ? $day->getKey() : $day->newUniqueId(),
-                    'organization_id' => $listing->organization_id,
-                    'listing_id' => $listing->getKey(),
-                    'calendar_date' => $date,
-                    'rate_override' => $day->rate_override,
-                    'minimum_nights' => $day->minimum_nights,
-                    'maximum_nights' => $day->maximum_nights,
-                    'closed_to_arrival' => (bool) $day->closed_to_arrival,
-                    'closed_to_departure' => (bool) $day->closed_to_departure,
-                    'is_blocked' => (bool) $day->is_blocked,
-                    'note' => $day->note,
-                    'updated_by_id' => $day->updated_by_id,
-                ];
-            }
-
-            if ($emptied !== []) {
-                CalendarDay::query()->whereKey($emptied)->delete();
-            }
-
-            // Timestamps are added by the builder; an existing night keeps
-            // the moment it was first set.
-            foreach (array_chunk($rows, 500) as $chunk) {
-                CalendarDay::query()->upsert($chunk, ['listing_id', 'calendar_date'], [
-                    'rate_override', 'minimum_nights', 'maximum_nights',
-                    'closed_to_arrival', 'closed_to_departure', 'is_blocked',
-                    'note', 'updated_by_id',
-                ]);
-            }
-        });
-
-        // One event for the whole operation, after the transaction has
-        // committed — never one per night. A season-long edit touches hundreds
-        // of rows and is a single business act; per-row events would flood the
-        // event store, the automation engine and every webhook subscriber with
-        // hundreds of copies of one decision.
-        //
-        // Dispatched here rather than from a model hook because only the
-        // request knows which columns the operator actually supplied, and that
-        // is what decides whether the rates payload, the availability payload
-        // or both have moved.
-        if ($updated > 0) {
-            CalendarDaysChanged::dispatch(
-                $listing,
-                $from->toDateString(),
-                $to->toDateString(),
-                CalendarDaysChanged::pushAffectedBy(array_keys($attributes)),
-                array_keys($attributes),
-            );
-        }
+        // The floor check, the bulk write and the one event that marks the
+        // channels, shared with everything else that writes these nights
+        // (the pricing bot's accepted suggestions and their undo).
+        $updated = $this->days->write(
+            $listing,
+            $from,
+            $to,
+            $attributes,
+            $data['days_of_week'] ?? null,
+            auth()->id(),
+        );
 
         return response()->json([
             'message' => sprintf('%d date(s) updated.', $updated),
@@ -621,20 +513,7 @@ class CalendarController extends Controller
      */
     private function overBefore(Listing $listing, CalendarBounds $bounds): string
     {
-        $organization = $bounds->today()->toDateString();
-        $zone = $listing->property?->timezone;
-
-        if ($zone === null || $zone === '') {
-            return $organization;
-        }
-
-        try {
-            $local = CarbonImmutable::now($zone)->toDateString();
-        } catch (\Throwable) {
-            return $organization;
-        }
-
-        return min($organization, $local);
+        return CalendarDayEditor::firstOpenNight($listing, $bounds);
     }
 
     /**

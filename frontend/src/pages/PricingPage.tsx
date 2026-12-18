@@ -20,6 +20,7 @@ import type {
 } from '@/api/pricing'
 import { NewBadge } from '@/components/NewBadge'
 import { Chip } from '@/components/Chip'
+import { AskPricingBotButton, PricingBot, PricingViewTabs } from '@/components/pricing-bot/PricingBot'
 import { QueryState } from '@/components/QueryState'
 import { useAuth } from '@/lib/auth'
 import { formatDay, formatMoment } from '@/lib/datetime'
@@ -78,7 +79,7 @@ import { cachePatch, nightKey, useManualPrices, type ManualPriceChange, type Man
  */
 export function PricingPage() {
   // A link from elsewhere (the calendar's month view) may name the property.
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const [chosen, setChosen] = useState<string | null>(() => params.get('property'))
   const [listingId, setListingId] = useState<string | null>(null)
   // Kept here so saving (which remounts the editor) does not reset it.
@@ -108,6 +109,28 @@ export function PricingPage() {
 
   const data = detail.data?.data
 
+  // The pricing bot, when the address asks for it: `?bot=all`, or a property's
+  // id. The prices stay mounted underneath, so nothing typed there is lost.
+  const botScope = params.get('bot')
+  const openBot = (scope: string | null, replace = false) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        if (scope === null) next.delete('bot')
+        else next.set('bot', scope)
+        return next
+      },
+      { replace },
+    )
+  const showPrices = (property: string) => {
+    if (property !== propertyId) {
+      setChosen(property)
+      setListingId(null)
+      setNightsFrom(null)
+    }
+    openBot(null)
+  }
+
   return (
     <>
       <div className="page-header">
@@ -116,9 +139,12 @@ export function PricingPage() {
           <div className="page-header__subtitle">
             Automatic pricing per property. Off until you turn it on; a manual price on a night is never touched.
           </div>
+          {list.length > 0 && (
+            <PricingViewTabs view={botScope === null ? 'prices' : 'bot'} onView={(view) => openBot(view === 'bot' ? 'all' : null)} />
+          )}
         </div>
 
-        {list.length > 0 && (
+        {list.length > 0 && botScope === null && (
           <div className="row wrap">
             <select
               aria-label="Property"
@@ -150,31 +176,43 @@ export function PricingPage() {
                 ))}
               </select>
             )}
+            <AskPricingBotButton
+              propertyName={list.find((property) => property.id === propertyId)?.name ?? null}
+              onClick={() => openBot(propertyId ?? 'all')}
+            />
           </div>
         )}
       </div>
 
-      <QueryState
-        isLoading={properties.isLoading}
-        error={properties.error}
-        isEmpty={list.length === 0}
-        emptyTitle="No properties"
-        emptyBody="Add a property first; its pricing settings appear here."
-      >
-        <QueryState isLoading={detail.isLoading} error={detail.error}>
-          {data !== undefined && (
-            <PricingEditor
-              key={`${data.property.id}:${JSON.stringify(data.settings)}`}
-              detail={data}
-              listingId={listingId}
-              span={span}
-              onSpan={setSpan}
-              nightsFrom={nightsFrom}
-              onNightsFrom={setNightsFrom}
-            />
-          )}
+      {list.length > 0 && botScope !== null && (
+        <div role="tabpanel" aria-labelledby="pricing-view-bot">
+          <PricingBot properties={list} scope={botScope} onScope={(scope) => openBot(scope, true)} onShowPrices={showPrices} />
+        </div>
+      )}
+
+      <div role={list.length > 0 ? 'tabpanel' : undefined} aria-labelledby="pricing-view-prices" hidden={botScope !== null && list.length > 0}>
+        <QueryState
+          isLoading={properties.isLoading}
+          error={properties.error}
+          isEmpty={list.length === 0}
+          emptyTitle="No properties"
+          emptyBody="Add a property first; its pricing settings appear here."
+        >
+          <QueryState isLoading={detail.isLoading} error={detail.error}>
+            {data !== undefined && (
+              <PricingEditor
+                key={`${data.property.id}:${JSON.stringify(data.settings)}`}
+                detail={data}
+                listingId={listingId}
+                span={span}
+                onSpan={setSpan}
+                nightsFrom={nightsFrom}
+                onNightsFrom={setNightsFrom}
+              />
+            )}
+          </QueryState>
         </QueryState>
-      </QueryState>
+      </div>
     </>
   )
 }
