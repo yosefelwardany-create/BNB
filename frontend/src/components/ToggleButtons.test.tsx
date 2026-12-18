@@ -54,7 +54,7 @@ function Several({ onChange }: { onChange: (value: number[]) => void }) {
   const [value, setValue] = useState<number[]>([3])
 
   return (
-    <ToggleButtons
+    <ToggleButtons<number>
       multiple
       label="Review on"
       value={value}
