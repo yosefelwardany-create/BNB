@@ -6,10 +6,10 @@ import type { Conversation } from '@/api/types'
 import { AgentFace, ANSWERING } from './AgentOnDuty'
 import { Chip } from '@/components/Chip'
 import { ListSkeleton, QueryState } from '@/components/QueryState'
-import { channelLabel } from '@/lib/channelLabel'
 import { formatCompact } from '@/lib/datetime'
 import { observeRectOrAssume } from '@/lib/virtual'
-import { channelChipColour, ENQUIRIES, TOPIC_COLOURS } from './topics'
+import { ENQUIRIES, TOPIC_COLOURS } from './topics'
+import { ChannelChip } from './ChannelChip'
 import { AttentionPills } from './AttentionPills'
 import { NewBadge } from '@/components/NewBadge'
 
@@ -155,12 +155,7 @@ const ThreadRow = memo(function ThreadRow({
       )}
 
       <div className="row mt-1 wrap">
-        {item.channel !== null && (
-          <Chip
-            label={channelLabel(item.source_channel ?? item.channel)}
-            colour={channelChipColour(item.source_channel ?? item.channel)}
-          />
-        )}
+        {item.channel !== null && <ChannelChip channel={item.source_channel ?? item.channel} />}
 
         {/* In the "Needs attention" queue: why, most urgent first, in place
             of the chips that would say the same again. */}
