@@ -87,16 +87,6 @@
 .review-scope__lede { flex: 1 1 280px; max-width: 72ch; margin: 0; }
 
 .review-scope__apply { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-.review-scope__apply label { color: var(--text-muted); white-space: nowrap; }
-.review-scope__apply select {
-  width: auto;
-  min-width: 108px;
-  min-height: 30px;
-  height: 30px;
-  padding: 0 30px 0 10px;
-  font-size: 12.5px;
-  background-position: right 8px center;
-}
 
 /* Notices sized to the table they sit over. */
 .review-scope .notice { margin-bottom: 10px; padding: 8px 12px 8px 38px; }
@@ -293,7 +283,6 @@
   .review-scope__summary > :first-child { display: none; }
   .review-scope__body { padding: 0 12px 12px; }
   .review-scope__apply { width: 100%; }
-  .review-scope__apply select { flex: 1 1 auto; }
 
   .review-scope__table,
   .review-scope__table thead,

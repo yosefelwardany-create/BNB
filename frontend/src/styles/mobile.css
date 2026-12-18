@@ -283,6 +283,8 @@
   .property-card__helpers a { min-height: 44px; }
   /* The dashboard's quick actions. */
   .hero__action { min-height: 44px; }
+  /* The jump links along the top of an agent's page. */
+  .agent-sections__link { min-height: 44px; }
   /* "Give it a name" on the agents page keeps its look; the place to press
      it grows around it. */
   .agent-stage__name-it { padding-block: 12px; margin-block: -12px; }
