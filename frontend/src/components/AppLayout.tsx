@@ -18,6 +18,7 @@ import {
   KeyRound,
   Landmark,
   LogOut,
+  MessageCircle,
   Moon,
   Network,
   ShieldCheck,
@@ -46,6 +47,7 @@ import { DEFAULT_DISPLAY } from '@/lib/datetime'
 import { usePinnedNav } from '@/lib/pinnedNav'
 import type { NewFeatureKey } from '@/lib/newFeatures'
 import { usePrefetchRoute } from '@/routes/prefetch'
+import { useWhatsAppUnread } from '@/api/whatsapp'
 
 interface NavItem {
   to: string
@@ -80,6 +82,8 @@ const NAVIGATION: { section: string; items: NavItem[]; foldedByDefault?: boolean
       { to: '/calendar', label: 'Calendar', icon: CalendarDays, permissions: ['calendar.view'], keywords: 'availability' },
       { to: '/reservations', label: 'Reservations', icon: ClipboardList, permissions: ['reservations.view'], keywords: 'bookings stays' },
       { to: '/inbox', label: 'Inbox', icon: Inbox, permissions: ['messages.view', 'messages.send'], keywords: 'messages guests chat' },
+      // Round 11: WhatsApp's threads, which the Inbox leaves out.
+      { to: '/whatsapp', label: 'WhatsApp Inbox', icon: MessageCircle, permissions: ['messages.view', 'messages.send'], isNew: 'whatsapp-inbox', keywords: 'whatsapp chat messages guests phone meta business templates' },
       { to: '/operations', label: 'Operations', icon: Sparkles, permissions: ['tasks.view'], keywords: 'cleaning tasks housekeeping board' },
       { to: '/turnovers', label: 'Turnovers', icon: SprayCan, permissions: ['tasks.view', 'tasks.view_own'], isNew: 'turnovers-platform', keywords: 'cleaning turnover checkout check-in housekeeping today ready cleaner cleaners photos checklist schedule calendar' },
     ],
@@ -210,6 +214,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     refetchInterval: INBOX_POLL_MS,
   })
   const needsHelp = inboxSummary.data?.data.needs_help ?? 0
+  // Round 11: unread WhatsApp conversations, on the WhatsApp Inbox link.
+  const whatsappUnread = useWhatsAppUnread(readsInbox && session?.organization != null)
 
   const groups: { section: string; items: NavItem[]; foldedByDefault?: boolean }[] = (
     turnoversOnly ? TURNOVERS_ONLY_NAVIGATION : NAVIGATION
@@ -227,6 +233,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
         preload: (withData: boolean) => prefetchRoute(item.to, withData),
         ...(item.to === '/inbox' && needsHelp > 0
           ? { badge: { count: needsHelp, label: `${needsHelp} conversation(s) the agent handed to a person` } }
+          : {}),
+        ...(item.to === '/whatsapp' && whatsappUnread > 0
+          ? { badge: { count: whatsappUnread, label: `${whatsappUnread} unread WhatsApp conversation(s)` } }
           : {}),
       })),
   })).filter((group) => group.items.length > 0)

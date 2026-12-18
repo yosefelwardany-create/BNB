@@ -17,6 +17,8 @@ use App\Domain\Messaging\Support\AttachmentLines;
 use App\Domain\Messaging\Support\AttachmentStorage;
 use App\Domain\Messaging\Support\AttachmentTypes;
 use App\Domain\Users\Models\User;
+use App\Domain\WhatsApp\Services\WhatsAppMedia;
+use App\Domain\WhatsApp\Support\WhatsApp;
 use Carbon\CarbonImmutable;
 use finfo;
 use Illuminate\Http\UploadedFile;
@@ -597,6 +599,9 @@ class MessageAttachments
 
         if ($problem !== null) {
             $reply = ['allowed' => false, 'reason' => $problem, 'types' => []];
+        } elseif ($conversation->channel === WhatsApp::CHANNEL) {
+            // Photos and documents, each sent as a WhatsApp message of its own.
+            $reply['types'] = WhatsAppMedia::TYPES;
         } elseif ($conversation->channel !== null && $conversation->external_thread_id !== null) {
             $adapter = $this->adapters->has($conversation->channel) ? $this->adapters->make($conversation->channel) : null;
 
@@ -645,7 +650,12 @@ class MessageAttachments
             throw new AttachmentUnavailable('The channel connection this file came through is gone, so it cannot be opened here.');
         }
 
-        $adapter = $this->adapters->has($account->channel) ? $this->adapters->make($account->channel) : null;
+        $adapter = match (true) {
+            // A WhatsApp file is read from Meta by its media id.
+            $account->channel === WhatsApp::CHANNEL => app(WhatsAppMedia::class),
+            $this->adapters->has($account->channel) => $this->adapters->make($account->channel),
+            default => null,
+        };
 
         if (! $adapter instanceof CarriesMessageFiles) {
             throw new AttachmentUnavailable('This channel\'s files cannot be opened from here. Open it on the channel itself.');

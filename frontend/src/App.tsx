@@ -42,6 +42,8 @@ import {
   TurnoverCleanersPage,
   TurnoversPage,
   WebsitesPage,
+  WhatsAppConnectionPage,
+  WhatsAppInboxPage,
 } from '@/routes/pages'
 import { HomeRoute } from '@/components/turnovers/HomeRoute'
 import { RouteBoundary } from '@/routes/RouteBoundary'
@@ -236,6 +238,8 @@ function TenantRoutes() {
         <Route path="/reservations" element={<ReservationsPage />} />
         <Route path="/inbox" element={<InboxPage />} />
         <Route path="/inbox/scheduled-templates" element={<ScheduledTemplatesPage />} />
+        <Route path="/whatsapp" element={<WhatsAppInboxPage />} />
+        <Route path="/whatsapp/connection" element={<WhatsAppConnectionPage />} />
         <Route path="/operations" element={<OperationsPage />} />
         <Route path="/turnovers" element={<TurnoversPage />} />
         <Route path="/turnovers/cleaners" element={<TurnoverCleanersPage />} />

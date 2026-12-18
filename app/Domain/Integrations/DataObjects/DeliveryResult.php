@@ -25,7 +25,19 @@ final class DeliveryResult
         public readonly ?string $errorMessage = null,
         public readonly bool $retryable = false,
         public readonly array $data = [],
+        public readonly bool $awaitingReceipt = false,
     ) {}
+
+    /**
+     * Taken by a real service that says later whether it was delivered
+     * (WhatsApp, through its status webhooks): sent, not yet delivered.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function accepted(?string $externalMessageId = null, array $data = []): self
+    {
+        return new self(true, false, $externalMessageId, data: $data, awaitingReceipt: true);
+    }
 
     /**
      * @param  array<string, mixed>  $data
@@ -83,6 +95,6 @@ final class DeliveryResult
             return 'failed';
         }
 
-        return $this->simulated ? 'sent' : 'delivered';
+        return $this->simulated || $this->awaitingReceipt ? 'sent' : 'delivered';
     }
 }

@@ -39,6 +39,13 @@ class ChannelAccount extends BaseModel
 
     public const STATUS_ERROR = 'error';
 
+    /**
+     * The WhatsApp Business line. Stored here for its encrypted credentials,
+     * status and webhook events, but it is a messaging line, not a
+     * distribution channel: no listings, calendars or bookings.
+     */
+    public const CHANNEL_WHATSAPP = 'whatsapp';
+
     protected $fillable = [
         'organization_id', 'channel', 'name', 'credentials', 'external_account_id',
         'status', 'sync_availability', 'sync_rates', 'import_reservations',
@@ -128,6 +135,26 @@ class ChannelAccount extends BaseModel
     public function scopeForChannel(Builder $query, string $channel): Builder
     {
         return $query->where('channel', $channel);
+    }
+
+    /**
+     * Distribution connections only, leaving out the WhatsApp line: what
+     * pulls, pushes, syncs and the Channels screen work through.
+     */
+    public function scopeDistribution(Builder $query): Builder
+    {
+        return $query->where($query->qualifyColumn('channel'), '!=', self::CHANNEL_WHATSAPP);
+    }
+
+    /**
+     * The Channels screen's routes reach distribution connections only. The
+     * WhatsApp line has its own screen, and none of a channel's actions
+     * (verify, pull, push, full sync) mean anything for it.
+     */
+    public function resolveRouteBindingQuery($query, $value, $field = null)
+    {
+        return parent::resolveRouteBindingQuery($query, $value, $field)
+            ->where($this->qualifyColumn('channel'), '!=', self::CHANNEL_WHATSAPP);
     }
 
     /**

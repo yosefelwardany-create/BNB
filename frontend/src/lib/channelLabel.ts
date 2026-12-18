@@ -5,6 +5,7 @@ export function channelLabel(channel: string | null | undefined): string {
     vrbo: 'Vrbo', expedia: 'Expedia', agoda: 'Agoda', direct: 'Direct booking',
     website: 'Website', channel_manager: 'Channel manager',
     hostex: 'Channel manager', channex: 'Channel manager',
+    whatsapp: 'WhatsApp',
   }
   return channel ? labels[channel] ?? channel.replaceAll('_', ' ') : 'Booking channel'
 }

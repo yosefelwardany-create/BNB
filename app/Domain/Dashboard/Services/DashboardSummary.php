@@ -247,7 +247,7 @@ final class DashboardSummary
         // A connection is the account's, not a property's: a member limited
         // to some properties is told about their own listings only.
         $accounts = $restricted === null
-            ? ChannelAccount::query()->toBase()
+            ? ChannelAccount::query()->distribution()->toBase()
                 ->selectRaw('count(*) as total')
                 ->selectRaw('count(*) filter (where status = ?) as in_error', [ChannelAccount::STATUS_ERROR])
                 ->first()

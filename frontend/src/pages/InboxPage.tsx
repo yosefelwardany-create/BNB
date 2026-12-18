@@ -92,6 +92,11 @@ import { guestContextQuery } from '@/api/guestContext'
 // Round 10: held replies folded away or dismissed, and a header trimmed to the essentials.
 import { isHeldReply, useHeldRepliesHidden, useInboxDisplay } from '@/components/inbox/inboxDisplay'
 import { ThreadHeaderDetails } from '@/components/inbox/ThreadHeaderDetails'
+// Round 11: the WhatsApp Inbox is this page with WhatsApp's threads alone.
+import { WhatsAppClosedComposer } from '@/components/whatsapp/WhatsAppClosedComposer'
+import { WhatsAppWindowNotice } from '@/components/whatsapp/WhatsAppWindowNotice'
+import { useWhatsAppWindow } from '@/components/whatsapp/window'
+import { useOpenInWhatsAppInbox } from '@/components/whatsapp/openInWhatsApp'
 
 // The server's own filter names, so the interface cannot ask for a view the
 // API does not have and quietly fall back to the default. Every chat is the
@@ -150,7 +155,21 @@ const SENDER_CHIPS: Record<MessageSender['kind'], { label: string; colour: strin
  * The view (filter, sort, property, days) lives in the address, so a link or a
  * reload opens the same inbox; the sort is also remembered for next time.
  */
-export function InboxPage() {
+export function InboxPage({
+  scope = 'inbox',
+  strip,
+}: {
+  /**
+   * Round 11: `whatsapp` is the WhatsApp Inbox: only WhatsApp's threads (the
+   * server leaves them out of the Inbox), the 24-hour window above the
+   * composer, and none of the controls that are only for channel threads.
+   */
+  scope?: 'inbox' | 'whatsapp'
+  /** A line under the header, such as the WhatsApp connection. */
+  strip?: React.ReactNode
+} = {}) {
+  const whatsapp = scope === 'whatsapp'
+  const channel = whatsapp ? ('whatsapp' as const) : undefined
   const { can, session } = useAuth()
   const queryClient = useQueryClient()
 
@@ -282,12 +301,12 @@ export function InboxPage() {
   )
 
   // Read, not polled: the layout polls the counts for every screen.
-  const summary = useQuery(inboxSummaryQuery())
+  const summary = useQuery(inboxSummaryQuery(channel))
   const counts = summary.data?.data
 
   // A page at a time: the whole history of every chat is not one request.
   const list = useInfiniteQuery(
-    conversationsQuery({ filter, sort, property: propertyFilter, from, to, search: term, hosting }),
+    conversationsQuery({ filter, sort, property: propertyFilter, from, to, search: term, hosting, channel }),
   )
 
   // The same array until a page changes, so the thread list can skip a redraw.
@@ -495,6 +514,11 @@ export function InboxPage() {
 
   const conversation = thread.data?.data
   const threadTranslation: ThreadTranslation | null = conversation?.translation ?? null
+  // Round 11: a WhatsApp thread's 24-hour window. Closed, only templates and notes can go.
+  const waWindow = useWhatsAppWindow(whatsapp ? conversation : undefined, send, thread)
+  const waClosed = waWindow?.open === false
+  // ...and one opened here from a link moves to the WhatsApp Inbox.
+  useOpenInWhatsAppInbox(!whatsapp && searchParams.get('conversation') === conversation?.id ? conversation : undefined)
 
   // --- Round 8: guest sidebar, attention pills, offers for the stay --------
   const guestThread = activeId !== null && conversation?.participant_type === 'guest'
@@ -758,7 +782,7 @@ export function InboxPage() {
         agentName={conversation?.property?.agent?.name ?? null}
         placement={placement}
         canSend={can('messages.send')}
-        canSendDirect={!elsewhere}
+        canSendDirect={!elsewhere && !waClosed}
         onUse={(index, text) => takeSuggestion(shownSuggestions.id, index, text)}
         onSent={(sent) => {
           setPicked(null)
@@ -825,7 +849,7 @@ export function InboxPage() {
 
       <div className="page-header inbox-page__header">
         <div className="inbox-page__title">
-          <h1>Inbox</h1>
+          <h1>{whatsapp ? 'WhatsApp Inbox' : 'Inbox'}</h1>
           <span className="page-header__subtitle">
             {total !== undefined ? `${total} conversation(s)` : 'Loading…'}
           </span>
@@ -856,21 +880,26 @@ export function InboxPage() {
             <SlidersHorizontal size={15} aria-hidden /> Filters
             {activeFilters > 0 && <span className="inbox__count">{activeFilters}</span>}
           </button>
-          <Link
-            to="/inbox/scheduled-templates"
-            className="btn btn--ghost btn--sm"
-            aria-label="Scheduled templates"
-            title="Scheduled templates"
-          >
-            <CalendarClock size={15} aria-hidden /> <span className="inbox-page__long-label">Scheduled templates</span>
-          </Link>
-          {can('messages.send') && (
+          {/* Round 11: neither is about WhatsApp, whose own templates are Meta's. */}
+          {!whatsapp && (
+            <Link
+              to="/inbox/scheduled-templates"
+              className="btn btn--ghost btn--sm"
+              aria-label="Scheduled templates"
+              title="Scheduled templates"
+            >
+              <CalendarClock size={15} aria-hidden /> <span className="inbox-page__long-label">Scheduled templates</span>
+            </Link>
+          )}
+          {can('messages.send') && !whatsapp && (
             <button type="button" className="btn btn--primary btn--sm" onClick={newThread.create}>
               <Plus size={15} aria-hidden /> New conversation
             </button>
           )}
         </div>
       </div>
+
+      {strip}
 
       {/* What to show and what it is about: one row that scrolls sideways. */}
       <div className="inbox__chips">
@@ -1121,6 +1150,7 @@ export function InboxPage() {
                   )}
                   {/* For as long as Channex can take an offer, card or no card. */}
                   {activeId !== null &&
+                    !whatsapp &&
                     conversation?.reservation?.inquiry_answer?.can_offer === true &&
                     can('messages.send') && (
                       <SpecialOfferButton
@@ -1146,16 +1176,19 @@ export function InboxPage() {
                     is enough for this: it is data entry about something that
                     already happened, not an act of reaching a guest.
                   */}
-                  <button
-                    type="button"
-                    className={logging ? 'btn btn--sm' : 'btn btn--ghost btn--sm'}
-                    aria-label="Log a message the guest sent elsewhere"
-                    title="Log a message the guest sent elsewhere"
-                    aria-expanded={logging}
-                    onClick={() => setLogging((open) => !open)}
-                  >
-                    <MessageSquarePlus size={14} aria-hidden /> Log a message
-                  </button>
+                  {/* Round 11: a WhatsApp message is never somewhere else. */}
+                  {!whatsapp && (
+                    <button
+                      type="button"
+                      className={logging ? 'btn btn--sm' : 'btn btn--ghost btn--sm'}
+                      aria-label="Log a message the guest sent elsewhere"
+                      title="Log a message the guest sent elsewhere"
+                      aria-expanded={logging}
+                      onClick={() => setLogging((open) => !open)}
+                    >
+                      <MessageSquarePlus size={14} aria-hidden /> Log a message
+                    </button>
+                  )}
                   {guestThread && <GuestDetailsToggle open={guestPanel.open} onToggle={guestPanel.toggle} />}
                 </div>
                 {/*
@@ -1274,7 +1307,7 @@ export function InboxPage() {
                           ? {
                               conversationId: activeId,
                               canSend: can('messages.send'),
-                              canSendDirect: !elsewhere,
+                              canSendDirect: !elsewhere && !waClosed,
                               onSent: (sent) => {
                                 refreshThread()
                                 // A person answered: the suggested replies go too,
@@ -1357,6 +1390,7 @@ export function InboxPage() {
                     {/* An Airbnb inquiry nobody has answered yet: pre-approve,
                         after confirming. Gone once it is pre-approved. */}
                     {activeId !== null &&
+                      !whatsapp &&
                       conversation?.reservation?.inquiry_answer != null &&
                       inquiryAwaitsAnswer(conversation.reservation) && (
                         <InquiryAnswer
@@ -1460,12 +1494,27 @@ export function InboxPage() {
                 </div>
               )}
 
+              {/* Round 11: WhatsApp's 24-hour window, and its templates. */}
+              {waWindow !== null && activeId !== null && (
+                <WhatsAppWindowNotice
+                  state={waWindow}
+                  conversationId={activeId}
+                  canSend={can('messages.send')}
+                  onSent={(sent) => {
+                    refreshThread()
+                    clearDraftsAfterSend(queryClient, activeId, sent)
+                  }}
+                />
+              )}
+
               {can('messages.send') && (
                 <form
                   className={`inbox__composer${dropping ? ' inbox__composer--dropping' : ''}`}
                   onSubmit={(event) => {
                     event.preventDefault()
                     if (previewing) return
+                    // Round 11: WhatsApp takes only templates while its window is closed.
+                    if (waClosed && !isNote) return
                     if (composerFiles.blocked !== null || composerFiles.uploading) return
                     if (draft.trim() === '' && composerFiles.ready.length === 0) return
                     if (!isNote && hasUnfilledPlaceholders(draft)) return
@@ -1509,7 +1558,9 @@ export function InboxPage() {
                   )}
 
                   {/* The translation, to read and send; the person's own words wait behind it. */}
-                  {previewing && replyPreview !== null ? (
+                  {waClosed && !isNote ? (
+                    <WhatsAppClosedComposer draft={draft} />
+                  ) : previewing && replyPreview !== null ? (
                     <TranslationPreview
                       preview={replyPreview}
                       confirmLabel={scheduling ? `Schedule in ${replyPreview.target_language_name}` : `Send in ${replyPreview.target_language_name}`}
@@ -1670,7 +1721,7 @@ export function InboxPage() {
                   </>
                   )}
 
-                  {scheduling && !isNote && !elsewhere && activeId !== null && (
+                  {scheduling && !isNote && !elsewhere && !waClosed && activeId !== null && (
                     <div className="mt-2">
                       <SchedulePicker
                         conversationId={activeId}
@@ -1697,7 +1748,7 @@ export function InboxPage() {
                       Internal note — the guest never sees this
                     </label>
 
-                    {!isNote && (
+                    {!isNote && !whatsapp && (
                       <label className="row small">
                         <input
                           type="checkbox"

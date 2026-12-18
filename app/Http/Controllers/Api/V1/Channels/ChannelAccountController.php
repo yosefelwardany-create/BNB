@@ -43,7 +43,8 @@ class ChannelAccountController extends Controller
     {
         $this->authorize('viewAny', ChannelAccount::class);
 
-        $query = ChannelAccount::query()->withCount('listings');
+        // The WhatsApp line is managed in the WhatsApp Inbox, not here.
+        $query = ChannelAccount::query()->distribution()->withCount('listings');
 
         if ($request->filled('channel')) {
             $query->forChannel($request->string('channel')->toString());

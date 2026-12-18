@@ -53,7 +53,7 @@ final class DisplayPreferences
      * frontend/src/components/AppLayout.tsx, which a test holds this to.
      */
     public const NAV_PATHS = [
-        '/', '/calendar', '/reservations', '/inbox', '/operations', '/turnovers',
+        '/', '/calendar', '/reservations', '/inbox', '/whatsapp', '/operations', '/turnovers',
         '/properties', '/agent', '/guests', '/owners', '/reviews', '/channels', '/pricing',
         '/financials', '/revenue', '/reports',
         '/accounts', '/websites', '/team', '/settings',
@@ -68,7 +68,7 @@ final class DisplayPreferences
     public const INBOX_HEADER_DETAILS = ['channel', 'code', 'nights', 'guests', 'language', 'money', 'local_time'];
 
     /** More than this and "pinned" stops meaning "the few I use most". */
-    public const MAX_PINNED = 20;
+    public const MAX_PINNED = 21;
 
     /** Far more labels than are ever showing; the oldest drop off first. */
     public const MAX_SEEN = 200;

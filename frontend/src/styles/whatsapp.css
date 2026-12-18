@@ -1,0 +1,239 @@
+/* ---------------------------------------------------------------------------
+   The WhatsApp Inbox (round 11)
+
+   The Inbox's own chat with three additions: a line for the connection above
+   the conversations, a line for WhatsApp's 24-hour window above the composer,
+   and the template picker. The connection has its own screen; before anything
+   is connected, a setup card stands where the inbox would be.
+   --------------------------------------------------------------------------- */
+
+/* ---------- The connection, above the conversations ---------- */
+
+.wa-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+  padding: 7px 10px 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  min-width: 0;
+}
+.wa-strip--error {
+  border-color: color-mix(in srgb, var(--rose) 35%, var(--border));
+  background: color-mix(in srgb, var(--rose-subtle) 55%, var(--surface));
+}
+.wa-strip__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--emerald);
+  background: var(--emerald-subtle);
+}
+.wa-strip--error .wa-strip__icon { color: var(--rose); background: var(--rose-subtle); }
+.wa-strip__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.wa-strip__number { overflow-wrap: anywhere; }
+.wa-strip__name { max-width: 28ch; }
+.wa-strip__error {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--rose);
+  overflow-wrap: anywhere;
+}
+.wa-strip__action { margin-left: auto; }
+
+/* ---------- The 24-hour window, above the composer ---------- */
+
+.wa-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  min-width: 0;
+}
+.wa-window--open {
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--emerald-subtle) 45%, var(--surface));
+}
+.wa-window--open .wa-window__icon { color: var(--emerald); }
+.wa-window--closed {
+  color: var(--amber);
+  font-weight: 550;
+  background: var(--amber-subtle);
+  border-top-color: color-mix(in srgb, var(--amber) 30%, var(--border));
+}
+.wa-window__icon { flex: none; }
+.wa-window__text { flex: 1 1 220px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.wa-window__action { flex: none; }
+
+/* Switched off, not broken: the words wait in it for when the guest writes. */
+.inbox__composer textarea.wa-closed__text { resize: none; border-style: dashed; box-shadow: none; }
+
+/* ---------- Before anything is connected ---------- */
+
+.wa-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 640px;
+  margin: 4px auto 0;
+  padding: 28px 28px 24px;
+}
+.wa-setup h2 { margin: 0; font-size: 18px; }
+.wa-setup p { margin: 0; max-width: 60ch; }
+.wa-setup__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  color: var(--emerald);
+  background: var(--emerald-subtle);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--emerald) 18%, transparent);
+}
+.wa-setup__needs {
+  align-self: stretch;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.wa-setup__needs h3 { margin: 0 0 6px; font-size: 13px; }
+.wa-setup__needs ul { display: grid; gap: 4px; margin: 0; padding-left: 18px; color: var(--text-muted); }
+.wa-setup .notice.wa-setup__ask { align-self: stretch; margin: 0; }
+
+/* ---------- The connection screen ---------- */
+
+.wa-connection__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.wa-connection__grid > .stack { gap: 16px; min-width: 0; }
+.wa-connection__grid > .stack > .notice { margin: 0; }
+.wa-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.wa-card h2 { margin: 0; }
+.wa-card > p { margin: 0; }
+.wa-card .notice.wa-card__notice { margin: 0; }
+.wa-card__actions { gap: 8px; }
+.wa-form { display: flex; flex-direction: column; min-width: 0; }
+.wa-form > .notice { margin-bottom: 12px; }
+
+/* Facts as a short two-column list: the name, then what it is now. */
+.wa-facts {
+  display: grid;
+  grid-template-columns: minmax(10ch, max-content) minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+}
+.wa-facts dt { color: var(--text-faint); font-size: 12.5px; }
+.wa-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+.wa-webhook { margin-bottom: 0; }
+.wa-webhook__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wa-webhook__url {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.wa-webhook__row .btn { flex: none; }
+
+.wa-steps { display: grid; gap: 8px; margin: 0; padding-left: 20px; line-height: 1.5; }
+.wa-steps li { padding-left: 2px; }
+.wa-steps code { overflow-wrap: anywhere; font-size: 12px; }
+
+/* ---------- Sending a template ---------- */
+
+.dialog.wa-template { width: min(600px, 100%); }
+.wa-template .field { margin-bottom: 0; }
+.wa-template__preview { display: flex; flex-direction: column; gap: 6px; }
+/* Drawn as the message it becomes: an outgoing bubble. */
+.wa-template__bubble {
+  align-self: flex-end;
+  max-width: min(100%, 440px);
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--emerald) 22%, var(--border));
+  border-radius: var(--radius) var(--radius) var(--radius-xs) var(--radius);
+  background: color-mix(in srgb, var(--emerald-subtle) 70%, var(--surface));
+  box-shadow: var(--shadow-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wa-template__header { margin-bottom: 4px; }
+.wa-template__footer { margin-top: 6px; }
+.wa-template__value {
+  padding: 0 2px;
+  border-radius: 3px;
+  color: inherit;
+  background: color-mix(in srgb, var(--lime-500) 28%, transparent);
+}
+.wa-template__slot {
+  padding: 0 3px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 3px;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+/* ---------- Narrow screens and fingers ---------- */
+
+@media (max-width: 960px) {
+  .wa-connection__grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 880px) {
+  /* Reading a conversation, the thread has the screen, as in the Inbox. */
+  .inbox-page--reading .wa-strip { display: none; }
+  .wa-window { padding: 7px 12px; }
+  .wa-setup { padding: 22px 18px 20px; }
+}
+
+@media (max-width: 520px) {
+  .wa-webhook__row { flex-wrap: wrap; }
+  .wa-webhook__row .btn { flex: 1 1 auto; }
+  .wa-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .wa-facts dd + dt { margin-top: 6px; }
+}
+
+@media (pointer: coarse) {
+  /* At 16px a phone does not zoom in on the field it focuses. */
+  .wa-connection input,
+  .wa-connection select,
+  .wa-template input,
+  .wa-template select { min-height: 44px; font-size: 16px; }
+  .wa-strip__action,
+  .wa-window__action,
+  .wa-card__actions .btn,
+  .wa-webhook__row .btn,
+  .wa-template .btn { min-height: 44px; }
+  /* The way back to the inbox, above the connection's title. */
+  .wa-connection .page-header a.row { min-height: 44px; }
+}

@@ -12,6 +12,8 @@ use App\Domain\Messaging\Models\Message;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
+use App\Domain\WhatsApp\Services\WhatsAppConnections;
+use App\Domain\WhatsApp\Support\WhatsApp;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -56,6 +58,9 @@ class AgentOnDuty
 
     /** @var array<string, bool> who may still send, by user and property */
     private array $authorizers = [];
+
+    /** @var array<string, bool> whether each WhatsApp connection can send, by account */
+    private array $whatsApp = [];
 
     public function __construct(
         private readonly ConversationPause $pauses,
@@ -233,7 +238,10 @@ class AgentOnDuty
         }
 
         try {
-            $live = $this->adapters->has((string) $conversation->channel) && $this->adapters->make((string) $conversation->channel)->isLive();
+            // A WhatsApp thread is answered through the connected number.
+            $live = $conversation->channel === WhatsApp::CHANNEL
+                ? $this->whatsApp[(string) $conversation->channel_account_id] ??= app(WhatsAppConnections::class)->canSend(app(WhatsAppConnections::class)->forConversation($conversation))
+                : $this->adapters->has((string) $conversation->channel) && $this->adapters->make((string) $conversation->channel)->isLive();
         } catch (Throwable) {
             $live = false;
         }

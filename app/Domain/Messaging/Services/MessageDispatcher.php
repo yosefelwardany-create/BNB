@@ -10,6 +10,7 @@ use App\Domain\Integrations\DataObjects\OutboundMessage;
 use App\Domain\Integrations\Registries\MessageTransportRegistry;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
+use App\Domain\WhatsApp\Support\WhatsApp;
 
 /**
  * Decides how an outbound message travels, and records what happened.
@@ -48,9 +49,13 @@ class MessageDispatcher
 
         // Automatic replies must stay in the guest's original channel thread.
         // A broken mapping must never fall back to an unrelated email address.
-        [$transport, $fallbackReason] = isset($message->metadata['automatic_reply_to'])
-            ? [$this->transports->make('channel'), null]
-            : $this->route($preferred, $outbound);
+        // A WhatsApp conversation is answered on WhatsApp or not at all: no
+        // fallback to email, which would also step round WhatsApp's window.
+        [$transport, $fallbackReason] = match (true) {
+            $outbound->channel === WhatsApp::CHANNEL => [$this->transports->make(WhatsApp::TRANSPORT), null],
+            isset($message->metadata['automatic_reply_to']) => [$this->transports->make('channel'), null],
+            default => $this->route($preferred, $outbound),
+        };
 
         $result = $transport->send($outbound);
 
@@ -132,6 +137,9 @@ class MessageDispatcher
                 'channel_account_id' => $conversation?->channel_account_id,
                 'listing_id' => $conversation?->reservation?->listing_id,
                 'external_reservation_id' => $conversation?->reservation?->external_reservation_id,
+
+                // An approved WhatsApp template: which one, and its values.
+                'whatsapp_template' => $message->metadata['whatsapp_template'] ?? null,
             ],
         );
     }
@@ -170,7 +178,7 @@ class MessageDispatcher
             'status' => $result->messageStatus(),
             'external_message_id' => $result->externalMessageId ?? $message->external_message_id,
             'sent_at' => $message->sent_at ?? now(),
-            'delivered_at' => $result->successful && ! $result->simulated ? now() : null,
+            'delivered_at' => $result->messageStatus() === 'delivered' ? now() : null,
             'failed_at' => $result->failed() ? now() : null,
             'failure_reason' => $result->errorMessage,
             'metadata' => $metadata,

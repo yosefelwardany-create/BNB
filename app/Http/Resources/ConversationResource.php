@@ -15,6 +15,7 @@ use App\Domain\Messaging\Support\AttachmentLines;
 use App\Domain\Messaging\Support\HandoffEvidence;
 use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Reviews\Services\GuestReviews;
+use App\Domain\WhatsApp\Services\WhatsAppWindow;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -119,6 +120,9 @@ class ConversationResource extends JsonResource
             // "Open on Airbnb": the conversation, else the reservation, else
             // the host's inbox, and which of those it is. Null if not Airbnb.
             'airbnb_link' => AirbnbLink::forConversation($this->resource),
+            // A WhatsApp thread's number and its 24-hour window; null on
+            // every other channel.
+            'whatsapp' => app(WhatsAppWindow::class)->state($this->resource),
             'messages' => MessageResource::collection($this->whenLoaded('messages')),
 
             // With the thread: whether guest messages are translated and into

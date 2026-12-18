@@ -13,6 +13,7 @@ use App\Domain\Messaging\Support\ScheduleTiming;
 use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
+use App\Domain\WhatsApp\Support\WhatsApp;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -328,6 +329,8 @@ class ScheduledTemplates
         $threads = Conversation::query()
             ->whereIn('reservation_id', $reservations->modelKeys())
             ->where('participant_type', 'guest')
+            // The booking's own threads, not a WhatsApp chat linked to it.
+            ->where(fn ($query) => $query->whereNull('channel')->orWhere('channel', '!=', WhatsApp::CHANNEL))
             // The channel's own thread first, then the most recent.
             ->orderByRaw('CASE WHEN external_thread_id IS NULL THEN 1 ELSE 0 END')
             ->orderByRaw('last_message_at DESC NULLS LAST')

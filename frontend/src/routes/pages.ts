@@ -27,6 +27,11 @@ export const InboxPage = lazyPage(() => import('@/pages/InboxPage').then((m) => 
 export const ScheduledTemplatesPage = lazyPage(() =>
   import('@/pages/ScheduledTemplatesPage').then((m) => m.ScheduledTemplatesPage),
 )
+// Round 11: the WhatsApp Inbox and its connection.
+export const WhatsAppInboxPage = lazyPage(() => import('@/pages/WhatsAppInboxPage').then((m) => m.WhatsAppInboxPage))
+export const WhatsAppConnectionPage = lazyPage(() =>
+  import('@/pages/WhatsAppConnectionPage').then((m) => m.WhatsAppConnectionPage),
+)
 export const OperationsPage = lazyPage(() => import('@/pages/OperationsPage').then((m) => m.OperationsPage))
 export const TurnoversPage = lazyPage(() => import('@/pages/TurnoversPage').then((m) => m.TurnoversPage))
 export const TurnoverCleanersPage = lazyPage(() =>
@@ -79,6 +84,8 @@ const WORKSPACE: Record<string, Preload> = {
   '/reservations': ReservationsPage.preload,
   '/inbox': InboxPage.preload,
   '/inbox/scheduled-templates': ScheduledTemplatesPage.preload,
+  '/whatsapp': WhatsAppInboxPage.preload,
+  '/whatsapp/connection': WhatsAppConnectionPage.preload,
   '/operations': OperationsPage.preload,
   '/turnovers': TurnoversPage.preload,
   '/turnovers/cleaners': TurnoverCleanersPage.preload,

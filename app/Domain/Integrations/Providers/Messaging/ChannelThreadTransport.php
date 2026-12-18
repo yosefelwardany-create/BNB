@@ -281,6 +281,7 @@ class ChannelThreadTransport implements MessageTransportInterface
     {
         return ChannelAccount::query()
             ->connected()
+            ->distribution()
             ->distinct()
             ->pluck('channel')
             ->map(static fn (mixed $channel): string => (string) $channel)

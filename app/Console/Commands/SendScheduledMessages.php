@@ -13,6 +13,7 @@ use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
+use App\Domain\WhatsApp\Services\WhatsAppWindow;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Gate;
@@ -72,7 +73,10 @@ class SendScheduledMessages extends Command
                     $author = User::query()->find($scheduled->created_by_id);
                     $refusal = $this->stayRefusal($scheduled)
                         ?? $this->unfilledRefusal($scheduled)
-                        ?? $this->refusal($author, $conversation, $access);
+                        ?? $this->refusal($author, $conversation, $access)
+                        // A WhatsApp thread whose 24-hour window closed before
+                        // this was due takes only an approved template.
+                        ?? app(WhatsAppWindow::class)->scheduledRefusal($conversation);
 
                     if ($refusal !== null) {
                         return $refusal;

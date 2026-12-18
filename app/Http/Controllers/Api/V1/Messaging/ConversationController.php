@@ -26,6 +26,8 @@ use App\Domain\Messaging\Support\AttentionQueue;
 use App\Domain\Messaging\Support\ThreadTopics;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Services\AccessControl;
+use App\Domain\WhatsApp\Services\WhatsAppWindow;
+use App\Domain\WhatsApp\Support\WhatsApp;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ConversationListResource;
 use App\Http\Resources\ConversationResource;
@@ -204,6 +206,16 @@ class ConversationController extends Controller
     {
         $query = Conversation::query();
         $restricted = $restricted === false ? $this->access->restrictedPropertyIds($this->currentUser()) : $restricted;
+
+        // WhatsApp's threads live in the WhatsApp Inbox: asked for by name
+        // (`channel=whatsapp`), else left out of the Inbox and its counts.
+        $channel = request()->query('channel');
+
+        if (is_string($channel) && $channel !== '') {
+            $query->where('channel', $channel);
+        } else {
+            $query->where(fn ($q) => $q->whereNull('channel')->orWhere('channel', '!=', WhatsApp::CHANNEL));
+        }
 
         if ($restricted !== null) {
             $query->where(function ($q) use ($restricted): void {
@@ -438,6 +450,10 @@ class ConversationController extends Controller
             'translation.provider' => ['sometimes', 'nullable', 'string', 'max:40'],
             'translation.edited' => ['sometimes', 'boolean'],
         ]);
+
+        // A WhatsApp thread past its 24-hour window takes only a template:
+        // refused before a held draft or the suggestions are touched.
+        app(WhatsAppWindow::class)->assertOpen($conversation);
 
         $translated = isset($data['translation'])
             ? MessageTranslations::sentRecord($data['translation'], (string) $this->currentUser()->getKey())

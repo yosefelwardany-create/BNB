@@ -16,6 +16,8 @@ use App\Domain\Messaging\Services\ConversationService;
 use App\Domain\Messaging\Services\Handoffs;
 use App\Domain\Notifications\Services\Notifier;
 use App\Domain\Organization\Models\Organization;
+use App\Domain\WhatsApp\Services\WhatsAppWindow;
+use App\Domain\WhatsApp\Support\WhatsApp;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -96,8 +98,11 @@ class ReplyToGuestAutomatically implements ShouldQueue
                 // arrived meanwhile still holds it. Never sends what the
                 // gates above would hold.
                 $paused = app(ConversationPause::class)->holdReason($message->conversation);
-                if ($paused !== null || ! $answer->wouldAutoSend || $answer->isSimulated || trim($answer->reply) === '') {
-                    $reason = $paused ?? $answer->heldBecause ?? 'A live, nonempty reply is required for automatic delivery.';
+                // A WhatsApp thread past its 24-hour window takes only an
+                // approved template, so the reply is held for a person.
+                $window = app(WhatsAppWindow::class)->holdReason($message->conversation);
+                if ($paused !== null || $window !== null || ! $answer->wouldAutoSend || $answer->isSimulated || trim($answer->reply) === '') {
+                    $reason = $paused ?? $window ?? $answer->heldBecause ?? 'A live, nonempty reply is required for automatic delivery.';
                     $this->receipt($message, 'held', $reason, answer: $answer, paused: $paused !== null);
                     // The same words as always, and the draft as data, so the
                     // thread can offer to send it, edit it or put it away.
@@ -287,7 +292,7 @@ class ReplyToGuestAutomatically implements ShouldQueue
                 ? ($said === null ? $asked : Str::limit(trim($said), 220))
                 : "{$asked}\n\n{$detail}",
             subject: $conversation,
-            url: '/inbox?conversation='.$conversation->getKey(),
+            url: WhatsApp::conversationUrl($conversation),
             priority: $priority,
             icon: $icon,
             /*

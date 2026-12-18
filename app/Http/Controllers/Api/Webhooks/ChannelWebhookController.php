@@ -50,6 +50,7 @@ class ChannelWebhookController extends Controller
         $connection = $this->tenancy->withoutScope(
             fn (): ?ChannelAccount => ChannelAccount::query()
                 ->withoutGlobalScope('organization')
+                ->distribution()
                 ->whereKey($account)
                 ->first(),
         );

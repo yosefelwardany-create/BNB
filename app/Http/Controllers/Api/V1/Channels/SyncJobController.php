@@ -96,6 +96,7 @@ class SyncJobController extends Controller
             ->get();
 
         $accounts = ChannelAccount::query()
+            ->distribution()
             ->selectRaw('status, count(*) as total')
             ->groupBy('status')
             ->pluck('total', 'status');
