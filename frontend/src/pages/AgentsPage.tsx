@@ -61,6 +61,7 @@ import { CollapsibleCard } from '@/components/CollapsibleCard'
 import { PropertyHelpers } from '@/components/PropertyHelpers'
 import { InquiryPreapprovalSetting } from '@/components/InquiryPreapprovalSetting'
 import { QueryState } from '@/components/QueryState'
+import { ToggleButtons } from '@/components/ToggleButtons'
 import {
   HUB_QUERY_KEY,
   SECTIONS,
@@ -844,25 +845,22 @@ function BriefForm({
         <SettingsGroup section="answers">
           <CollapsibleCard icon={<Cpu size={16} aria-hidden />} title="Who answers" summary={answersSummary}>
               <div className="field">
-                <label className="field__label" htmlFor="agent-provider">
+                <p className="field__label" id="agent-provider-label">
                   Who answers for this property
-                </label>
-                <select
-                  id="agent-provider"
+                </p>
+                {/* Every answerer in view, the one chosen lit. Saved with the brief. */}
+                <ToggleButtons
+                  labelledBy="agent-provider-label"
+                  describedBy="agent-provider-hint"
                   value={provider}
+                  options={[
+                    { value: '', label: `Whatever the account uses (${providerName(capabilities.account_provider)})` },
+                    ...(capabilities.providers ?? []).map((option) => ({ value: option.key, label: option.name })),
+                  ]}
                   disabled={!mayConfigure}
-                  onChange={(event) => setProvider(event.target.value)}
-                >
-                  <option value="">
-                    Whatever the account uses ({capabilities.account_provider})
-                  </option>
-                  {(capabilities.providers ?? []).map((option) => (
-                    <option key={option.key} value={option.key}>
-                      {option.name}
-                    </option>
-                  ))}
-                </select>
-                <p className="field__hint small faint">
+                  onChange={setProvider}
+                />
+                <p id="agent-provider-hint" className="field__hint small faint">
                   Chosen per property, so one flat can be answered by its own bot while the next is
                   answered by Claude.
                 </p>

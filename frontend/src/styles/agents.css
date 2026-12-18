@@ -439,20 +439,20 @@
   font-size: 1.2rem;
 }
 
-.agent-bulk select.agent-bulk__setting {
-  flex: 1 1 180px;
-  width: auto;
+/* Which setting the buttons after it change: a button each, the one in hand lit. */
+.agent-bulk__settings {
+  display: flex;
+  flex: 1 1 360px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
   min-width: 0;
-  max-width: 280px;
-  min-height: 34px;
-  padding-block: 4px;
-  border-color: var(--chrome-border);
-  background-color: var(--chrome-bg-2);
-  color: var(--chrome-ink);
-  box-shadow: none;
 }
-.agent-bulk select.agent-bulk__setting:focus { background-color: var(--chrome-bg-2); }
-.agent-bulk select option { color: var(--text); background: var(--surface); }
+.agent-bulk__label {
+  color: var(--chrome-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
 .agent-bulk .btn--ghost { color: var(--chrome-ink); }
 .agent-bulk .btn--ghost:hover:not(:disabled) { background: var(--chrome-hover); }
 
@@ -653,8 +653,10 @@
 
 /* ---------- Quick actions ---------- */
 
-/* Three by two: six tiles in one row leave each too narrow to say its state. */
+/* Three by two: six tiles in one row leave each too narrow to say its state.
+   A container, so a tile can follow the width it actually has on a phone. */
 .agent-quick {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
@@ -690,13 +692,11 @@
   border-color: var(--lime-600);
   background: var(--forest-800);
 }
-.agent-quick__action:focus-visible,
-.agent-quick__action--select:focus-within {
+.agent-quick__action:focus-visible {
   outline: 2px solid var(--lime-400);
   outline-offset: 2px;
 }
 .agent-quick__action:disabled { cursor: not-allowed; opacity: 0.55; }
-.agent-quick__action--select { cursor: default; }
 
 .agent-quick__icon { flex: 0 0 auto; color: var(--lime-400); }
 
@@ -709,30 +709,33 @@
 
 .agent-quick__label { font-size: 13px; font-weight: 650; }
 
+/* Wrapped rather than cut short: the note is the tile's state. Three lines
+   at most, for the odd long error. */
 .agent-quick__note {
+  display: -webkit-box;
   overflow: hidden;
   color: var(--chrome-muted);
   font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
-.agent-quick select.agent-quick__select {
-  min-height: 0;
-  width: 100%;
-  padding: 0 18px 0 0;
-  border: 0;
-  border-radius: 0;
-  background-color: transparent;
-  background-position: right 0 center;
-  background-size: 14px;
-  box-shadow: none;
-  color: var(--chrome-muted);
-  font-size: 11.5px;
+/* Who answers: the label, then a button per answerer under it, across the
+   whole grid. The tile is not a button itself, so it does not lift under the
+   pointer. */
+.agent-quick__action--choice {
+  grid-column: 1 / -1;
+  align-items: flex-start;
+  cursor: default;
 }
-.agent-quick select.agent-quick__select:focus { background-color: transparent; box-shadow: none; }
-.agent-quick select.agent-quick__select:disabled { cursor: not-allowed; }
-.agent-quick select.agent-quick__select option { color: var(--text); background: var(--surface); }
+.agent-quick__action--choice:hover:not(:disabled) {
+  transform: none;
+  border-color: var(--chrome-border);
+  background: var(--chrome-bg-2);
+}
+.agent-quick__action--choice .agent-quick__text { gap: 8px; }
 
 .agent-quick__count {
   flex: 0 0 auto;
@@ -1001,11 +1004,39 @@ a.link-chip__link:hover { border-color: var(--lime-600); background: var(--accen
   /* Two tiles to a row leaves room for the word or the icon, and the word
      is the one that says what the tile does. */
   .agent-quick__icon { display: none; }
-  .agent-quick__label { white-space: nowrap; }
+  .agent-quick__label { overflow-wrap: break-word; }
+
+  /* A switch tile: its label beside the switch, and its note under both
+     across the whole tile, so nothing is drawn over anything and a long
+     label wraps in its own column. */
+  .agent-quick__action--switch {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    align-items: start;
+    gap: 3px 8px;
+  }
+  .agent-quick__action--switch .agent-quick__text { display: contents; }
+  .agent-quick__action--switch .agent-quick__label { grid-area: 1 / 1; }
+  .agent-quick__action--switch .agent-toggle { grid-area: 1 / 2; }
+  .agent-quick__action--switch .agent-quick__note { grid-column: 1 / -1; }
 
   .agent-savebar { border-radius: var(--radius-lg); }
   .agent-bulk { padding: 12px; }
-  .agent-bulk select.agent-bulk__setting { max-width: none; }
+  .agent-bulk__settings { flex-basis: 100%; }
+}
+
+/* Two to a row leaves a switch's label too little room beside the switch
+   ("Auto-approve inquiries" on a 360px phone): a switch tile takes the row. */
+@container (max-width: 330px) {
+  .agent-quick__action--switch { grid-column: 1 / -1; }
+}
+
+/* With a button for each setting the bar is taller than a phone, or a short
+   window, can spare: pinned to the bottom it would cover the cards being
+   chosen, so there it stays in the page under them. */
+@media (max-width: 640px), (max-height: 560px) {
+  .agent-bulk { position: static; }
 }
 
 @media (prefers-reduced-motion: reduce) {

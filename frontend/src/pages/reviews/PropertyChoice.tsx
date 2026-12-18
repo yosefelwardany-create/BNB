@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, HardDrive, Send } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { NewBadge } from '@/components/NewBadge'
+import { ToggleButtons } from '@/components/ToggleButtons'
 import type { ReplyMode, ReviewChannel, ReviewSettings, ReviewSettingsProperty } from '@/api/reviews'
 import { REPLY_MODES } from '@/api/reviews'
 import { formatNumber } from '@/lib/format'
@@ -96,7 +97,7 @@ export function PropertyChoice({
   const [applyMode, setApplyMode] = useState<ReplyMode | ''>('')
   const [confirming, setConfirming] = useState<ReplyMode | null>(null)
   const [failures, setFailures] = useState<Failure[]>([])
-  const applySelect = useRef<HTMLSelectElement>(null)
+  const applyRow = useRef<HTMLDivElement>(null)
   const applyButton = useRef<HTMLButtonElement>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
 
@@ -206,7 +207,7 @@ export function PropertyChoice({
     const targets = targetsFor(confirming)
     setConfirming(null)
     // The question leaves with its buttons; the keyboard goes back to the choice.
-    applySelect.current?.focus()
+    applyRow.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus()
     if (targets.length > 0) applyToAll.mutate({ value: confirming, targets })
   }
 
@@ -254,27 +255,25 @@ export function PropertyChoice({
             </p>
 
             {settings.can_choose_reply_mode && (
-              <div className="review-scope__apply" role="group" aria-label="Bot replies for every included property">
-                <label htmlFor={applyId} className="small strong">
+              <div
+                ref={applyRow}
+                className="review-scope__apply row--wrap"
+                role="group"
+                aria-label="Bot replies for every included property"
+              >
+                <span id={applyId} className="small strong muted nowrap">
                   Apply to all
-                </label>
-                <select
-                  ref={applySelect}
-                  id={applyId}
-                  value={applyMode}
-                  title="The bot reply mode to set on every included property"
-                  onChange={(event) => {
-                    setApplyMode(event.target.value as ReplyMode | '')
+                </span>
+                {/* The modes as buttons, none lit until one is picked; Apply does it. */}
+                <ToggleButtons
+                  labelledBy={applyId}
+                  value={applyMode === '' ? null : applyMode}
+                  options={REPLY_MODES.map((option) => ({ value: option.value, label: option.short, title: option.hint }))}
+                  onChange={(value) => {
+                    setApplyMode(value)
                     setConfirming(null)
                   }}
-                >
-                  <option value="">Choose…</option>
-                  {REPLY_MODES.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.short}
-                    </option>
-                  ))}
-                </select>
+                />
                 <button
                   ref={applyButton}
                   type="button"

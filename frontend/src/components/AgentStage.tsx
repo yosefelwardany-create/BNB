@@ -20,6 +20,7 @@ import {
 } from '@/lib/agentHub'
 import { toast } from '@/lib/toast'
 import { NewBadge } from '@/components/NewBadge'
+import { ToggleButtons, type ToggleOption } from '@/components/ToggleButtons'
 
 /**
  * The chosen agent, centre stage.
@@ -190,6 +191,16 @@ function QuickActions({
   })
 
   const busy = flip.isPending || answerer.isPending
+
+  // Until the brief has loaded, only who answers now, with nothing to press.
+  const answerers: ToggleOption<string>[] =
+    configuration === undefined
+      ? [{ value: '', label: agent.provider.name }]
+      : [
+          { value: '', label: `Account's choice (${accountProvider(configuration)})` },
+          ...configuration.capabilities.providers.map((option) => ({ value: option.key, label: option.name })),
+        ]
+
   const autoReplyNote = !agent.enabled
     ? 'Needs the agent on'
     : agent.auto_reply_blocker !== null
@@ -238,33 +249,6 @@ function QuickActions({
 
       <PreapprovalAction agent={agent} configuration={configuration} mayConfigure={mayConfigure} />
 
-      <div className="agent-quick__action agent-quick__action--select">
-        <Users size={18} aria-hidden className="agent-quick__icon" />
-        <span className="agent-quick__text">
-          <label className="agent-quick__label" htmlFor={providerId}>
-            Who answers
-          </label>
-          <select
-            id={providerId}
-            className="agent-quick__select"
-            value={configuration?.brief.provider ?? ''}
-            disabled={!mayConfigure || busy || configuration === undefined}
-            onChange={(event) => answerer.mutate(event.target.value)}
-          >
-            <option value="">
-              {configuration === undefined
-                ? agent.provider.name
-                : `Account’s choice (${accountProvider(configuration)})`}
-            </option>
-            {(configuration?.capabilities.providers ?? []).map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.name}
-              </option>
-            ))}
-          </select>
-        </span>
-      </div>
-
       {inboxItemsVisible && (
         <Link to={needsHelpLink(agent.property_id)} className="agent-quick__action agent-quick__action--link">
           <Inbox size={18} aria-hidden className="agent-quick__icon" />
@@ -298,6 +282,29 @@ function QuickActions({
 
       {mayConfigure && <SyncKnowledgeAction agent={agent} />}
       {mayConfigure && <QuickTestAction agent={agent} />}
+
+      {/*
+        Every answerer in view, the one in force lit, rather than a dropdown
+        that showed only that one. Last, across the whole grid, so the names
+        have room and no tile is left with a gap beside it.
+      */}
+      <div className="agent-quick__action agent-quick__action--choice">
+        <Users size={18} aria-hidden className="agent-quick__icon" />
+        <div className="agent-quick__text">
+          <span id={providerId} className="agent-quick__label">
+            Who answers
+          </span>
+          <ToggleButtons
+            tone="chrome"
+            labelledBy={providerId}
+            value={configuration?.brief.provider ?? ''}
+            options={answerers}
+            disabled={!mayConfigure || configuration === undefined}
+            busy={busy}
+            onChange={(provider) => answerer.mutate(provider)}
+          />
+        </div>
+      </div>
     </div>
   )
 }

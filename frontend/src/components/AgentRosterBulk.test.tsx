@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AgentBulkSetting, AgentHubEntry } from '@/api/types'
 import { AgentRoster } from '@/components/AgentRoster'
@@ -52,6 +52,15 @@ async function selectAll() {
   await userEvent.click(screen.getByRole('button', { name: 'Select all' }))
 }
 
+/** The bar's settings: a toggle button each, not a dropdown. */
+function settingButtons() {
+  return screen.getByRole('group', { name: 'Setting to change' })
+}
+
+async function pickSetting(name: string) {
+  await userEvent.click(within(settingButtons()).getByRole('button', { name }))
+}
+
 describe('letting several agents pre-approve inquiries', () => {
   it('says what will change at each agent, asks first, and reports every refusal', async () => {
     const server = renderRoster()
@@ -73,7 +82,7 @@ describe('letting several agents pre-approve inquiries', () => {
     })
 
     await selectAll()
-    await userEvent.selectOptions(screen.getByLabelText('Setting to change'), 'inquiry_preapproval')
+    await pickSetting('Auto-approve inquiries')
     await userEvent.click(screen.getByRole('button', { name: 'Turn on' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Let 3 agents pre-approve inquiries?' })
@@ -111,7 +120,7 @@ describe('letting several agents pre-approve inquiries', () => {
     })
 
     await selectAll()
-    await userEvent.selectOptions(screen.getByLabelText('Setting to change'), 'learning')
+    await pickSetting('Learning from finished conversations')
     await userEvent.click(screen.getByRole('button', { name: 'Turn off' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Turn learning off for 3 agents?' })
@@ -138,7 +147,7 @@ describe('review replies for several agents', () => {
     })
 
     await selectAll()
-    await userEvent.selectOptions(screen.getByLabelText('Setting to change'), 'review_replies')
+    await pickSetting('Review replies')
 
     // A mode, not a switch: one button per choice.
     expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument()
@@ -167,7 +176,7 @@ describe('review replies for several agents', () => {
     })
 
     await selectAll()
-    await userEvent.selectOptions(screen.getByLabelText('Setting to change'), 'review_replies')
+    await pickSetting('Review replies')
     await userEvent.click(screen.getByRole('button', { name: 'Set review replies to Automatic' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Set review replies to Automatic for 3 agents?' })
@@ -197,7 +206,7 @@ describe('a setting this person may not change', () => {
     })
 
     await selectAll()
-    await userEvent.selectOptions(screen.getByLabelText('Setting to change'), 'learning')
+    await pickSetting('Learning from finished conversations')
 
     expect(screen.getByText('Needs permission to manage agent learning.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Turn on' })).toBeDisabled()
@@ -211,9 +220,83 @@ describe('a setting this person may not change', () => {
     )
 
     await userEvent.click(await screen.findByRole('button', { name: 'Select several' }))
-    const options = within(screen.getByLabelText('Setting to change')).getAllByRole('option')
-    expect(options.map((option) => option.getAttribute('value'))).toEqual(['enabled', 'automatic_guest_replies'])
+    const buttons = within(settingButtons()).getAllByRole('button')
+    expect(buttons.map((button) => button.textContent)).toEqual(['The agent itself', 'Automatic replies'])
+    expect(within(settingButtons()).getByRole('button', { name: 'The agent itself' })).toBePressed()
     expect(server.callsTo('POST', 'agents/bulk')).toHaveLength(0)
+  })
+})
+
+describe('choosing the setting with toggle buttons', () => {
+  it('shows every setting as a button, lights the one chosen, and keeps what follows it', async () => {
+    const server = renderRoster()
+
+    await selectAll()
+
+    // Buttons in a group, not a dropdown.
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    const group = settingButtons()
+    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'The agent itself',
+      'Automatic replies',
+      'Auto-approve inquiries',
+      'Learning from finished conversations',
+      'Review replies',
+    ])
+    expect(within(group).getByRole('button', { pressed: true })).toHaveTextContent('The agent itself')
+
+    // One lit at a time: choosing another moves it, choosing it again keeps it.
+    await pickSetting('Review replies')
+    expect(within(group).getByRole('button', { pressed: true })).toHaveTextContent('Review replies')
+    await pickSetting('Review replies')
+    expect(within(group).getAllByRole('button', { pressed: true })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Set review replies to Draft for approval' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument()
+
+    await pickSetting('Learning from finished conversations')
+    expect(within(group).getByRole('button', { name: 'Review replies' })).not.toBePressed()
+    expect(screen.getByRole('button', { name: 'Turn on' })).toBeEnabled()
+    expect(screen.getByText('selected').parentElement).toHaveTextContent('3 selected')
+
+    // Choosing a setting changes nothing by itself.
+    expect(server.callsTo('POST', 'agents/bulk')).toHaveLength(0)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('moves along the settings with the arrow keys and chooses with Space or Enter', async () => {
+    renderRoster()
+
+    await selectAll()
+    const group = settingButtons()
+    const agentItself = within(group).getByRole('button', { name: 'The agent itself' })
+
+    act(() => agentItself.focus())
+    await userEvent.keyboard('{ArrowRight}')
+    expect(within(group).getByRole('button', { name: 'Automatic replies' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+    expect(within(group).getByRole('button', { name: 'Learning from finished conversations' })).toHaveFocus()
+    // Moving does not choose.
+    expect(agentItself).toBePressed()
+
+    await userEvent.keyboard(' ')
+    expect(within(group).getByRole('button', { name: 'Learning from finished conversations' })).toBePressed()
+
+    await userEvent.keyboard('{ArrowLeft}{Enter}')
+    expect(within(group).getByRole('button', { name: 'Auto-approve inquiries' })).toBePressed()
+    expect(screen.getByRole('button', { name: 'Turn on' })).toBeInTheDocument()
+  })
+
+  it('names why a setting may not be changed, on the buttons that choose it', async () => {
+    renderRoster({
+      settings: bulkSettings({ learning: { allowed: false, why_not: 'Needs permission to manage agent learning.' } }),
+    })
+
+    await selectAll()
+    expect(settingButtons()).not.toHaveAccessibleDescription()
+
+    await pickSetting('Learning from finished conversations')
+
+    expect(settingButtons()).toHaveAccessibleDescription('Needs permission to manage agent learning.')
   })
 })
 
