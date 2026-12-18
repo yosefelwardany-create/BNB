@@ -1050,7 +1050,8 @@ export interface HeldDraft {
   for_message_id: string | null
   /** Written by the local provider, not a model. */
   is_simulated: boolean
-  state: 'pending' | 'sending' | 'sent' | 'discarded'
+  /** `superseded`: put away because a reply went to the guest after it. */
+  state: 'pending' | 'sending' | 'sent' | 'discarded' | 'superseded'
   sent_message_id: string | null
   edited: boolean | null
   /** Sent, but only recorded: no live transport carried it. */

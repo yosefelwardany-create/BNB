@@ -116,6 +116,9 @@ class NotificationActionController extends Controller
                 ->first()
             : null;
         $draft = $note === null ? null : HeldDraft::of($note);
+        // Put away because a reply went to the guest after it: nothing is
+        // left to send from here, and the thread shows what went.
+        $superseded = $draft?->state() === HeldDraft::SUPERSEDED;
 
         return [
             'kind' => 'held_draft',
@@ -123,9 +126,13 @@ class NotificationActionController extends Controller
             'guest' => $conversation->guest?->first_name ?: $conversation->guest?->display_name,
             'timezone' => $conversation->property?->timezone,
             'can_send' => Gate::allows('send', $conversation),
-            'note_id' => $draft?->note->getKey(),
-            'draft' => $draft?->toArray(),
-            'message' => $draft === null ? 'No draft is waiting for this message. Open the thread to answer the guest.' : null,
+            'note_id' => $superseded ? null : $draft?->note->getKey(),
+            'draft' => $superseded ? null : $draft?->toArray(),
+            'message' => match (true) {
+                $draft === null => 'No draft is waiting for this message. Open the thread to answer the guest.',
+                $superseded => 'A reply went to the guest after this draft, so it was put away. Open the thread to see it.',
+                default => null,
+            },
         ];
     }
 }

@@ -54,6 +54,7 @@ import { GhostBubbles, ScheduledList } from '@/components/inbox/ScheduledMessage
 import { splitScheduled } from '@/lib/schedule'
 import { BotStatusButton, RoomChooser } from '@/components/inbox/ThreadDiagnostics'
 import { HeldDraftCard } from '@/components/inbox/HeldDraftCard'
+import { clearDraftsAfterSend } from '@/components/inbox/draftsAfterSend'
 import { InquiryAnswer } from '@/components/inbox/InquiryAnswer'
 import { inquiryAwaitsAnswer } from '@/components/inbox/inquiry'
 import { SpecialOfferButton } from '@/components/inbox/SpecialOffer'
@@ -440,7 +441,9 @@ export function InboxPage() {
       setPicked(null)
       setReplyPreview(null)
       refreshThread()
-      void queryClient.invalidateQueries({ queryKey: ['reply-suggestions', activeId] })
+      // A reply that went puts away the drafts from before it: the agent's
+      // held replies and suggestions. A note changes nothing.
+      clearDraftsAfterSend(queryClient, activeId, result?.data)
     },
   })
 
@@ -760,6 +763,7 @@ export function InboxPage() {
         onSent={(sent) => {
           setPicked(null)
           refreshThread()
+          clearDraftsAfterSend(queryClient, activeId, sent)
           offerLearning(sent)
         }}
       />
@@ -1273,8 +1277,9 @@ export function InboxPage() {
                               canSendDirect: !elsewhere,
                               onSent: (sent) => {
                                 refreshThread()
-                                // A person answered: the suggested replies go too.
-                                void queryClient.invalidateQueries({ queryKey: ['reply-suggestions', activeId] })
+                                // A person answered: the suggested replies go too,
+                                // and any other draft from before the reply.
+                                clearDraftsAfterSend(queryClient, activeId, sent, message.id)
                                 offerLearning(sent)
                               },
                               onChanged: refreshThread,

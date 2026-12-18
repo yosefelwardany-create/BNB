@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Messaging\Models;
 
+use App\Domain\Agents\Services\SupersededDrafts;
 use App\Domain\Messaging\Support\AttachmentLines;
 use App\Domain\Users\Models\User;
 use App\Support\Concerns\BelongsToOrganization;
@@ -60,6 +61,15 @@ class Message extends BaseModel
         'is_internal_note' => false,
         'is_ai_generated' => false,
     ];
+
+    protected static function booted(): void
+    {
+        // A reply that went to the guest puts away the drafts written before
+        // it in the same conversation. Here, where every message is written,
+        // so that no way of sending can miss it; notes never count.
+        static::created(fn (self $message) => app(SupersededDrafts::class)->recorded($message, created: true));
+        static::updated(fn (self $message) => app(SupersededDrafts::class)->recorded($message, created: false));
+    }
 
     public function conversation(): BelongsTo
     {

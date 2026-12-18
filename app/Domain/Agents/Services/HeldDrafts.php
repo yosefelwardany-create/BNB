@@ -30,7 +30,8 @@ use Throwable;
  * after ten minutes, but only when no message was written for it: if one
  * was, the draft went and stays went.
  *
- * Nothing here deletes. A discarded draft stays on the thread, marked.
+ * Nothing here deletes. A discarded draft stays on the thread, marked. So
+ * does one put away because a reply went to the guest after it ({@see supersede()}).
  */
 final class HeldDrafts
 {
@@ -153,7 +154,8 @@ final class HeldDrafts
 
             abort_if($draft === null, 404, 'That is not a draft the agent held on this conversation.');
 
-            if ($draft->state() === HeldDraft::DISCARDED) {
+            // Already put away, by a person or by a later reply.
+            if (in_array($draft->state(), [HeldDraft::DISCARDED, HeldDraft::SUPERSEDED], true)) {
                 return $note;
             }
 
@@ -195,7 +197,7 @@ final class HeldDrafts
             $now = CarbonImmutable::now()->toIso8601String();
             $stored = $this->recorded($draft);
 
-            if ($draft->state() !== HeldDraft::SENT && $draft->state() !== HeldDraft::DISCARDED) {
+            if (! in_array($draft->state(), [HeldDraft::SENT, HeldDraft::DISCARDED, HeldDraft::SUPERSEDED], true)) {
                 $this->refuseUnlessPending($draft, 'This draft was already discarded.');
 
                 $stored = [
@@ -214,6 +216,40 @@ final class HeldDrafts
                 'dismissed_by_name' => $by->name,
                 'dismissed_at' => $now,
             ])->note;
+        });
+    }
+
+    /**
+     * Put a waiting draft away because a reply went to the guest after it
+     * ({@see SupersededDrafts}). The note stays, marked with that reply and
+     * when. A draft being sent, sent or put away already is left as it is.
+     *
+     * @return bool whether this draft was put away now
+     */
+    public function supersede(string $noteId, Message $reply): bool
+    {
+        return DB::transaction(function () use ($noteId, $reply): bool {
+            $note = Message::query()
+                ->forOrganization($reply->organization_id)
+                ->where('conversation_id', $reply->conversation_id)
+                ->where('is_internal_note', true)
+                ->whereKey($noteId)
+                ->lockForUpdate()
+                ->first();
+            $draft = $note === null ? null : HeldDraft::of($note);
+
+            if ($draft === null || $draft->state() !== HeldDraft::PENDING) {
+                return false;
+            }
+
+            $this->write($note, [
+                ...$this->recorded($draft),
+                'state' => HeldDraft::SUPERSEDED,
+                'superseded_by_message_id' => $reply->getKey(),
+                'superseded_at' => CarbonImmutable::now()->toIso8601String(),
+            ]);
+
+            return true;
         });
     }
 
@@ -241,6 +277,7 @@ final class HeldDrafts
         match ($state) {
             HeldDraft::SENT => abort(409, 'This draft has already been sent.'),
             HeldDraft::DISCARDED => abort(409, $discarded),
+            HeldDraft::SUPERSEDED => abort(409, 'A reply went to the guest after this draft, so it was put away.'),
             HeldDraft::SENDING => abort(409, $this->replyFor($draft) !== null
                 ? 'This draft has already been sent.'
                 : 'Somebody is sending this draft right now.'),

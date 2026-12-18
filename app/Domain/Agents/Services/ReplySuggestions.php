@@ -231,16 +231,14 @@ class ReplySuggestions
             return $this->fail($row, $problem, $result);
         }
 
-        $row->forceFill([
+        return $this->finish($row, [
             'status' => ReplySuggestion::STATUS_READY,
             'options' => $options,
             'provider' => $result->provider,
             'is_simulated' => ! $result->usedModel,
             'error' => null,
             'generated_at' => now(),
-        ])->save();
-
-        return $row;
+        ]);
     }
 
     /**
@@ -524,15 +522,35 @@ class ReplySuggestions
 
     private function fail(ReplySuggestion $row, string $reason, ?AIReplySuggestions $result = null): ReplySuggestion
     {
-        $row->forceFill([
+        return $this->finish($row, [
             'status' => ReplySuggestion::STATUS_FAILED,
             'options' => null,
             'provider' => $result?->provider ?? $row->provider,
             'error' => $reason,
             'generated_at' => now(),
-        ])->save();
+        ]);
+    }
 
-        return $row;
+    /**
+     * Write what this run found, unless the row stopped waiting for it while
+     * it ran: a reply went to the guest meanwhile and the suggestions were
+     * put away ({@see SupersededDrafts}), which stays the record.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function finish(ReplySuggestion $row, array $values): ReplySuggestion
+    {
+        return DB::transaction(function () use ($row, $values): ReplySuggestion {
+            $current = ReplySuggestion::query()->whereKey($row->getKey())->lockForUpdate()->first();
+
+            if ($current === null || $current->status !== ReplySuggestion::STATUS_PENDING) {
+                return $current ?? $row;
+            }
+
+            $current->forceFill($values)->save();
+
+            return $current;
+        });
     }
 
     /**

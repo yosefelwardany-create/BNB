@@ -463,6 +463,12 @@ class ConversationController extends Controller
             // them. Nothing about how it travels.
             $provenance = $held === null ? [] : $drafts->provenance($held, (string) ($data['body'] ?? ''), $this->currentUser());
 
+            // The suggestions it was sent from, so that the drafts put away
+            // once it goes leave these for the send to mark as used.
+            if ($suggestion !== null) {
+                $provenance['metadata'] = ($provenance['metadata'] ?? []) + ['reply_suggestion_id' => $suggestion->getKey()];
+            }
+
             if ($translated !== null) {
                 $provenance['metadata'] = ($provenance['metadata'] ?? []) + ['sent_translation' => $translated];
                 $provenance['language'] = $translated['target_language'] ?? null;
