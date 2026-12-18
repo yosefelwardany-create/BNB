@@ -152,6 +152,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         require __DIR__.'/api/cleaners.php';
         require __DIR__.'/api/attachment-insights.php';
         require __DIR__.'/api/guest-context.php';
+        require __DIR__.'/api/operations-board.php';
         require __DIR__.'/api/pricing-assistant.php';
         require __DIR__.'/api/whatsapp.php';
     });

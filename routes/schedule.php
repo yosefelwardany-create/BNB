@@ -129,6 +129,14 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Operations board: the property agents move deadlines, mark overdue
+    // cards and label arrival and checkout days, and pick up anything an
+    // event missed. Changes Habitat's own board only.
+    $schedule->command('operations:bots-sweep')
+        ->everyFifteenMinutes()
+        ->withoutOverlapping()
+        ->onOneServer();
+
     // Finance: retry failed payments that are due, and advance payment
     // schedules whose instalment date has arrived.
     $schedule->command('payments:process-due-schedules')

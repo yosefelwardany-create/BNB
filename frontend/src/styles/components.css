@@ -1150,9 +1150,6 @@ input[type='checkbox'], input[type='radio'] {
 /* Search fields get the room their placeholders need. */
 .filters .field:has(input[type='search']) { flex: 1 1 260px; max-width: 440px; }
 
-/* A count is not a status: no dot. */
-.board__header .chip::before { display: none; }
-
 /* ---------- Tilt ----------
    Angles come from the pointer (lib/interactions); without a pointer over it,
    the element sits flat. */

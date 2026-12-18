@@ -15,6 +15,7 @@ use App\Domain\Locks\Listeners\ManageAccessCodesForReservation;
 use App\Domain\Operations\Events\TaskAssigned;
 use App\Domain\Operations\Events\TaskCreated;
 use App\Domain\Operations\Listeners\NotifyAssignedCleaner;
+use App\Domain\Operations\Listeners\RunOperationsBots;
 use App\Domain\Operations\Listeners\ScheduleTurnoverForReservation;
 use App\Domain\Operations\Services\CleanerAccounts;
 use App\Domain\Operations\Services\CleanerAssignments;
@@ -158,6 +159,10 @@ class DomainServiceProvider extends ServiceProvider
         Event::listen(PropertyCreated::class, [AttachPropertyToClientAccount::class, 'handle']);
 
         $this->registerCleanerWiring();
+
+        // Operations board (round 11): the property agents keep the board in
+        // step with guest messages, bookings and cleans. Queued, after commit.
+        RunOperationsBots::register($this->app['events']);
     }
 
     /**
