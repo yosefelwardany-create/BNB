@@ -1,0 +1,366 @@
+/*
+ * Phones and touch screens.
+ *
+ * Loaded last, so it can tighten what the screens' own stylesheets set. Every
+ * rule is behind a touch or a phone-width media query: a desktop with a mouse
+ * never sees any of it.
+ *
+ *   Form text    At least 16px on a touch screen. iOS zooms the page in when
+ *                a field with smaller text is focused, and leaves it zoomed and
+ *                shifted sideways: the inbox's reply box did exactly that.
+ *   Visible app  Full-height screens (the inbox) fit the part of the screen
+ *                that can be seen, above the on-screen keyboard, from
+ *                --app-height and --app-offset (lib/viewport.ts).
+ *   Safe areas   index.html draws the app edge to edge (viewport-fit=cover);
+ *                bars, the drawer, sheets and toasts keep clear of the notch
+ *                and the home bar. Always inside max(), so a screen without
+ *                them looks exactly as before.
+ *   Tap targets  About 44px for a finger: buttons, links, icon buttons, the
+ *                navigation, checkboxes and radios.
+ *   Phone fixes  Rows that wrap, grids that may shrink, tables that scroll
+ *                sideways with a shadow saying there is more.
+ */
+
+:root {
+  /*
+   * The home bar's inset where the app still reaches it: all of it with the
+   * keyboard down, none with it up, when the keyboard covers that edge. The
+   * difference between the window and the visible part is the keyboard.
+   */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* A table that scrolls sideways shades the edge with more beyond it. */
+  --scroll-cue: rgb(30 39 27 / 16%);
+}
+@supports (height: 100dvh) {
+  :root {
+    --safe-bottom: max(0px, env(safe-area-inset-bottom, 0px) - (100dvh - var(--app-height, 100dvh)));
+  }
+}
+:root[data-theme='dark'] { --scroll-cue: rgb(0 0 0 / 45%); }
+
+/* ---------- Form text ---------- */
+
+/*
+ * Whatever size a field's own rule gives it, this wins on a touch screen:
+ * !important beats every ordinary declaration, and :where() keeps the rule at
+ * no specificity, so the only thing that beats it is another !important. A
+ * field designed larger than 16px keeps its size by saying it with
+ * !important (the sign-in code, .login__code, is 20px). styles/mobile.test.ts
+ * holds every stylesheet to that.
+ */
+@media (pointer: coarse), (any-pointer: coarse) {
+  :where(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image'], [type='hidden']),
+    select,
+    textarea,
+    [contenteditable]:not([contenteditable='false'])
+  ) {
+    font-size: 16px !important;
+  }
+  /* At 16px a long hint ("Search guests by name, email or phone") can be
+     wider than its field: it ends in an ellipsis rather than a cut letter. */
+  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])) {
+    text-overflow: ellipsis;
+  }
+}
+
+/* ---------- The visible app ---------- */
+
+/*
+ * A screen that fills the window (.fill-page: the inbox) fills the part that
+ * can be seen. Where the sidebar is a drawer, the main column is fixed to the
+ * visual viewport: its top where Safari has panned to, its height what is
+ * above the keyboard. The composer sits on the keyboard and the header stays
+ * at the top, and there is no page behind it to scroll sideways. Should the
+ * column ever be shorter than its content, it scrolls under its top bar
+ * rather than cut the composer off.
+ */
+@media (max-width: 880px) and (pointer: coarse), (max-width: 880px) and (any-pointer: coarse) {
+  .main:has(.fill-page) {
+    position: fixed;
+    inset: var(--app-offset, 0px) 0 auto;
+    height: var(--app-height, 100dvh);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    container: app-shell / size;
+  }
+  .main:has(.fill-page) .content { padding-bottom: max(10px, var(--safe-bottom)); }
+  /* Two lines to start, and never more than a third of what can be seen. */
+  .inbox__composer textarea { max-height: calc(var(--app-height, 100dvh) / 3); }
+}
+
+/*
+ * Typing with the keyboard up, the screen is short: the conversation gets the
+ * room. The top bar (menu, search, bell) steps aside until the field is left,
+ * and the thread's header keeps only its first line, the way back and who it
+ * is with. Nothing is taken away: closing the keyboard brings it all back.
+ */
+@container app-shell (max-height: 620px) {
+  .main:has(:is(textarea, input:not([type='checkbox'], [type='radio']), [contenteditable]):focus) > .topbar { display: none; }
+  .main:has(:is(textarea, input:not([type='checkbox'], [type='radio']), [contenteditable]):focus) > .content {
+    padding-top: max(6px, env(safe-area-inset-top, 0px));
+  }
+  .inbox-page:has(.inbox__composer :focus) .inbox__thread-header > :not(.inbox__thread-title) { display: none; }
+  .inbox-page:has(.inbox__composer :focus) .inbox__thread-header { padding-block: 4px; }
+  /* The composer's choices (an internal note, sent by hand) share one row,
+     scrolled sideways, instead of a row each. */
+  .inbox-page:has(.inbox__composer :focus) .inbox__composer-options {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    /* The far edge fades, so a choice that runs past it reads as "scroll
+       for more" rather than as cut off. */
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  }
+  /* Room at the end, so the last choice can scroll clear of the fade. */
+  .inbox-page:has(.inbox__composer :focus) .inbox__composer-options::after {
+    content: '';
+    flex: 0 0 24px;
+  }
+  .inbox__messages { min-height: 64px; }
+  /* Everything fits what can be seen: no minimum that would push the
+     composer under the keyboard. */
+  .fill-page { min-height: 0; }
+}
+
+/*
+ * Sheets, dialogs and the command palette cover what can be seen too, so a
+ * field near their bottom stays above the keyboard and their own scroll
+ * holds the rest. Their close buttons are at the top, always in reach.
+ */
+@media (pointer: coarse), (any-pointer: coarse) {
+  .dialog-backdrop,
+  .drawer-backdrop,
+  .palette-backdrop,
+  .res-chat-backdrop {
+    top: var(--app-offset, 0px);
+    bottom: auto;
+    height: var(--app-height, 100dvh);
+  }
+  .dialog { max-height: min(900px, calc(var(--app-height, 100dvh) - 48px)); }
+  .palette { max-height: min(70vh, calc(var(--app-height, 100dvh) - 32px)); }
+}
+@media (max-width: 560px) and (pointer: coarse), (max-width: 560px) and (any-pointer: coarse) {
+  .drawer { height: calc(var(--app-height, 100dvh) * 0.88); }
+  .res-chat { height: min(640px, calc(var(--app-height, 100dvh) * 0.85)); }
+}
+/* A sheet along the bottom of a phone rises with the keyboard. */
+@supports (height: 100dvh) {
+  @media (max-width: 520px) and (pointer: coarse), (max-width: 520px) and (any-pointer: coarse) {
+    .manual-price,
+    .cal-stay-card {
+      bottom: calc(100dvh - var(--app-height, 100dvh) - var(--app-offset, 0px));
+      max-height: calc(var(--app-height, 100dvh) - 16px);
+      overflow-y: auto;
+    }
+  }
+}
+
+/* ---------- Safe areas ---------- */
+
+@media (max-width: 880px) {
+  .topbar {
+    padding-top: max(10px, env(safe-area-inset-top, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+  }
+  .content {
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-bottom: max(40px, calc(env(safe-area-inset-bottom, 0px) + 16px));
+  }
+  .main:has(.fill-page) .content {
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+  }
+  /* The drawer runs from the very top to the very bottom of the screen. */
+  .sidebar {
+    padding-top: max(18px, env(safe-area-inset-top, 0px));
+    padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+  }
+  .dialog-backdrop {
+    padding:
+      max(24px, env(safe-area-inset-top, 0px))
+      max(16px, env(safe-area-inset-right, 0px))
+      max(24px, env(safe-area-inset-bottom, 0px))
+      max(16px, env(safe-area-inset-left, 0px));
+  }
+  .palette-backdrop {
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+  }
+  .toaster {
+    right: max(20px, env(safe-area-inset-right, 0px));
+    bottom: max(20px, calc(var(--safe-bottom) + 12px));
+  }
+  .drawer__footer,
+  .res-chat__footer { padding-bottom: max(12px, var(--safe-bottom)); }
+}
+/*
+ * A big phone on its side is wider than that and keeps the sidebar, with the
+ * notch at one end: the sidebar grows by the notch rather than squeeze its
+ * links, and the far side keeps clear of it. A tablet has no notch, so for it
+ * every value here is the one it had.
+ */
+@media (min-width: 881px) and (pointer: coarse), (min-width: 881px) and (any-pointer: coarse) {
+  .sidebar {
+    --_notch: max(0px, env(safe-area-inset-left, 0px) - var(--_pad));
+    padding-left: calc(var(--_pad) + var(--_notch));
+    width: calc(var(--sidebar-width) + var(--_notch));
+    flex-basis: calc(var(--sidebar-width) + var(--_notch));
+  }
+  .shell--collapsed .sidebar {
+    width: calc(var(--sidebar-collapsed) + var(--_notch));
+    flex-basis: calc(var(--sidebar-collapsed) + var(--_notch));
+  }
+  .topbar { padding-right: max(28px, env(safe-area-inset-right, 0px)); }
+  .content { padding-right: max(32px, env(safe-area-inset-right, 0px)); }
+  .main:has(.fill-page) .content { padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+  .toaster { right: max(20px, env(safe-area-inset-right, 0px)); }
+}
+/* With the keyboard up a toast shows above it, not behind it. */
+@supports (height: 100dvh) {
+  @media (max-width: 880px) and (pointer: coarse), (max-width: 880px) and (any-pointer: coarse) {
+    .toaster {
+      bottom: calc(max(20px, var(--safe-bottom) + 12px) + 100dvh - var(--app-height, 100dvh) - var(--app-offset, 0px));
+    }
+  }
+}
+
+/* ---------- Tap targets ---------- */
+
+@media (pointer: coarse), (any-pointer: coarse) {
+  /* Buttons, small ones too: the press ripple clips to the button, so the
+     button itself is the size of the target. */
+  .btn,
+  .btn--sm { min-width: 44px; min-height: 44px; }
+  /* Already taller than that: not brought down to it. */
+  .login__submit { min-height: 46px; }
+  .icon-btn { flex: none; width: 44px; height: 44px; }
+  .search-trigger { height: 44px; }
+  .input-icon__action { right: 2px; width: 44px; height: 44px; }
+  /* Links on their own line, under the sign-in form. */
+  .login__links a { display: inline-flex; align-items: center; min-height: 44px; }
+
+  /* The navigation, in the drawer. */
+  .nav-link { height: 44px; }
+  .nav-row > .nav-link { padding-right: 50px; }
+  .nav-row__pin { right: 2px; width: 44px; height: 44px; margin-top: -22px; }
+  .sidebar__section--toggle { min-height: 44px; padding-inline: 12px; }
+  .shell--collapsed .sidebar__section--toggle { padding-inline: 0; }
+
+  /* Choices drawn as pills. */
+  .segmented__option,
+  .mode-switch__option,
+  .th-pill,
+  .res-agent__button,
+  .reservation-panel__toggle,
+  .property-card__agent--button,
+  .turnovers-tabs__tab { min-height: 44px; }
+  .turnovers-tabs__tab { display: inline-flex; align-items: center; }
+
+  select:not([multiple]) { min-height: 44px; }
+
+  /* A checkbox or a radio is pressed through its label: the label is the
+     target, and the box is drawn a little larger. */
+  input[type='checkbox'],
+  input[type='radio'] { width: 20px; height: 20px; }
+  label:has(> input:is([type='checkbox'], [type='radio'])) { min-height: 44px; }
+  label.row:has(> input:is([type='checkbox'], [type='radio'])) { align-items: center; }
+  /* One alone in a table cell, its label in the next cell: a ring around the
+     box takes the press too. */
+  td > input:is([type='checkbox'], [type='radio']):not(.switch):only-child { position: relative; }
+  td > input:is([type='checkbox'], [type='radio']):not(.switch):only-child::after {
+    content: '';
+    position: absolute;
+    inset: -14px;
+  }
+
+  /* Links standing on their own line: the footnotes under a property's agent. */
+  .property-card__helpers a { min-height: 44px; }
+  /* The dashboard's quick actions. */
+  .hero__action { min-height: 44px; }
+  /* "Give it a name" on the agents page keeps its look; the place to press
+     it grows around it. */
+  .agent-stage__name-it { padding-block: 12px; margin-block: -12px; }
+
+  /* The small cross on a "New" label: the cross stays small, the place to
+     press it does not. */
+  .new-badge__dismiss { position: relative; }
+  .new-badge__dismiss::after {
+    content: '';
+    position: absolute;
+    inset: -15px;
+    border-radius: 50%;
+  }
+}
+@media (max-width: 880px) and (pointer: coarse), (max-width: 880px) and (any-pointer: coarse) {
+  /* The search is an icon in a phone's top bar, like its neighbours. */
+  .search-trigger { width: 44px; }
+}
+
+/* ---------- Phone fixes ---------- */
+
+@media (max-width: 640px) {
+  /* Two ends of a row that cannot share a phone's width: the second drops
+     under the first instead of pushing past the edge. */
+  .row--between,
+  .row--between > .row { flex-wrap: wrap; }
+  /* Except a dialog's title and its close button: the title wraps instead. */
+  .dialog__header.row--between { flex-wrap: nowrap; }
+  /* The agents' log of messages sent: an entry is as wide as the log, and a
+     long chip ("Draft sent by" and a name) wraps inside it rather than push
+     every entry past the card. */
+  .sent-log { grid-template-columns: minmax(0, 1fr); }
+  .sent-log .row { flex-wrap: wrap; }
+  .sent-log .chip { max-width: 100%; white-space: normal; }
+}
+
+/*
+ * The composer's tools keep to one row on a phone, as on a laptop, so the
+ * conversation keeps its height: the tool buttons stand side by side with no
+ * gap between them, each a full finger's target, and Schedule and Send keep
+ * their place at the end. What does not fit scrolls sideways, with a shadow
+ * at the edge saying there is more.
+ */
+@media (max-width: 640px) and (pointer: coarse), (max-width: 640px) and (any-pointer: coarse) {
+  .inbox__composer > .row--between { flex-wrap: nowrap; gap: 4px; }
+  .inbox__composer > .row--between > .row:first-child {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    gap: 0;
+    /* Room above for the "New" labels on the buttons' corners. */
+    margin-top: -8px;
+    padding-top: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    background:
+      linear-gradient(to right, var(--surface) 40%, transparent) left / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--surface) 40%, transparent) right / 28px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, var(--scroll-cue), transparent) left / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, var(--scroll-cue), transparent) right / 12px 100% no-repeat scroll;
+  }
+  /* A label keeps inside its own button here: past its edge, the row (which
+     scrolls) would cut the last one in half. */
+  .inbox__composer > .row--between > .row:first-child .btn > .new-badge { right: 0; }
+  .inbox__composer > .row--between > .row:last-child { flex: none; flex-wrap: nowrap; gap: 4px; }
+  .inbox__composer > .row--between > .row:last-child > .btn:not(.btn--sm) { padding-inline: 12px; }
+}
+
+/* A table wider than the phone scrolls inside its card; a shadow at the edge
+   says there is more that way, and goes once the end is reached. */
+@media (max-width: 880px) {
+  .card .table-wrap,
+  .card .sent-days__scroll {
+    background:
+      linear-gradient(to right, var(--surface) 40%, transparent) left / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--surface) 40%, transparent) right / 28px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, var(--scroll-cue), transparent) left / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, var(--scroll-cue), transparent) right / 12px 100% no-repeat scroll;
+  }
+}

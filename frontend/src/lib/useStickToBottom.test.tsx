@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useStickToBottom } from '@/lib/useStickToBottom'
 
 /*
@@ -109,5 +109,70 @@ describe('useStickToBottom', () => {
     list.appendChild(after)
     await flush()
     expect(writes.length).toBeGreaterThan(0)
+  })
+})
+
+/*
+  The list changing height without a scroll: on a phone the keyboard opens
+  under the composer and takes the bottom of the list, and a long draft grows
+  the composer. Somebody reading the latest message keeps it in view;
+  somebody who scrolled up to read something older is left where they are.
+*/
+describe('useStickToBottom when the list changes height', () => {
+  const resizes: (() => void)[] = []
+
+  class FakeResizeObserver {
+    constructor(private readonly callback: () => void) {}
+    observe() {
+      resizes.push(() => this.callback())
+    }
+    disconnect() {}
+  }
+
+  afterEach(() => {
+    resizes.length = 0
+    vi.unstubAllGlobals()
+  })
+
+  function setUpResizable() {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    const { getByTestId } = render(<List />)
+    const list = getByTestId('list')
+    const writes = withLayout(list)
+    let view = 400
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => view })
+
+    return {
+      list,
+      writes,
+      /** The list is now this tall, as the keyboard opens or closes. */
+      resize: (height: number) => {
+        view = height
+        resizes.forEach((notify) => notify())
+      },
+    }
+  }
+
+  it('keeps a reader at the latest message when the keyboard takes room', () => {
+    const { list, writes, resize } = setUpResizable()
+    list.scrollTop = 600
+    list.dispatchEvent(new Event('scroll'))
+    writes.length = 0
+
+    resize(150)
+
+    expect(writes.length).toBeGreaterThan(0)
+    expect(writes[writes.length - 1]).toBeGreaterThanOrEqual(1000 - 150)
+  })
+
+  it('leaves a reader who scrolled up to older messages where they are', () => {
+    const { list, writes, resize } = setUpResizable()
+    list.scrollTop = 100
+    list.dispatchEvent(new Event('scroll'))
+    writes.length = 0
+
+    resize(150)
+
+    expect(writes).toEqual([])
   })
 })

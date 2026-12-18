@@ -111,6 +111,8 @@
 .inbox__composer .btn:has(> .new-badge) { overflow: visible; }
 .inbox__composer .btn > .new-badge {
   position: absolute;
+  /* Above the next button, which would otherwise paint over its edge. */
+  z-index: 1;
   top: -8px;
   right: -6px;
   margin: 0;

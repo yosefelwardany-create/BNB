@@ -536,7 +536,9 @@
 .reports__result { min-width: 0; }
 
 @media (max-width: 880px) {
-  .inbox, .reports, .split { grid-template-columns: 1fr; }
+  /* minmax(0, ...): a wide table scrolls inside its card rather than
+     stretching the column, and the page, past the screen. */
+  .inbox, .reports, .split { grid-template-columns: minmax(0, 1fr); }
   /*
    * On a phone, one panel at a time and the page itself never scrolls: the
    * list until a conversation is chosen, then that conversation alone, with

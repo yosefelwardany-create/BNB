@@ -5,6 +5,7 @@ import { AuthProvider } from '@/lib/auth'
 import { OrganizationScopedQueries } from '@/lib/OrganizationScopedQueries'
 import { initTheme } from '@/lib/theme'
 import { installInteractions } from '@/lib/interactions'
+import { installViewport } from '@/lib/viewport'
 import { Toaster } from '@/components/Toaster'
 import { App } from '@/App'
 import { preloadCommonRoutes, preloadInitialRoute } from '@/routes/pages'
@@ -15,6 +16,8 @@ import '@/styles/app.css'
 // Before the first render, so the page never paints in the wrong theme.
 initTheme()
 installInteractions()
+// On a phone, full-height screens fit above the on-screen keyboard.
+installViewport()
 
 // The screen being opened downloads alongside the session check, not after it.
 preloadInitialRoute()

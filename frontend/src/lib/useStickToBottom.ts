@@ -100,6 +100,21 @@ export function useStickToBottom<T extends HTMLElement>(latest = '.bubble') {
           : null
       observer?.observe(element, { childList: true, subtree: true })
 
+      // The list itself changing height moves its end out of view without a
+      // scroll: the keyboard opening under the composer on a phone, a long
+      // draft growing the composer. A reader at the latest is kept there.
+      let height = element.clientHeight
+      const resizes =
+        typeof ResizeObserver === 'function'
+          ? new ResizeObserver(() => {
+              if (element.clientHeight === height) return
+              height = element.clientHeight
+              if (!pinned || pressing) return
+              toLatest()
+            })
+          : null
+      resizes?.observe(element)
+
       return () => {
         element.removeEventListener('scroll', onScroll)
         element.removeEventListener(RELEASE_EVENT, release)
@@ -108,6 +123,7 @@ export function useStickToBottom<T extends HTMLElement>(latest = '.bubble') {
         element.removeEventListener('pointercancel', unpress)
         element.removeEventListener('pointerleave', unpress)
         observer?.disconnect()
+        resizes?.disconnect()
       }
     },
     [latest],
