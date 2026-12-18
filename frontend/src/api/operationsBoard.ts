@@ -43,8 +43,10 @@ export const PRIORITIES: { value: string; label: string }[] = [
 export interface AgentRef {
   /** The agent's id as the Agents API uses it: its property's id. */
   id: string
-  /** The bot's name, or "Unnamed agent". */
+  /** The bot's name, or "Unnamed agent", as the Agents screen calls it. */
   name: string
+  /** What its chat and history call it: its name, else "<property> agent". */
+  display_name?: string
   property_id: string | null
   property_name: string | null
   avatar_url: string | null
@@ -56,6 +58,11 @@ export interface AgentRef {
   color: string | null
   /** The agent is switched on. */
   enabled?: boolean
+}
+
+/** What a chat with the bot calls it, the name its own answers use. */
+export function botDisplayName(agent: AgentRef): string {
+  return agent.display_name ?? agent.name
 }
 
 export interface Actor {

@@ -5,7 +5,7 @@ import { CLOSE_DELAY, OPEN_DELAY, placePopover } from '@/components/operations/m
 import { OperationsPage } from '@/pages/OperationsPage'
 import { renderWithProviders } from '@/test/render'
 import { stubApi, type StubbedResponse } from '@/test/server'
-import { boardRoutes, LINA, liveBoard, NOW, windowWidth } from '@/test/operationsBoard'
+import { boardRoutes, card, LINA, liveBoard, NOW, windowWidth } from '@/test/operationsBoard'
 
 const FACE = 'Chat with Lina about Fix the shower leak'
 
@@ -122,6 +122,26 @@ describe('the mini chat with a bot about a card', { timeout: 15_000 }, () => {
     expect(await within(opened).findByText('The plumber comes at 14:00.')).toBeInTheDocument()
     expect(within(opened).getByText('When is the plumber coming?')).toBeInTheDocument()
     expect(box).toHaveValue('')
+  })
+
+  it('calls a bot with no name of its own after its property, as its answers do', async () => {
+    const user = userEvent.setup()
+    const unnamed = { ...LINA, name: 'Unnamed agent', display_name: 'Seaside Loft agent', initials: 'SL' }
+    stubApi({
+      ...boardRoutes(),
+      ...liveBoard([card({ id: 'tsk_9', title: 'Late arrival', responsible_agents: [unnamed], managed_by_agents: true })]),
+      'GET operations/cards/tsk_9/chat': { body: { data: { messages: [] } } },
+      'GET operations/cards/tsk_9/history': { body: { data: [] } },
+    })
+    renderWithProviders(<OperationsPage />, { route: '/operations' })
+
+    const face = await screen.findByRole('button', { name: 'Chat with Seaside Loft agent about Late arrival' })
+    await user.pointer({ keys: '[TouchA]', target: face })
+
+    const opened = screen.getByRole('dialog', { name: /^Seaside Loft agent/ })
+    expect(within(opened).getByRole('textbox', { name: 'Message Seaside Loft agent' })).toHaveAttribute('placeholder', 'Ask about this card')
+    expect(await within(opened).findByText(/^Ask Seaside Loft agent about this card/)).toBeInTheDocument()
+    expect(within(opened).queryByText(/Unnamed agent/)).not.toBeInTheDocument()
   })
 
   it('shows that the bot is answering while it thinks, and keeps a message that failed', async () => {

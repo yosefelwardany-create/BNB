@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { createPortal } from 'react-dom'
 import { LoaderCircle, Send, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
-import { useCardChat, useSendCardChat, type AgentRef, type BoardCard } from '@/api/operationsBoard'
+import { botDisplayName, useCardChat, useSendCardChat, type AgentRef, type BoardCard } from '@/api/operationsBoard'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { AgentReply } from '@/components/AgentReply'
 import { useMediaQuery } from '@/components/inbox/guestSidebarState'
@@ -237,7 +237,7 @@ export function BotAvatarButton({
       className={['ops-bot', showName ? 'ops-bot--named' : '', expanded ? 'is-open' : ''].filter(Boolean).join(' ')}
       style={ring}
       data-chat-key={key}
-      aria-label={`Chat with ${agent.name} about ${card.title}`}
+      aria-label={`Chat with ${showName ? agent.name : botDisplayName(agent)} about ${card.title}`}
       aria-haspopup="dialog"
       aria-expanded={expanded}
       draggable={false}
@@ -291,6 +291,7 @@ function ChatPopover({
   onPin: () => void
 }) {
   const { card, agent } = chat
+  const name = botDisplayName(agent)
   const history = useCardChat(card.id, agent.id, true)
   const send = useSendCardChat(card.id, agent.id)
   const [draft, setDraft] = useState('')
@@ -355,11 +356,22 @@ function ChatPopover({
     if (chat.focusRequest > 0) input.current?.focus()
   }, [chat.focusRequest])
 
-  // The newest message in view.
+  // The newest exchange in view. An answer is read from its start, so the
+  // question it answers goes to the top of the box; while the bot is still
+  // thinking, or after a question, the bottom is shown.
+  const lastRole = messages[messages.length - 1]?.role
   useEffect(() => {
     const element = body.current
-    if (element !== null) element.scrollTop = element.scrollHeight
-  }, [messages.length, send.isPending])
+    if (element === null) return
+
+    const asked = element.querySelectorAll<HTMLElement>('.chat__you')
+    const question = asked[asked.length - 1]
+    if (!send.isPending && lastRole === 'assistant' && question !== undefined) {
+      element.scrollTop += question.getBoundingClientRect().top - element.getBoundingClientRect().top - 12
+    } else {
+      element.scrollTop = element.scrollHeight
+    }
+  }, [messages.length, lastRole, send.isPending])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -417,7 +429,7 @@ function ChatPopover({
       <header className="ops-chat__header">
         <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initials} size={28} />
         <div className="ops-chat__who" id={titleId}>
-          <strong className="truncate">{agent.name}</strong>{' '}
+          <strong className="truncate">{name}</strong>{' '}
           <span className="small faint truncate">
             <span className="sr-only">Chat about </span>
             {card.title}
@@ -443,7 +455,7 @@ function ChatPopover({
 
         {!history.isLoading && messages.length === 0 && !send.isPending && (
           <p className="small muted">
-            Ask {agent.name} about this card: what changed, why, or what to do next. It answers from the card, its
+            Ask {name} about this card: what changed, why, or what to do next. It answers from the card, its
             booking and its conversation.
           </p>
         )}
@@ -464,7 +476,7 @@ function ChatPopover({
           <>
             <p className="chat__you">{send.variables}</p>
             <p className="chat__them chat__them--waiting ops-chat__thinking small muted" role="status">
-              {agent.name} is thinking
+              {name} is thinking
               <span className="ops-chat__dots" aria-hidden />
             </p>
           </>
@@ -483,8 +495,8 @@ function ChatPopover({
           type="text"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder={`Ask ${agent.name}`}
-          aria-label={`Message ${agent.name}`}
+          placeholder="Ask about this card"
+          aria-label={`Message ${name}`}
           autoComplete="off"
           enterKeyHint="send"
         />

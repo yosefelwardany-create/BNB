@@ -52,7 +52,11 @@ final class AgentRefs
     }
 
     /**
-     * @return array{id: string, name: string, property_id: string, property_name: string, avatar_url: string|null, avatar: string|null, initials: string, color: string|null, enabled: bool}
+     * "name" is what the Agents screen calls the bot; "display_name" is what
+     * its chat and history call it, so a chat with an unnamed bot is headed
+     * with the name its answers use.
+     *
+     * @return array{id: string, name: string, display_name: string, property_id: string, property_name: string, avatar_url: string|null, avatar: string|null, initials: string, color: string|null, enabled: bool}
      */
     public static function ref(Property $property): array
     {
@@ -61,6 +65,7 @@ final class AgentRefs
         return [
             'id' => $property->getKey(),
             'name' => $brief->botName ?? self::UNNAMED,
+            'display_name' => self::actorName($property),
             'property_id' => $property->getKey(),
             'property_name' => $property->displayName(),
             'avatar_url' => $brief->botAvatarUrl,

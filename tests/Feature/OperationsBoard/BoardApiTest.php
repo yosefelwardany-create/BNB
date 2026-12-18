@@ -96,6 +96,7 @@ class BoardApiTest extends TestCase
         $this->assertCount(1, $card['responsible_agents']);
         $this->assertSame($this->property->getKey(), $card['responsible_agents'][0]['id']);
         $this->assertSame('Nova', $card['responsible_agents'][0]['name']);
+        $this->assertSame('Nova', $card['responsible_agents'][0]['display_name']);
         $this->assertSame('Rua Nova Flat', $card['responsible_agents'][0]['property_name']);
         $this->assertSame('N', $card['responsible_agents'][0]['initials']);
         $this->assertTrue($card['responsible_agents'][0]['enabled']);
@@ -113,6 +114,19 @@ class BoardApiTest extends TestCase
         $this->assertSame(['Nova'], array_column($data['agents'], 'name'));
         $this->assertTrue($data['bots_enabled']);
         $this->assertSame(0, $data['removed_count']);
+    }
+
+    public function test_a_bot_with_no_name_is_called_after_its_property_where_it_talks(): void
+    {
+        $quiet = $this->agentProperty('Graca Studio', null);
+        $stay = $this->stay($quiet, '2027-03-08', '2027-03-13', ['status' => 'checked_in']);
+        $this->guestWrites($this->thread($stay), 'The shower is leaking.');
+
+        $agent = collect($this->board()->assertOk()->json('data.agents'))->firstWhere('property_id', $quiet->getKey());
+
+        // The Agents screen's name, and the one its chat and history use.
+        $this->assertSame('Unnamed agent', $agent['name']);
+        $this->assertSame('Graca Studio agent', $agent['display_name']);
     }
 
     public function test_the_board_filters_by_property_label_bot_and_words(): void
