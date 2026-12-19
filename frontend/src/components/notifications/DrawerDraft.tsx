@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, MessageSquare, Pencil, Send, Trash2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api, ApiError } from '@/api/client'
 import type { NotificationAction } from '@/api/changeRequests'
 import type { HeldDraft, Message } from '@/api/types'
+import { clearDraftsAfterSend } from '@/components/inbox/draftsAfterSend'
 import { formatMoment } from '@/lib/datetime'
 import { toast } from '@/lib/toast'
 
@@ -42,6 +43,7 @@ export function DrawerDraft({
   onNavigate?: () => void
 }) {
   const { draft, conversation_id: conversationId, note_id: noteId, can_send: canSend, timezone } = action
+  const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(draft?.reply ?? '')
   const [confirming, setConfirming] = useState(false)
@@ -66,6 +68,11 @@ export function DrawerDraft({
       toast(result.held_draft.delivery_simulated ? 'Reply recorded, not delivered' : 'Reply sent', {
         body: result.notice ?? undefined,
       })
+      // The thread, if open, shows the reply, and the other drafts from
+      // before it go.
+      void queryClient.invalidateQueries({ queryKey: ['conversation', conversationId] })
+      void queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      clearDraftsAfterSend(queryClient, conversationId, result.data, noteId ?? undefined)
       onActed()
     },
     onError: onChanged,

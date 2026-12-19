@@ -1,0 +1,149 @@
+/*
+ * Toggle buttons (components/ToggleButtons.tsx): a row of choices in place of
+ * a dropdown, wherever agents, or a setting for one or more agents, are
+ * chosen. The ones in force are lit, the rest dimmed.
+ *
+ * Lit is the brand's lime with forest ink (9.7:1). Dimmed is the muted text
+ * colour on the surface, at least 4.5:1 in both themes and on the forest
+ * chrome, with a border so it still reads as something to press. The tick on
+ * a lit button and the empty ring on a dimmed one tell them apart without
+ * colour.
+ */
+
+.toggle-buttons {
+  /* On the page's own surfaces, in either theme. */
+  --tb-bg: var(--surface);
+  --tb-border: var(--border-strong);
+  --tb-ink: var(--text-muted);
+  --tb-hover-bg: var(--surface-2);
+  --tb-hover-border: var(--lime-600);
+  --tb-hover-ink: var(--text);
+  --tb-on-bg: var(--accent);
+  --tb-on-hover-bg: var(--accent-hover);
+  --tb-on-border: var(--lime-600);
+  --tb-on-ink: var(--accent-ink);
+  --tb-on-glow: var(--accent-soft);
+  --tb-ring: var(--ring);
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* On the forest of the agent stage and the multi-select bar, in both themes. */
+.toggle-buttons--chrome {
+  --tb-bg: var(--chrome-bg-2);
+  --tb-border: var(--chrome-border);
+  --tb-ink: var(--chrome-muted);
+  --tb-hover-bg: var(--forest-800);
+  --tb-hover-border: var(--lime-600);
+  --tb-hover-ink: var(--chrome-ink);
+  --tb-on-bg: var(--chrome-active-bg);
+  --tb-on-hover-bg: var(--lime-400);
+  --tb-on-border: var(--lime-400);
+  --tb-on-ink: var(--chrome-active-ink);
+  --tb-on-glow: rgb(201 214 75 / 24%);
+  --tb-ring: var(--lime-400);
+}
+
+.toggle-buttons__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 5px 12px 5px 9px;
+  border: 1px solid var(--tb-border);
+  border-radius: var(--radius-sm);
+  background: var(--tb-bg);
+  color: var(--tb-ink);
+  font: inherit;
+  font-size: 13px;
+  /* One weight, lit or not, so pressing never reflows the row. */
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+
+/* A long name wraps inside its button rather than running off a phone. */
+.toggle-buttons__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* An empty ring while dimmed, a tick while lit. */
+.toggle-buttons__mark {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.65;
+}
+
+.toggle-buttons__option[aria-pressed='true'] {
+  border-color: var(--tb-on-border);
+  background: var(--tb-on-bg);
+  color: var(--tb-on-ink);
+  box-shadow: 0 0 0 3px var(--tb-on-glow);
+}
+.toggle-buttons__option[aria-pressed='true'] .toggle-buttons__mark {
+  border-color: var(--tb-on-ink);
+  background: var(--tb-on-ink);
+  color: var(--tb-on-bg);
+  opacity: 1;
+}
+
+/* Mouse only: after a tap, a touch screen would leave a dimmed button half lit. */
+@media (hover: hover) {
+  .toggle-buttons__option:hover:not(:disabled, [aria-disabled='true'], [aria-pressed='true']) {
+    border-color: var(--tb-hover-border);
+    background: var(--tb-hover-bg);
+    color: var(--tb-hover-ink);
+  }
+  .toggle-buttons__option[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--tb-on-hover-bg);
+  }
+}
+.toggle-buttons__option:active:not(:disabled, [aria-disabled='true']) { transform: scale(0.97); }
+
+.toggle-buttons__option:focus-visible {
+  outline: 2px solid var(--tb-ring);
+  outline-offset: 2px;
+}
+
+.toggle-buttons__option:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+/* Somebody who may only look still reads which one is in force. */
+.toggle-buttons__option[aria-pressed='true']:disabled { opacity: 0.75; }
+/* Saving: still focusable, and saying so. */
+.toggle-buttons__option[aria-disabled='true'] { cursor: progress; }
+
+/* Fingers: the 44px the platforms ask for, and a little more room between. */
+@media (pointer: coarse) {
+  .toggle-buttons { gap: 8px; }
+  .toggle-buttons__option {
+    min-height: 44px;
+    padding-inline: 10px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toggle-buttons__option { transition: none; }
+  .toggle-buttons__option:active:not(:disabled, [aria-disabled='true']) { transform: none; }
+}

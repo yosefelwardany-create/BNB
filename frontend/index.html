@@ -2,7 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      viewport-fit=cover lets the app draw edge to edge on a phone with a notch
+      and a home bar; the stylesheets keep content clear of them with
+      env(safe-area-inset-*). interactive-widget=resizes-content has Android
+      shrink the page above the on-screen keyboard, so the composer stays in
+      sight (iOS ignores it: see src/lib/viewport.ts). Pinch zoom stays on:
+      there is no maximum-scale and no user-scalable=no, ever.
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#1e271b" />
     <link

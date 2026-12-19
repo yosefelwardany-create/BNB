@@ -88,6 +88,52 @@ return [
 
     'releases' => [
 
+        // Round 11, for the host team.
+        [
+            'id' => '2026-12-18-round-11',
+            'date' => '2026-12-18',
+            'title' => 'WhatsApp, a pricing bot and Habitat on your phone',
+            'visibility' => 'public',
+            'audience' => ['host'],
+            'items' => [
+                [
+                    'category' => 'fixed',
+                    'title' => 'No more zooming in on a phone',
+                    'description' => 'Typing a reply on an iPhone no longer zooms the page in and cuts off the conversation. The reply box stays just above the keyboard, pages fit the screen, buttons are easier to tap, and nothing hides under the notch or the home bar.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'WhatsApp Inbox',
+                    'description' => 'Connect your WhatsApp Business number under WhatsApp Inbox and answer guests there the way you do in the Inbox, with notes, drafts and your agents under the same rules. Outside WhatsApp\'s 24-hour window, Habitat says so and offers your approved templates.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'A pricing bot for every property',
+                    'description' => 'Open Pricing > Pricing bot to chat about one property or all of them. It suggests price, weekend, last-minute, gap-night and minimum-stay changes from your own bookings, and explains each one. Tick the ones you want, press Accept, and undo any accepted batch from its history.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Operations, kept up by your agents',
+                    'description' => 'Agents add, move and label cards and set deadlines from guest messages and bookings, and each change says why, with a link to where it came from. Their faces show on the cards they look after: hover or tap one to ask about that card. Undo a change or bring back a removed card at any time.',
+                ],
+                [
+                    'category' => 'improved',
+                    'title' => 'Agent choices are buttons',
+                    'description' => 'Who answers, the settings you change for several agents at once, and review replies for every property are now buttons that light up when on, instead of dropdowns.',
+                ],
+                [
+                    'category' => 'improved',
+                    'title' => 'Drafts clear once a message is sent',
+                    'description' => 'When a message goes to a guest, typed by you, sent from a draft or sent by an agent, the other drafts in that conversation are cleared on every device.',
+                ],
+                [
+                    'category' => 'improved',
+                    'title' => 'The Airbnb logo in the inbox',
+                    'description' => 'Airbnb conversations show the Airbnb logo in a dark red circle instead of the word, and Booking.com conversations are labelled Booking.com.',
+                ],
+            ],
+        ],
+
         // Round 10, for the host team.
         [
             'id' => '2026-12-15-round-10',

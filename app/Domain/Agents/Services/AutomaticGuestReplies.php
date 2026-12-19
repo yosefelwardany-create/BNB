@@ -10,6 +10,8 @@ use App\Domain\Integrations\Registries\ChannelAdapterRegistry;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
+use App\Domain\WhatsApp\Services\WhatsAppConnections;
+use App\Domain\WhatsApp\Support\WhatsApp;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Gate;
 
@@ -32,7 +34,7 @@ class AutomaticGuestReplies
             || $conversation->organization_id !== $message->organization_id
             || $conversation->participant_type !== 'guest' || $conversation->status !== 'open'
             || $message->direction !== Message::INBOUND || $message->author_type !== 'guest'
-            || $message->is_internal_note || $message->transport !== 'channel'
+            || $message->is_internal_note || $message->transport !== ($conversation->channel === WhatsApp::CHANNEL ? WhatsApp::TRANSPORT : 'channel')
             || ($message->metadata['logged_by_hand'] ?? false) || empty($conversation->external_thread_id)) {
             return false;
         }
@@ -51,7 +53,12 @@ class AutomaticGuestReplies
             return false;
         }
         $adapters = app(ChannelAdapterRegistry::class);
-        if (! $adapters->has((string) $conversation->channel) || ! $adapters->make($conversation->channel)->isLive()) {
+        // A WhatsApp thread is answered through the connected number.
+        $whatsapp = app(WhatsAppConnections::class);
+        $live = $conversation->channel === WhatsApp::CHANNEL
+            ? $whatsapp->canSend($whatsapp->forConversation($conversation))
+            : $adapters->has((string) $conversation->channel) && $adapters->make($conversation->channel)->isLive();
+        if (! $live) {
             return false;
         }
         // Source timestamps matter when a pull imports both sides of a thread.

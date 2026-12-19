@@ -1,5 +1,5 @@
 import type { InfiniteData, Query, QueryClient, QueryKey } from '@tanstack/react-query'
-import type { AttentionItem, Conversation, InboxSummary, Paginated } from '@/api/types'
+import type { AttentionItem, Conversation, InboxSummary, Paginated, WhatsAppConnection } from '@/api/types'
 
 /**
  * Changing what the inbox shows before the server has answered.
@@ -75,9 +75,31 @@ export function patchConversation(
   return snapshot
 }
 
+/**
+ * Round 11: WhatsApp's threads are counted apart, in the WhatsApp Inbox's own
+ * counts, and the Inbox's counts leave them out.
+ */
+function summaryKeyFor(conversation: Conversation | undefined): QueryKey {
+  return conversation?.channel === 'whatsapp' ? ['conversations', 'summary', 'whatsapp'] : ['conversations', 'summary']
+}
+
+/** Round 11: the WhatsApp Inbox's badge, one unread conversation fewer. */
+function patchWhatsAppUnread(client: QueryClient): Snapshot {
+  const key = ['whatsapp', 'connection']
+  const connection = client.getQueryData<{ data: WhatsAppConnection }>(key)
+  if (connection === undefined) return []
+
+  client.setQueryData(key, { ...connection, data: { ...connection.data, unread: Math.max(0, connection.data.unread - 1) } })
+
+  return [[key, connection]]
+}
+
 /** Adjust the inbox counts, never below zero. */
-export function patchSummary(client: QueryClient, change: Partial<Record<keyof InboxSummary, number>>): Snapshot {
-  const key = ['conversations', 'summary']
+export function patchSummary(
+  client: QueryClient,
+  change: Partial<Record<keyof InboxSummary, number>>,
+  key: QueryKey = ['conversations', 'summary'],
+): Snapshot {
   const summary = client.getQueryData<{ data: InboxSummary }>(key)
   if (summary === undefined) return []
 
@@ -123,7 +145,8 @@ export function markReadLocally(client: QueryClient, id: string): Snapshot {
 
   return [
     ...patchConversation(client, id, (item) => ({ ...item, unread_count: 0 })),
-    ...patchSummary(client, { unread: -1 }),
+    ...patchSummary(client, { unread: -1 }, summaryKeyFor(conversation)),
+    ...(conversation.channel === 'whatsapp' ? patchWhatsAppUnread(client) : []),
   ]
 }
 
@@ -142,7 +165,8 @@ export function optimisticHandled(client: QueryClient, conversationId: string | 
 
       await settle(client, conversationId)
 
-      const wasWaiting = cachedConversation(client, conversationId)?.needs_human != null
+      const handled = cachedConversation(client, conversationId)
+      const wasWaiting = handled?.needs_human != null
       const snapshot = patchConversation(client, conversationId, (item) => ({ ...item, needs_human: null }))
 
       const attentionKey = ['conversations', 'attention']
@@ -162,10 +186,14 @@ export function optimisticHandled(client: QueryClient, conversationId: string | 
       }
 
       snapshot.push(
-        ...patchSummary(client, {
-          ...(wasWaiting ? { needs_help: -1 } : {}),
-          ...(leftCard ? { attention: -1 } : {}),
-        }),
+        ...patchSummary(
+          client,
+          {
+            ...(wasWaiting ? { needs_help: -1 } : {}),
+            ...(leftCard ? { attention: -1 } : {}),
+          },
+          summaryKeyFor(handled),
+        ),
       )
 
       return { snapshot }

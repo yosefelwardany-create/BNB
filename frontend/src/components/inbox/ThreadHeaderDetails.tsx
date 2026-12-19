@@ -11,6 +11,7 @@ import { useNow } from '@/lib/useNow'
 import { inquiryAnsweredLine } from './inquiry'
 import { placeName, type HeaderDetail } from './inboxDisplay'
 import { channelChipColour, ENQUIRIES } from './topics'
+import { AirbnbBadge } from './ChannelChip'
 
 /**
  * The thread header's one line about the booking: the essentials (its
@@ -142,7 +143,12 @@ export function ThreadHeaderDetails({
   if (wants('channel') && booking?.channelName != null) {
     parts.push({
       key: 'channel',
-      node: <Chip label={booking.channelName} colour={channelChipColour(booking.channel)} />,
+      node:
+        booking.channel === 'airbnb' ? (
+          <AirbnbBadge />
+        ) : (
+          <Chip label={booking.channelName} colour={channelChipColour(booking.channel)} />
+        ),
     })
   }
   if (wants('code') && booking?.code != null) {

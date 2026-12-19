@@ -16,6 +16,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\Webhooks\ChannelWebhookController;
 use App\Http\Controllers\Api\Webhooks\ShopifyWebhookController;
 use App\Http\Controllers\Api\Webhooks\StripeWebhookController;
+use App\Http\Controllers\Api\Webhooks\WhatsAppWebhookController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -52,3 +53,19 @@ Route::post('stripe', StripeWebhookController::class)
 Route::post('shopify', ShopifyWebhookController::class)
     ->middleware('throttle:shopify-webhooks')
     ->name('shopify');
+
+/*
+ * Meta's WhatsApp Business Platform for one organization's number. The GET
+ * is Meta's one-time verification handshake (the verify token); every POST
+ * is signed with the app secret and checked before anything is recorded.
+ * Throttled by account, like the channels above.
+ */
+Route::get('whatsapp/{account}', [WhatsAppWebhookController::class, 'verify'])
+    ->middleware('throttle:channel-webhooks')
+    ->whereUlid('account')
+    ->name('whatsapp.verify');
+
+Route::post('whatsapp/{account}', [WhatsAppWebhookController::class, 'receive'])
+    ->middleware('throttle:channel-webhooks')
+    ->whereUlid('account')
+    ->name('whatsapp.receive');

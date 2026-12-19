@@ -322,6 +322,14 @@
   color: transparent;
 }
 .page-header__subtitle { color: var(--text-muted); margin-top: 6px; font-size: 13.5px; }
+/* A "New" label in a page's title is laid out as text, not as a box of its
+   own: Chrome painted the title's text-clipped gradient into a boxed label's
+   letters at the title's corner, a faint second "New" over the first letters. */
+.page-header h1 .new-badge { display: inline; }
+.page-header h1 .new-badge__dismiss { vertical-align: middle; margin-inline-start: 2px; }
+/* A page's buttons wrap onto a second line when they do not fit beside its
+   title, as on a phone, rather than run off the side of the screen. */
+.page-header .row { flex-wrap: wrap; }
 
 /*
  * A page that fills the window instead of scrolling it (the inbox): the main

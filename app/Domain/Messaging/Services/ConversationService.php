@@ -14,6 +14,8 @@ use App\Domain\Messaging\Models\Message;
 use App\Domain\Messaging\Models\MessageAttachment;
 use App\Domain\Messaging\Models\MessageTemplate;
 use App\Domain\Reservations\Models\Reservation;
+use App\Domain\WhatsApp\Services\WhatsAppWindow;
+use App\Domain\WhatsApp\Support\WhatsApp;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
@@ -53,9 +55,12 @@ class ConversationService
      */
     public function forReservation(Reservation $reservation, array $attributes = []): Conversation
     {
+        // Not a WhatsApp conversation linked to the booking: that one is the
+        // guest's own number, answered in the WhatsApp Inbox.
         $existing = Conversation::query()
             ->where('reservation_id', $reservation->getKey())
             ->where('participant_type', 'guest')
+            ->where(fn ($query) => $query->whereNull('channel')->orWhere('channel', '!=', WhatsApp::CHANNEL))
             ->first();
 
         if ($existing !== null) {
@@ -190,6 +195,17 @@ class ConversationService
         // what its transport carries ({@see MessageAttachments::waiting()}).
         $files = $attributes['files'] ?? null;
         unset($attributes['files']);
+
+        // A WhatsApp thread is answered on WhatsApp, and free text only
+        // inside its 24-hour window: whoever is sending (a person, a held
+        // draft, the agent, a scheduled message). A template may go anyway.
+        if ($conversation->channel === WhatsApp::CHANNEL) {
+            $attributes['transport'] = WhatsApp::TRANSPORT;
+
+            if (! isset($attributes['metadata']['whatsapp_template'])) {
+                app(WhatsAppWindow::class)->assertOpen($conversation);
+            }
+        }
 
         $message = DB::transaction(function () use ($conversation, $attributes, $files): Message {
             $attributes['direction'] ??= Message::OUTBOUND;

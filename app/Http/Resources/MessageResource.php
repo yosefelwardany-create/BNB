@@ -199,6 +199,16 @@ class MessageResource extends JsonResource
                 fn (): array => $this->sentTranslation(),
             ),
 
+            // An approved WhatsApp template, by name and language, so the
+            // thread can say so. Nothing else of the metadata is shown.
+            'metadata' => $this->when(
+                is_array($this->metadata['whatsapp_template'] ?? null),
+                fn (): array => ['whatsapp_template' => [
+                    'name' => (string) ($this->metadata['whatsapp_template']['name'] ?? ''),
+                    'language' => (string) ($this->metadata['whatsapp_template']['language'] ?? ''),
+                ]],
+            ),
+
             'language' => $this->language,
             // Each with an address under the API, read with the person's
             // own token; never the channel's link or a storage address.

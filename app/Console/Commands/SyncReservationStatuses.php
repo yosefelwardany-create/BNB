@@ -34,6 +34,7 @@ class SyncReservationStatuses extends Command
     {
         $accounts = $tenancy->withoutScope(fn () => ChannelAccount::query()
             ->withoutGlobalScope('organization')
+            ->distribution()
             ->when($this->option('account'), fn ($query, $id) => $query->whereKey($id))
             ->get());
 

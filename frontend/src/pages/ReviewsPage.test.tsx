@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { ReviewsPage } from '@/pages/ReviewsPage'
 import { Toaster } from '@/components/Toaster'
 import type { ChannelReview, ReplyMode, ReviewSettings, ReviewSettingsProperty } from '@/api/reviews'
+import { REPLY_MODES } from '@/api/reviews'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
 import { page, stubApi } from '@/test/server'
@@ -183,8 +184,15 @@ async function openChoice(user: ReturnType<typeof userEvent.setup>): Promise<HTM
   return choice
 }
 
+/** The mode to set on every included property: a toggle button each, none lit until picked. */
+function applyModes(choice: HTMLElement): HTMLElement {
+  return within(choice).getByRole('group', { name: 'Apply to all' })
+}
+
 async function applyToAll(user: ReturnType<typeof userEvent.setup>, choice: HTMLElement, mode: ReplyMode) {
-  await user.selectOptions(within(choice).getByLabelText('Apply to all'), mode)
+  const label = REPLY_MODES.find((option) => option.value === mode)?.short ?? mode
+  await user.click(within(applyModes(choice)).getByRole('button', { name: label }))
+  expect(within(applyModes(choice)).getByRole('button', { name: label })).toBePressed()
   await user.click(within(choice).getByRole('button', { name: 'Apply' }))
 }
 
@@ -330,8 +338,14 @@ describe('ReviewsPage', () => {
     )
     const choice = await openChoice(user)
 
-    // Nothing is picked until somebody picks it.
-    expect(within(choice).getByLabelText('Apply to all')).toHaveValue('')
+    // Nothing is picked until somebody picks it: every mode a button, none lit.
+    expect(within(choice).queryByRole('combobox')).not.toBeInTheDocument()
+    expect(within(applyModes(choice)).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Off',
+      'Draft',
+      'Auto',
+    ])
+    expect(within(applyModes(choice)).queryByRole('button', { pressed: true })).not.toBeInTheDocument()
     expect(within(choice).getByRole('button', { name: 'Apply' })).toBeDisabled()
 
     await applyToAll(user, choice, 'draft')
@@ -350,7 +364,9 @@ describe('ReviewsPage', () => {
     expect(pressedIn(modeIn(choice, 'Garden Studio'))).toBe('Draft')
     expect(pressedIn(modeIn(choice, 'Harbour Loft'))).toBe('Draft')
     expect(pressedIn(modeIn(choice, 'Lighthouse Cabin'))).toBe('Off')
-    expect(within(choice).getByLabelText('Apply to all')).toHaveValue('')
+    // Done, so nothing is lit for the next one.
+    expect(within(applyModes(choice)).queryByRole('button', { pressed: true })).not.toBeInTheDocument()
+    expect(within(choice).getByRole('button', { name: 'Apply' })).toBeDisabled()
   })
 
   it('asks before turning Automatic on for several properties, and changes nothing if cancelled', async () => {
@@ -379,6 +395,8 @@ describe('ReviewsPage', () => {
     await user.click(
       within(await within(choice).findByRole('alertdialog')).getByRole('button', { name: 'Turn on for 2 properties' }),
     )
+    // The question went with its buttons: the keyboard is back on the choice.
+    expect(within(applyModes(choice)).getByRole('button', { name: 'Auto' })).toHaveFocus()
 
     await waitFor(() => expect(pressedIn(modeIn(choice, 'Harbour Loft'))).toBe('Auto'))
     expect(pressedIn(modeIn(choice, 'Garden Studio'))).toBe('Auto')

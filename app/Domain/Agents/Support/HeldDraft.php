@@ -33,6 +33,12 @@ final class HeldDraft
     public const DISCARDED = 'discarded';
 
     /**
+     * Put away because a reply went to the guest after it: the question it
+     * answered has been answered. Kept on the note, with the reply that did it.
+     */
+    public const SUPERSEDED = 'superseded';
+
+    /**
      * @param  array<string, mixed>  $stored  everything under `metadata.held_draft`, as written
      */
     private function __construct(
@@ -93,7 +99,7 @@ final class HeldDraft
     {
         $state = $this->stored['state'] ?? null;
 
-        return in_array($state, [self::SENDING, self::SENT, self::DISCARDED], true) ? $state : self::PENDING;
+        return in_array($state, [self::SENDING, self::SENT, self::DISCARDED, self::SUPERSEDED], true) ? $state : self::PENDING;
     }
 
     /**
@@ -157,11 +163,13 @@ final class HeldDraft
             'at' => match ($state) {
                 self::SENT => $stored['sent_at'] ?? null,
                 self::DISCARDED => $stored['discarded_at'] ?? null,
+                self::SUPERSEDED => $stored['superseded_at'] ?? null,
                 default => null,
             },
             // Dismissed with its X: the thread leaves it out. Kept on the
             // record, so a refresh reads it as dismissed rather than new.
-            'dismissed' => $this->dismissed(),
+            // A draft a later reply put away is left out the same way.
+            'dismissed' => $this->dismissed() || $state === self::SUPERSEDED,
             // The last send the channel refused, while the draft waits again.
             'last_failure' => $state === self::PENDING && $failure !== null ? [
                 'reason' => $failure['reason'] ?? null,

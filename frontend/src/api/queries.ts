@@ -48,10 +48,11 @@ export const INBOX_POLL_MS = 60_000
  * The counts behind the Inbox badge, the inbox filters and the dashboard's
  * attention card. Polled once, by the layout; everything else only reads it.
  */
-export const inboxSummaryQuery = () =>
+export const inboxSummaryQuery = (channel?: InboxChannel) =>
   queryOptions({
-    queryKey: ['conversations', 'summary'] as const,
-    queryFn: () => api.get<{ data: InboxSummary }>('conversations/summary'),
+    // Round 11: the WhatsApp Inbox's counts under a key of their own.
+    queryKey: channel === undefined ? (['conversations', 'summary'] as const) : (['conversations', 'summary', channel] as const),
+    queryFn: () => api.get<{ data: InboxSummary }>('conversations/summary', channel === undefined ? undefined : { channel }),
     staleTime: FRESH.live,
     refetchOnWindowFocus: true,
     retry: false,
@@ -95,7 +96,15 @@ export interface InboxView {
   search: string
   /** "Currently hosting": only guests staying right now. Combines with every filter. */
   hosting: boolean
+  /** Round 11: WhatsApp's threads alone. Without it the server leaves them out. */
+  channel?: InboxChannel
 }
+
+/**
+ * The one channel with an inbox of its own (round 11). The conversation
+ * endpoints leave its threads out unless asked for them by name.
+ */
+export type InboxChannel = 'whatsapp'
 
 export const INBOX_PAGE_SIZE = 30
 
@@ -119,6 +128,7 @@ export const conversationsQuery = (view: InboxView) =>
         ...(view.from !== '' ? { from: view.from } : {}),
         ...(view.to !== '' ? { to: view.to } : {}),
         ...(view.hosting ? { hosting: 1 } : {}),
+        ...(view.channel !== undefined ? { channel: view.channel } : {}),
       }),
     initialPageParam: 1,
     getNextPageParam: (last) =>

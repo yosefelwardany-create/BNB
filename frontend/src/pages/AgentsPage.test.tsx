@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { AgentsPage } from '@/pages/AgentsPage'
 import { session } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/render'
-import { page, stubApi } from '@/test/server'
+import { page, stubApi, type StubbedResponse } from '@/test/server'
 
 /**
  * The agent's bench.
@@ -408,16 +408,34 @@ describe('the agent bench', () => {
  * account's default over a property whose own bot does the work would be telling
  * somebody the wrong thing about where their answers come from.
  */
+/** The per-property choice of who answers: a toggle button each, not a dropdown. */
+function answererPicker() {
+  return screen.getByRole('group', { name: 'Who answers for this property' })
+}
+
+async function chooseAnswerer(name: string | RegExp) {
+  await userEvent.click(within(answererPicker()).getByRole('button', { name }))
+}
+
 describe('the property’s own bot', () => {
   it('offers every registered provider, and says what the account uses', async () => {
     renderAgents()
 
     await openBlock('Who answers')
 
-    const picker = screen.getByLabelText(/Who answers for this property/)
+    const picker = answererPicker()
 
-    expect(within(picker).getByRole('option', { name: /The property’s own bot/ })).toBeInTheDocument()
-    expect(within(picker).getByRole('option', { name: /account uses \(echo\)/ })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /Who answers/ })).not.toBeInTheDocument()
+    expect(within(picker).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Whatever the account uses (Echo)',
+      'Disabled',
+      'Echo',
+      'Claude',
+      configuration().capabilities.providers[3]?.name,
+    ])
+    // Nothing chosen for the property: the account's choice is the one lit.
+    expect(within(picker).getByRole('button', { name: 'Whatever the account uses (Echo)' })).toBePressed()
+    expect(within(picker).getAllByRole('button', { pressed: true })).toHaveLength(1)
   })
 
   it('asks for the endpoint only once the bot is chosen', async () => {
@@ -427,7 +445,8 @@ describe('the property’s own bot', () => {
 
     expect(screen.queryByLabelText(/Where it listens/)).not.toBeInTheDocument()
 
-    await userEvent.selectOptions(screen.getByLabelText(/Who answers for this property/), 'bot')
+    await chooseAnswerer(/own bot/)
+    expect(within(answererPicker()).getByRole('button', { name: /own bot/ })).toBePressed()
 
     expect(screen.getByLabelText(/Where it listens/)).toBeInTheDocument()
     expect(screen.getByLabelText(/What you call this agent/)).toBeInTheDocument()
@@ -441,7 +460,7 @@ describe('the property’s own bot', () => {
 
     await openBlock('Who answers')
     await openBlock('Its name, face and voice')
-    await userEvent.selectOptions(screen.getByLabelText(/Who answers for this property/), 'bot')
+    await chooseAnswerer(/own bot/)
     await userEvent.type(screen.getByLabelText(/What you call this agent/), 'Yellow')
     await userEvent.type(screen.getByLabelText(/Where it listens/), 'https://bots.example.com/yellow')
     await userEvent.click(screen.getByRole('button', { name: /Save brief/ }))
@@ -1131,7 +1150,9 @@ describe('switching several agents at once', () => {
 
     expect(screen.getByText('selected').parentElement).toHaveTextContent('2 selected')
 
-    await userEvent.selectOptions(screen.getByLabelText('Setting to change'), 'automatic_guest_replies')
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Setting to change' })).getByRole('button', { name: 'Automatic replies' }),
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Turn on' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Turn automatic replies on for 2 agents?' })
@@ -1187,6 +1208,11 @@ describe('switching several agents at once', () => {
     expect(await screen.findByRole('switch', { name: 'Agent' })).toBeDisabled()
     expect(screen.getByRole('switch', { name: 'Auto-reply' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /Teach it/ })).not.toBeInTheDocument()
+
+    // Who answers still says who, with nothing to press.
+    const picker = screen.getByRole('group', { name: 'Who answers' })
+    expect(await within(picker).findByRole('button', { name: "Account's choice (Echo)" })).toBePressed()
+    for (const button of within(picker).getAllByRole('button')) expect(button).toBeDisabled()
   })
 })
 
@@ -1237,11 +1263,60 @@ describe('the quick actions', () => {
     const server = renderHub()
     server.on('PATCH properties/prp_1/agent', { body: { data: configuration() } })
 
-    const picker = await screen.findByRole('combobox', { name: 'Who answers' })
-    await waitFor(() => expect(picker).toBeEnabled())
-    await userEvent.selectOptions(picker, 'claude')
+    const picker = await screen.findByRole('group', { name: 'Who answers' })
+    expect(screen.queryByRole('combobox', { name: 'Who answers' })).not.toBeInTheDocument()
 
+    const claude = await within(picker).findByRole('button', { name: 'Claude' })
+    await waitFor(() => expect(claude).toBeEnabled())
+    // The account's choice is lit, by the account's provider's name.
+    expect(within(picker).getByRole('button', { pressed: true })).toHaveTextContent("Account's choice (Echo)")
+
+    await userEvent.click(claude)
+
+    expect(server.callsTo('PATCH', 'properties/prp_1/agent')).toHaveLength(1)
     expect(server.callsTo('PATCH', 'properties/prp_1/agent')[0]?.body).toEqual({ provider: 'claude' })
+  })
+
+  it("goes back to the account's choice as no provider of its own, and sends nothing for the one already lit", async () => {
+    const server = renderHub()
+    server.on('GET properties/prp_1/agent', {
+      body: { data: configuration({ brief: { ...configuration().brief, provider: 'claude' } }) },
+    })
+    server.on('PATCH properties/prp_1/agent', { body: { data: configuration() } })
+
+    const picker = await screen.findByRole('group', { name: 'Who answers' })
+    const claude = await within(picker).findByRole('button', { name: 'Claude', pressed: true })
+    await waitFor(() => expect(claude).toBeEnabled())
+
+    await userEvent.click(claude)
+    expect(server.callsTo('PATCH', 'properties/prp_1/agent')).toHaveLength(0)
+
+    await userEvent.click(within(picker).getByRole('button', { name: "Account's choice (Echo)" }))
+
+    expect(server.callsTo('PATCH', 'properties/prp_1/agent')[0]?.body).toEqual({ provider: null })
+  })
+
+  it('holds who answers while a change is being saved, and keeps the keyboard on it', async () => {
+    const server = renderHub()
+    let answer: (value: StubbedResponse) => void = () => {}
+    server.on('PATCH properties/prp_1/agent', () => new Promise<StubbedResponse>((resolve) => (answer = resolve)))
+
+    const picker = await screen.findByRole('group', { name: 'Who answers' })
+    // Once the brief is in: before it, the one button there is who answers now.
+    const claude = await within(picker).findByRole('button', { name: 'Claude' })
+    const echo = within(picker).getByRole('button', { name: 'Echo' })
+    await waitFor(() => expect(echo).toBeEnabled())
+
+    await userEvent.click(echo)
+
+    await waitFor(() => expect(picker).toHaveAttribute('aria-busy', 'true'))
+    expect(claude).toHaveAttribute('aria-disabled', 'true')
+    expect(echo).toHaveFocus()
+    await userEvent.click(claude)
+    expect(server.callsTo('PATCH', 'properties/prp_1/agent')).toHaveLength(1)
+
+    act(() => answer({ body: { data: configuration() } }))
+    await waitFor(() => expect(picker).not.toHaveAttribute('aria-busy'))
   })
 
   it('starts a new knowledge entry from "Teach it"', async () => {
@@ -1337,12 +1412,12 @@ describe('settings at a glance', () => {
     const toggle = await screen.findByRole('button', { name: 'Who answers', expanded: false })
 
     expect(toggle).toHaveAccessibleDescription('Account’s choice (Echo)')
-    expect(screen.queryByRole('combobox', { name: /Who answers for this property/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Who answers for this property' })).not.toBeInTheDocument()
 
     await userEvent.click(toggle)
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('combobox', { name: /Who answers for this property/ })).toBeVisible()
+    expect(answererPicker()).toBeVisible()
   })
 
   it('summarises the face, the hand-over words and the abilities while they are closed', async () => {
@@ -1363,7 +1438,7 @@ describe('settings at a glance', () => {
     renderAgents()
 
     await openBlock('Who answers')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: /Who answers for this property/ }), 'claude')
+    await chooseAnswerer('Claude')
     await userEvent.click(screen.getByRole('button', { name: 'Who answers', expanded: true }))
 
     expect(block('Who answers')).toHaveAccessibleDescription('Claude')
@@ -1413,7 +1488,7 @@ describe('settings at a glance', () => {
     await userEvent.click(nav as HTMLElement)
 
     expect(screen.getByRole('button', { name: 'Who answers', expanded: true })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: /Who answers for this property/ })).toBeVisible()
+    expect(answererPicker()).toBeVisible()
   })
 
   it('names the scoring bench plainly and says what it does', async () => {

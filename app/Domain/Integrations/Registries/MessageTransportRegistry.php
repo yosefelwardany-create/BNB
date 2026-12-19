@@ -8,6 +8,7 @@ use App\Domain\Integrations\Contracts\MessageTransportInterface;
 use App\Domain\Integrations\Providers\Messaging\ChannelThreadTransport;
 use App\Domain\Integrations\Providers\Messaging\EmailTransport;
 use App\Domain\Integrations\Providers\Messaging\LocalTransport;
+use App\Domain\Integrations\Providers\Messaging\WhatsAppTransport;
 
 /**
  * The transports a message can leave by.
@@ -26,6 +27,10 @@ class MessageTransportRegistry extends ProviderRegistry
         // can only deliver for a conversation that carries one — and it says
         // which precondition failed when it cannot.
         $this->register('channel', ChannelThreadTransport::class);
+
+        // A WhatsApp conversation is answered on WhatsApp, through the
+        // organization's own connected number (the WhatsApp Inbox).
+        $this->register('whatsapp', WhatsAppTransport::class);
 
         // The fallback of record: everything is kept and visibly marked
         // undelivered rather than silently dropped.

@@ -91,13 +91,16 @@ describe('the thread header', () => {
 
     const line = await bookingLine()
     await waitFor(() => expect(line).toHaveTextContent('€731.00 payout'))
-    expect(within(line).getByText('Airbnb')).toHaveClass('chip--wine')
+    // Airbnb as its mark in a dark red circle, still read out as "Airbnb".
+    const airbnb = within(line).getByRole('img', { name: 'Airbnb' })
+    expect(airbnb).toHaveClass('channel-badge--airbnb')
+    expect(airbnb).not.toHaveTextContent('Airbnb')
     expect(line).toHaveTextContent('HMTEST1234')
     expect(line).toHaveTextContent('4 nights')
     expect(line).toHaveTextContent('3 guests')
     expect(line).toHaveTextContent('Portuguese · Portugal')
     expect(line).not.toHaveTextContent('Lisbon time')
-    expect(line.textContent?.indexOf('Airbnb')).toBeLessThan(line.textContent?.indexOf('HMTEST1234') ?? -1)
+    expect(airbnb.compareDocumentPosition(within(line).getByText('HMTEST1234')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('keeps to the essentials alone when nothing extra is chosen', async () => {
@@ -125,7 +128,7 @@ describe('the thread header', () => {
 })
 
 describe('the channel label in the list', () => {
-  it('is dark red for Airbnb, neutral for the rest, and bright red stays for what is urgent', async () => {
+  it('shows Airbnb as its mark in a dark red circle, the rest by name, and bright red stays for what is urgent', async () => {
     renderInbox({
       rows: [
         conversation({ property: PROPERTY, channel: 'hostex', source_channel: 'airbnb' }),
@@ -140,9 +143,12 @@ describe('the channel label in the list', () => {
 
     await bookingLine()
     const list = document.querySelector('.inbox__list') as HTMLElement
-    const airbnb = within(list).getByText('Airbnb')
-    expect(airbnb).toHaveClass('chip--wine')
+    const airbnb = within(list).getByRole('img', { name: 'Airbnb' })
+    expect(airbnb).toHaveClass('channel-badge--airbnb')
     expect(airbnb).not.toHaveClass('chip--rose')
+    // The word is gone from the badge; the mark and its label stand for it.
+    expect(within(list).queryByText('Airbnb')).toBeNull()
+    expect(airbnb.querySelector('svg')).not.toBeNull()
     expect(within(list).getByText('Direct booking')).toHaveClass('chip--slate')
     expect(within(list).getByText('Needs help')).toHaveClass('chip--rose')
   })

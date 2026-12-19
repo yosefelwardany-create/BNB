@@ -32,11 +32,14 @@ enum TaskStatus: string
     public function allowedTransitions(): array
     {
         return match ($this) {
-            self::Pending => [self::Assigned, self::InProgress, self::Cancelled],
+            // Work nobody is on yet can still be blocked (waiting for a part,
+            // for the owner's yes), and go back to the queue once it is not:
+            // the Operations board moves cards between To do and Blocked.
+            self::Pending => [self::Assigned, self::InProgress, self::Blocked, self::Cancelled],
             self::Assigned => [self::Accepted, self::InProgress, self::Blocked, self::Pending, self::Cancelled],
             self::Accepted => [self::InProgress, self::Blocked, self::Assigned, self::Cancelled],
             self::InProgress => [self::Completed, self::Blocked, self::Cancelled],
-            self::Blocked => [self::InProgress, self::Assigned, self::Cancelled],
+            self::Blocked => [self::InProgress, self::Assigned, self::Pending, self::Cancelled],
 
             // A completed task keeps its completion history; correcting one
             // means recording a new task, not reopening this one.

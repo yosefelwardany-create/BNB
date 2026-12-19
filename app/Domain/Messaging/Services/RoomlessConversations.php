@@ -8,6 +8,9 @@ use App\Domain\Channels\Services\ChannelMessageImporter;
 use App\Domain\Listings\Models\Listing;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Notifications\Services\Notifier;
+use App\Domain\Users\Models\User;
+use App\Domain\Users\Services\AccessControl;
+use App\Domain\WhatsApp\Support\WhatsApp;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -52,7 +55,7 @@ class RoomlessConversations
             title: sprintf('A guest at %s needs a reply, and its room chosen', $property?->name ?? 'a property'),
             body: 'Habitat could not tell which room this conversation is about, so the bot has not answered it.',
             subject: $conversation,
-            url: '/inbox?conversation='.$conversation->getKey(),
+            url: WhatsApp::conversationUrl($conversation),
             priority: 'high',
             icon: 'help-circle',
             data: [
@@ -72,10 +75,22 @@ class RoomlessConversations
     {
         $listing = Listing::query()->whereKey($listingId)->first();
 
-        if ($listing === null || $listing->property_id !== $conversation->property_id) {
+        // A WhatsApp sender that matched no booking and no default property
+        // is on no property yet: any room the person may reach can be chosen,
+        // and its property comes with it.
+        $anyRoom = $conversation->property_id === null && $conversation->channel === WhatsApp::CHANNEL;
+        $user = auth()->user();
+        $restricted = $anyRoom && $user instanceof User ? app(AccessControl::class)->restrictedPropertyIds($user) : null;
+
+        if ($listing === null || (! $anyRoom && $listing->property_id !== $conversation->property_id)
+            || ($restricted !== null && ! in_array($listing->property_id, $restricted, true))) {
             throw ValidationException::withMessages([
                 'listing_id' => 'Choose one of this property\'s rooms.',
             ]);
+        }
+
+        if ($anyRoom) {
+            $conversation->forceFill(['property_id' => $listing->property_id])->save();
         }
 
         ChannelMessageImporter::placeOnRoom($conversation, (string) $listing->getKey());

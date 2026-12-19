@@ -88,6 +88,10 @@ export const NEW_FEATURES = {
   'learning-revise': { label: 'Putting a turned-down learning right', since: '2026-12-15' },
   'agent-sent-messages': { label: 'Messages each agent sent, day by day', since: '2026-12-15' },
   'agent-toggle-picker': { label: 'Picking agents with toggle buttons', since: '2026-12-15' },
+  // Round 11: WhatsApp conversations in their own inbox
+  'whatsapp-inbox': { label: 'The WhatsApp Inbox', since: '2026-12-18' },
+  // Round 11: the pricing bot on the Pricing page
+  'pricing-bot': { label: 'The pricing bot', since: '2026-12-18' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

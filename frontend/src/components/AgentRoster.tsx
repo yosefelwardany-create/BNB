@@ -29,6 +29,7 @@ import {
 } from '@/lib/agentHub'
 import { formatCompact } from '@/lib/datetime'
 import { NewBadge } from '@/components/NewBadge'
+import { ToggleButtons } from '@/components/ToggleButtons'
 
 /**
  * Every agent, as a row of characters.
@@ -147,22 +148,20 @@ export function AgentRoster({
             <strong>{chosen.length}</strong> selected
           </span>
           <NewBadge feature="agent-bulk-more" />
-          <label className="sr-only" htmlFor={settingId}>
-            Setting to change
-          </label>
-          <select
-            id={settingId}
-            className="agent-bulk__setting"
-            value={current?.key ?? setting}
-            aria-describedby={allowed ? undefined : whyId}
-            onChange={(event) => setSetting(event.target.value as AgentSwitchKey)}
-          >
-            {options.map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          {/* Every setting in view as a button, the one being changed lit. */}
+          <div className="agent-bulk__settings">
+            <span id={settingId} className="agent-bulk__label">
+              Setting to change
+            </span>
+            <ToggleButtons
+              tone="chrome"
+              labelledBy={settingId}
+              describedBy={!allowed && current?.why_not != null ? whyId : undefined}
+              value={current?.key ?? setting}
+              options={options.map((option) => ({ value: option.key, label: option.label }))}
+              onChange={setSetting}
+            />
+          </div>
           <div className="row wrap">
             {current?.kind === 'mode' ? (
               (current.modes ?? []).map((mode) => (

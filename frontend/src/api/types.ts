@@ -696,6 +696,67 @@ export interface Conversation {
   attachments_support?: AttachmentsSupport
   /** List rows in the "Needs attention" queue only: why each is there. */
   attention_reasons?: AttentionReason[]
+  /** Round 11: a WhatsApp thread's number and 24-hour window; null on every other channel. */
+  whatsapp?: ConversationWhatsApp | null
+}
+
+// Round 11: the WhatsApp Inbox (routes/api.php, /whatsapp/*).
+
+/**
+ * A WhatsApp conversation's guest and the 24-hour customer service window:
+ * free text may go only until 24 hours after the guest's latest message,
+ * approved templates at any time. `window_closes_at` is null before the guest
+ * has written at all.
+ */
+export interface ConversationWhatsApp {
+  /** E.164, such as "+905551234567". */
+  phone: string
+  /** The name the guest set in WhatsApp. */
+  profile_name: string | null
+  window_open: boolean
+  window_closes_at: string | null
+}
+
+/**
+ * The account's one WhatsApp Business number. Credentials never leave the
+ * server: `secrets` only says which of them are saved.
+ */
+export interface WhatsAppConnection {
+  /** An account exists and its last check passed. */
+  connected: boolean
+  status: 'not_connected' | 'connected' | 'error'
+  account_id: string | null
+  phone_number_id: string | null
+  business_account_id: string | null
+  display_phone_number: string | null
+  verified_name: string | null
+  quality_rating: string | null
+  /** Used when a sender matches no booking. */
+  default_property_id: string | null
+  /** The callback URL to paste into Meta; null until saved. */
+  webhook_url: string | null
+  webhook_verified_at: string | null
+  last_webhook_at: string | null
+  last_checked_at: string | null
+  /** A sentence for people, never a secret. */
+  last_error: string | null
+  secrets: { access_token: boolean; app_secret: boolean; verify_token: boolean }
+  /** Unread WhatsApp conversations, for the navigation's badge. */
+  unread: number
+  can_manage: boolean
+}
+
+/** An approved message template, as WhatsApp Manager has it. */
+export interface WhatsAppTemplate {
+  name: string
+  language: string
+  category: string
+  header: string | null
+  /** With {{1}}, {{2}} placeholders. */
+  body: string
+  footer: string | null
+  /** How many {{n}} placeholders the body has. */
+  parameters: number
 }
 
 /**
@@ -1050,7 +1111,8 @@ export interface HeldDraft {
   for_message_id: string | null
   /** Written by the local provider, not a model. */
   is_simulated: boolean
-  state: 'pending' | 'sending' | 'sent' | 'discarded'
+  /** `superseded`: put away because a reply went to the guest after it. */
+  state: 'pending' | 'sending' | 'sent' | 'discarded' | 'superseded'
   sent_message_id: string | null
   edited: boolean | null
   /** Sent, but only recorded: no live transport carried it. */

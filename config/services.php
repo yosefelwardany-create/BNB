@@ -121,4 +121,13 @@ return [
         'api_base' => env('STRIPE_API_BASE', 'https://api.stripe.com'),
     ],
 
+    // Meta's WhatsApp Business Platform (Cloud API), for the WhatsApp Inbox.
+    // Where it is and which version, nothing more: each organization's token,
+    // app secret and verify token are kept encrypted on its own connection.
+    'whatsapp' => [
+        'graph_url' => env('WHATSAPP_GRAPH_URL', 'https://graph.facebook.com'),
+        'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v23.0'),
+        'timeout' => (int) env('WHATSAPP_TIMEOUT', 20),
+    ],
+
 ];

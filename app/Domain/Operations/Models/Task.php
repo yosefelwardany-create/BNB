@@ -57,7 +57,32 @@ class Task extends BaseModel
         'generated_by', 'generation_key',
         'metadata', 'created_by_id',
         'issue_flagged_at', 'issue_summary', 'needs_reclean_at', 'reclean_of_id',
+        'labels',
     ];
+
+    /**
+     * The global scope that hides cards taken off the Operations board.
+     *
+     * A removed card is not cancelled and not deleted: it is hidden from every
+     * list, board and portal until somebody restores it. Code that needs it
+     * (the removed list, restoring, its history) asks for it by name.
+     */
+    public const NOT_REMOVED = 'not_removed';
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(self::NOT_REMOVED, function (Builder $query): void {
+            $query->whereNull($query->getModel()->qualifyColumn('removed_at'));
+        });
+    }
+
+    /**
+     * Tasks including those taken off the board.
+     */
+    public static function includingRemoved(): Builder
+    {
+        return static::query()->withoutGlobalScope(self::NOT_REMOVED);
+    }
 
     protected function casts(): array
     {
@@ -79,6 +104,9 @@ class Task extends BaseModel
             'is_billed' => 'boolean',
             'is_recurring_template' => 'boolean',
             'metadata' => 'array',
+            'labels' => 'array',
+            'removed_at' => 'immutable_datetime',
+            'removed_by' => 'array',
         ];
     }
 
@@ -159,6 +187,33 @@ class Task extends BaseModel
     public function recurrence(): BelongsTo
     {
         return $this->belongsTo(TaskRecurrence::class, 'recurrence_id');
+    }
+
+    /** The property agents responsible for this card on the Operations board. */
+    public function responsibleAgents(): HasMany
+    {
+        return $this->hasMany(TaskAgent::class)->orderBy('created_at');
+    }
+
+    /** What bots and people changed on this card through the board, oldest first. */
+    public function cardChanges(): HasMany
+    {
+        return $this->hasMany(TaskChange::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    /**
+     * The card's labels, always a list.
+     *
+     * @return list<string>
+     */
+    public function labelList(): array
+    {
+        return array_values(array_filter((array) ($this->labels ?? []), 'is_string'));
+    }
+
+    public function isRemoved(): bool
+    {
+        return $this->removed_at !== null;
     }
 
     // ------------------------------------------------------------------

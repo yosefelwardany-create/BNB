@@ -12,6 +12,8 @@ use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
+use App\Domain\WhatsApp\Services\WhatsAppConnections;
+use App\Domain\WhatsApp\Support\WhatsApp;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Gate;
 use Throwable;
@@ -111,7 +113,7 @@ class BotReplyDiagnosis
             return $this->blocked('no_thread', 'This conversation has no channel thread to reply into.', $guest);
         }
 
-        if ($guest->transport !== 'channel' || ($guest->metadata['logged_by_hand'] ?? false)) {
+        if ($guest->transport !== ($conversation->channel === WhatsApp::CHANNEL ? WhatsApp::TRANSPORT : 'channel') || ($guest->metadata['logged_by_hand'] ?? false)) {
             return $this->blocked('logged_by_hand', 'The guest\'s message was logged by hand here, not received from the channel.', $guest);
         }
 
@@ -157,7 +159,11 @@ class BotReplyDiagnosis
         $adapters = app(ChannelAdapterRegistry::class);
 
         try {
-            $live = $adapters->has((string) $conversation->channel) && $adapters->make($conversation->channel)->isLive();
+            // A WhatsApp thread is answered through the connected number.
+            $whatsapp = app(WhatsAppConnections::class);
+            $live = $conversation->channel === WhatsApp::CHANNEL
+                ? $whatsapp->canSend($whatsapp->forConversation($conversation))
+                : $adapters->has((string) $conversation->channel) && $adapters->make($conversation->channel)->isLive();
         } catch (Throwable) {
             $live = false;
         }

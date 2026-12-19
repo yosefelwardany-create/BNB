@@ -35,6 +35,7 @@ class PullChannelData extends Command
         $accounts = $tenancy->withoutScope(fn () => ChannelAccount::query()
             ->withoutGlobalScope('organization')
             ->where('status', ChannelAccount::STATUS_CONNECTED)
+            ->distribution()
             ->when($this->option('automatic'), fn ($query) => $query->where(fn ($q) => $q->whereIn('channel', ChannelPuller::AUTOMATIC_CHANNELS)->orWhere('last_pull_result->status', 'queued')))
             ->when($this->option('account'), fn ($query, $id) => $query->whereKey($id))
             ->get());
