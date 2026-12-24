@@ -10,6 +10,7 @@ import {
   useTheme,
   type ThemePreference,
 } from '@/lib/theme'
+import { setMotionLevel, useMotionLevel, type MotionLevel } from '@/lib/motionLevel'
 
 const THEME_OPTIONS: { value: ThemePreference; label: string; example: string }[] = [
   { value: 'light', label: 'Light', example: 'Always light' },
@@ -17,8 +18,14 @@ const THEME_OPTIONS: { value: ThemePreference; label: string; example: string }[
   { value: 'system', label: 'Match this device', example: 'Follows the system setting' },
 ]
 
+const MOTION_OPTIONS: { value: MotionLevel; label: string; example: string }[] = [
+  { value: 'full', label: 'Full', example: 'The living backdrop, the blinking mark, panels that materialise' },
+  { value: 'calm', label: 'Calm', example: 'Only the movement that tells you something happened' },
+]
+
 /**
- * Settings > Display: light or dark, and how light the dark theme is.
+ * Settings > Display: light or dark, how light the dark theme is, and how
+ * much the interface moves.
  *
  * Both are kept in this browser, the way the theme switch in the top bar
  * always was, and take effect as they are changed: there is nothing to save,
@@ -30,6 +37,7 @@ export function AppearancePanel() {
   const id = useId()
   const { theme, preference } = useTheme()
   const lift = useDarkLift()
+  const motion = useMotionLevel()
 
   return (
     <section className="card mb-3">
@@ -93,6 +101,30 @@ export function AppearancePanel() {
             Kept in this browser.
           </p>
         </div>
+
+        <fieldset className="field choice-cards" aria-describedby={`${id}-motion-hint`}>
+          <legend className="field__label">
+            Motion <NewBadge feature="motion-level" />
+          </legend>
+          {MOTION_OPTIONS.map((option) => (
+            <label key={option.value} className="small">
+              <input
+                type="radio"
+                name={`${id}-motion`}
+                value={option.value}
+                checked={motion === option.value}
+                onChange={() => setMotionLevel(option.value)}
+              />
+              <span>
+                <strong>{option.label}</strong>
+                <span className="muted block">{option.example}</span>
+              </span>
+            </label>
+          ))}
+          <p id={`${id}-motion-hint`} className="field__hint">
+            Kept in this browser. If this device is set to reduce motion, everything stays still whichever you pick.
+          </p>
+        </fieldset>
       </div>
     </section>
   )

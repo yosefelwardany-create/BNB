@@ -40,6 +40,13 @@
 
   --paper: #fcfcfc;
 
+  /* The logo's own colours (docs/brand/): the mark is drawn in these, not in
+     the interface's lime, so it matches the logo pack exactly. */
+  --mark-cream: #eef0e4;
+  --mark-lime: #d4e157;
+  --mark-ink: #11160f;
+  --mark-olive: #6f8f22;
+
   /* The platform console's warning colour, on its dark chrome. */
   --console-rose: #ff8a9a;
   --console-rose-soft: #ffb3bd;
@@ -92,8 +99,8 @@
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --bg: #f5f6ee;
-  --bg-subtle: #eef0e3;
+  --bg: #eef1e6;
+  --bg-subtle: #e8ecdd;
   --bg-raised: #ffffff;
   --surface: #ffffff;
   --surface-2: #f7f8f1;
@@ -159,8 +166,10 @@
   --dark-lift: 4%;
   --_text-lift: calc(var(--dark-lift) * 2.5);
 
-  --bg: color-mix(in srgb, var(--forest-950), #fff var(--dark-lift));
-  --bg-subtle: color-mix(in srgb, #10150e, #fff var(--dark-lift));
+  /* Deeper than the surfaces, so panels float over a night sky rather than
+     sit on a grey floor; the glow of the backdrop reads against it. */
+  --bg: color-mix(in srgb, #0a0e09, #fff var(--dark-lift));
+  --bg-subtle: color-mix(in srgb, #0d120c, #fff var(--dark-lift));
   --bg-raised: color-mix(in srgb, var(--forest-900), #fff var(--dark-lift));
   --surface: color-mix(in srgb, var(--forest-900), #fff var(--dark-lift));
   --surface-2: color-mix(in srgb, var(--forest-850), #fff var(--dark-lift));
@@ -208,4 +217,84 @@
   --shadow-accent: 0 10px 30px -10px rgb(201 214 75 / 45%);
 
   --grid-line: rgb(208 223 115 / 5%);
+}
+
+/* ---------------------------------------------------------------------------
+ * Habitat's interface, from the future.
+ *
+ * The same forest and lime, used as light rather than paint: panels are glass
+ * with a luminous edge that catches the light at its top-left corner, the
+ * active thing glows, and a slow aurora of the brand's own greens moves behind
+ * everything. These are the values; future/*.css is where they are applied.
+ * ------------------------------------------------------------------------- */
+
+:root {
+  /* A real spring for things that land (a card, a dialog, a pill gliding to
+     its link): it overshoots a little and settles. Browsers without linear()
+     ignore it and use the cubic spring above. */
+  --ease-spring-soft: linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%,
+    0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 85.9%, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-5: 760ms;
+
+  /* The gap that floats the dock and the command bar off the window's edge. */
+  --dock-gap: 12px;
+  --radius-dock: 24px;
+
+  --hud: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  /* The brand's light, for glows and beams. */
+  --lime-glow: rgb(201 214 75 / 55%);
+  --lime-glow-soft: rgb(201 214 75 / 22%);
+
+  /* The dock is forest glass in both themes, the way the website's chrome is
+     forest: the brand's own surface, floating over whichever theme is on. */
+  --dock-bg: rgb(22 29 20 / 82%);
+  --dock-edge: linear-gradient(160deg, rgb(208 223 115 / 42%), rgb(208 223 115 / 6%) 28%,
+    rgb(255 255 255 / 3%) 70%, rgb(208 223 115 / 18%));
+}
+
+:root,
+:root[data-theme='light'] {
+  /* The dock over daylight: nearly solid forest, or the light mist behind
+     turns it olive. */
+  --dock-bg: rgb(24 32 22 / 96%);
+
+  /* Frosted daylight: white glass over a pale lime mist. */
+  --glass-card: rgb(255 255 255 / 80%);
+  --glass-card-strong: rgb(255 255 255 / 92%);
+  --glass-bar: rgb(255 255 255 / 66%);
+  --edge: linear-gradient(150deg, rgb(255 255 255 / 95%), rgb(201 214 75 / 26%) 22%,
+    rgb(30 39 27 / 7%) 55%, rgb(201 214 75 / 20%));
+  --edge-hover: linear-gradient(150deg, rgb(255 255 255 / 100%), rgb(179 193 58 / 65%) 25%,
+    rgb(30 39 27 / 10%) 60%, rgb(179 193 58 / 45%));
+  --edge-quiet: linear-gradient(150deg, rgb(255 255 255 / 80%), rgb(30 39 27 / 8%) 40%, rgb(30 39 27 / 6%));
+  --glow: 0 0 0 1px rgb(179 193 58 / 30%), 0 12px 34px -12px rgb(107 122 22 / 45%);
+  --card-lift: 0 1px 1px rgb(30 39 27 / 4%), 0 16px 40px -18px rgb(44 60 20 / 28%);
+  --hud-ink: var(--lime-800);
+  --aurora-a: rgb(201 214 75 / 34%);
+  --aurora-b: rgb(120 160 60 / 20%);
+  --aurora-c: rgb(238 243 200 / 85%);
+  --horizon-line: rgb(86 101 15 / 13%);
+  --grain-opacity: 0.035;
+}
+
+:root[data-theme='dark'] {
+  /* Night glass: deep forest, a little see-through, lit from its top edge. */
+  --glass-card: color-mix(in srgb, rgb(24 32 22 / 78%), rgb(255 255 255 / 78%) var(--dark-lift));
+  --glass-card-strong: color-mix(in srgb, rgb(24 32 22 / 94%), rgb(255 255 255 / 94%) var(--dark-lift));
+  --glass-bar: color-mix(in srgb, rgb(18 24 16 / 70%), rgb(255 255 255 / 70%) var(--dark-lift));
+  --edge: linear-gradient(150deg, rgb(208 223 115 / 34%), rgb(208 223 115 / 8%) 24%,
+    rgb(255 255 255 / 4%) 60%, rgb(208 223 115 / 14%));
+  --edge-hover: linear-gradient(150deg, rgb(208 223 115 / 70%), rgb(208 223 115 / 18%) 30%,
+    rgb(255 255 255 / 6%) 62%, rgb(208 223 115 / 40%));
+  --edge-quiet: linear-gradient(150deg, rgb(208 223 115 / 18%), rgb(255 255 255 / 4%) 40%, rgb(255 255 255 / 3%));
+  --glow: 0 0 0 1px rgb(201 214 75 / 30%), 0 0 32px -6px rgb(201 214 75 / 40%);
+  --card-lift: 0 1px 0 rgb(255 255 255 / 3%) inset, 0 24px 48px -24px rgb(0 0 0 / 80%);
+  --hud-ink: var(--lime-400);
+  --aurora-a: rgb(201 214 75 / 16%);
+  --aurora-b: rgb(68 88 12 / 42%);
+  --aurora-c: rgb(95 211 154 / 9%);
+  --horizon-line: rgb(208 223 115 / 9%);
+  --grain-opacity: 0.05;
 }

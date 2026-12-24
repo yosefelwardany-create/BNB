@@ -34,7 +34,7 @@ import {
 import { useAuth } from '@/lib/auth'
 import { WhatsNew } from '@/components/WhatsNew'
 import { openWhatsNew } from '@/lib/whatsNew'
-import { toggleTheme } from '@/lib/theme'
+import { switchTheme } from '@/lib/themeSwitch'
 import { toast } from '@/lib/toast'
 import { AccountSelector } from '@/components/AccountSelector'
 import { ViewSwitch } from '@/components/ViewSwitch'
@@ -291,7 +291,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       group: 'Interface',
       icon: Moon,
       keywords: 'dark mode light mode appearance',
-      run: toggleTheme,
+      run: () => switchTheme(),
     },
     {
       id: 'whats-new',

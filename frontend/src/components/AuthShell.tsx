@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import { BrandMark } from '@/components/BrandMark'
+import { BrandLockup } from '@/components/BrandMark'
+import { FutureBackdrop } from '@/components/FutureBackdrop'
 import { ThemeToggle } from '@/components/ThemeToggle'
 
 /**
@@ -26,6 +27,7 @@ export function AuthShell({
 }) {
   return (
     <div className="login login--single">
+      <FutureBackdrop />
       <main className="login__form-side">
         <div className="login__toolbar">
           <ThemeToggle />
@@ -33,8 +35,7 @@ export function AuthShell({
 
         <div className="login__card">
           <Link to="/login" className="login__brand-top" aria-label="Habitat">
-            <BrandMark size={26} />
-            <span className="login__wordmark">Habitat</span>
+            <BrandLockup mark={36} word={22} />
           </Link>
 
           {badge !== undefined && (

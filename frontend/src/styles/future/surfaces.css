@@ -1,0 +1,192 @@
+/*
+ * Surfaces, from the future: the decoration the shared components gain on top
+ * of their glass and light (components.css). Corner brackets on the figures,
+ * a tilt towards the pointer, rows that light up from their edge, an empty
+ * state that hovers like a hologram.
+ */
+
+/* ---------- Corner brackets ----------
+   The figures that matter at a glance are framed like readouts on an
+   instrument: four short brackets just inside the corners, drawn as extra
+   background layers so they cost no element. */
+.grid--stats > .card,
+.tile {
+  --_bracket: color-mix(in srgb, var(--lime-500) 75%, transparent);
+  --_b: 10px;
+  --_t: 1.5px;
+  --_o: 8px;
+}
+/* The two right-hand corners, clear of the icon and the text on the left. */
+.grid--stats > .card,
+.tile {
+  background:
+    linear-gradient(var(--_bracket), var(--_bracket)) right var(--_o) top var(--_o) / var(--_b) var(--_t) no-repeat padding-box,
+    linear-gradient(var(--_bracket), var(--_bracket)) right var(--_o) top var(--_o) / var(--_t) var(--_b) no-repeat padding-box,
+    linear-gradient(var(--_bracket), var(--_bracket)) right var(--_o) bottom var(--_o) / var(--_b) var(--_t) no-repeat padding-box,
+    linear-gradient(var(--_bracket), var(--_bracket)) right var(--_o) bottom var(--_o) / var(--_t) var(--_b) no-repeat padding-box,
+    linear-gradient(var(--glass-card), var(--glass-card)) padding-box,
+    var(--edge) border-box;
+  border: 1px solid transparent;
+}
+
+/* ---------- Tilt ----------
+   Figures lean a few degrees towards the pointer (lib/interactions sets the
+   angles), and lift. */
+.grid--stats > .card:hover,
+.tile:hover {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px);
+  transition: transform 140ms linear, box-shadow var(--dur-3) var(--ease-out);
+  box-shadow: var(--card-lift), var(--glow);
+}
+
+/* ---------- Dashboard tiles ---------- */
+
+.tile { box-shadow: var(--card-lift); }
+.tile__value {
+  text-shadow: 0 0 20px var(--lime-glow-soft);
+}
+.tile__icon {
+  box-shadow: inset 0 0 0 1px var(--accent-soft), 0 0 12px -4px var(--lime-glow);
+}
+.tile--urgent {
+  --_bracket: color-mix(in srgb, var(--amber) 80%, transparent);
+  box-shadow: var(--card-lift), 0 0 0 1px color-mix(in srgb, var(--amber) 30%, transparent), 0 0 28px -10px color-mix(in srgb, var(--amber) 70%, transparent);
+}
+.tile--calm { --_bracket: color-mix(in srgb, var(--text-faint) 35%, transparent); }
+
+.place {
+  background: linear-gradient(var(--glass-card), var(--glass-card)) padding-box, var(--edge) border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--card-lift);
+}
+.place__time {
+  text-shadow: 0 0 18px var(--lime-glow-soft);
+}
+
+/* ---------- The dashboard's hero ---------- */
+
+.hero {
+  border: 1px solid transparent;
+  background:
+    radial-gradient(70% 150% at 100% 0%, rgb(68 88 12 / 80%), transparent 60%) padding-box,
+    radial-gradient(60% 130% at 0% 100%, rgb(52 76 12 / 55%), transparent 70%) padding-box,
+    linear-gradient(var(--forest-950), var(--forest-950)) padding-box,
+    var(--dock-edge) border-box;
+  box-shadow: 0 30px 60px -30px rgb(6 9 5 / 70%), 0 0 60px -30px var(--lime-glow);
+}
+/* A grid of light receding behind the greeting. */
+.hero::after {
+  background-image:
+    linear-gradient(rgb(208 223 115 / 9%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(208 223 115 / 9%) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(120% 120% at 100% 0%, #000, transparent 70%);
+}
+/* And a scan of light that crosses it now and then. */
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(100deg, transparent 40%, rgb(208 223 115 / 10%) 50%, transparent 60%);
+  background-size: 300% 100%;
+  animation: hero-scan 9s var(--ease-in-out) infinite;
+}
+@keyframes hero-scan {
+  0%, 55% { background-position: 120% 0; }
+  100% { background-position: -20% 0; }
+}
+.hero h1 {
+  background: linear-gradient(100deg, var(--paper) 30%, var(--lime-300) 65%, var(--paper) 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: title-sheen 1.8s var(--ease-out-expo) both 200ms;
+}
+.hero__eyebrow {
+  font-family: var(--hud);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  box-shadow: 0 0 18px -4px var(--lime-glow);
+}
+.hero__action {
+  background: rgb(255 255 255 / 5%);
+  border-color: rgb(208 223 115 / 20%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.hero__action:hover { box-shadow: 0 0 24px -6px var(--lime-glow); }
+
+/* ---------- Tables ---------- */
+
+table.data th {
+  font-family: var(--hud);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--text-faint);
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--border) 70%, transparent);
+}
+table.data td { border-bottom-color: color-mix(in srgb, var(--border) 60%, transparent); }
+/* A row lights up from its left edge, a beam rather than a fill. */
+table.data tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--lime-500), inset 14px 0 18px -14px var(--lime-glow); }
+
+/* ---------- Toasts ---------- */
+
+.toast {
+  border: 1px solid transparent;
+  background:
+    radial-gradient(240px 120px at 0% 0%, rgb(201 214 75 / 16%), transparent 70%) padding-box,
+    linear-gradient(rgb(20 27 18 / 92%), rgb(20 27 18 / 92%)) padding-box,
+    var(--dock-edge) border-box;
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  box-shadow: var(--shadow-lg), 0 0 40px -16px var(--lime-glow);
+}
+
+/* ---------- Empty states: a small hologram ---------- */
+
+.empty::before {
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px var(--accent-soft),
+    0 0 0 8px color-mix(in srgb, var(--accent-subtle) 60%, transparent),
+    0 0 40px -6px var(--lime-glow);
+}
+.empty::after {
+  content: '';
+  position: absolute;
+  width: 92px;
+  height: 14px;
+  margin-top: 80px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--lime-glow), transparent);
+  opacity: 0.5;
+  animation: shadow-breathe 5s var(--ease-in-out) infinite;
+}
+.empty { position: relative; }
+.empty:has(.spinner)::after, .empty:has(.skeleton)::after { display: none; }
+@keyframes shadow-breathe {
+  0%, 100% { transform: scaleX(1); opacity: 0.5; }
+  50% { transform: scaleX(0.75); opacity: 0.25; }
+}
+
+/* ---------- Skeletons shimmer with the brand's light ---------- */
+
+.skeleton {
+  background:
+    linear-gradient(90deg, transparent, rgb(201 214 75 / 26%), transparent) 0 0 / 40% 100% no-repeat,
+    var(--surface-3);
+}
+:root[data-theme='dark'] .skeleton {
+  background:
+    linear-gradient(90deg, transparent, rgb(208 223 115 / 14%), transparent) 0 0 / 40% 100% no-repeat,
+    var(--surface-3);
+}
+
+/* ---------- Scrollbars ---------- */
+
+::-webkit-scrollbar-thumb:hover { background-color: var(--lime-600); }
+.choice-cards > .field__hint { grid-column: 1 / -1; margin: 2px 0 0; }

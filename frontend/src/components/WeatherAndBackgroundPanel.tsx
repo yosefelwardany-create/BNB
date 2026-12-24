@@ -73,8 +73,9 @@ export function WeatherAndBackgroundPanel() {
               Background animation <NewBadge feature="ambient-background" />
             </span>
             <span className="small faint">
-              A faint living background behind the workspace: drifting leaves by day, fireflies at night. It
-              stays behind everything you read and costs next to nothing. Off shows the plain background.
+              A faint living background behind the workspace: a slow aurora and a grid of light, with drifting
+              leaves by day and fireflies at night. It stays behind everything you read and costs next to
+              nothing. Off keeps the backdrop still and drops the leaves and fireflies.
             </span>
           </span>
           <input

@@ -136,3 +136,19 @@ describe('the folded sidebar', () => {
     expect(screen.getByRole('link', { name: 'Reports' })).toBeInTheDocument()
   })
 })
+
+describe('the page header', () => {
+  it('is labelled with the section of the menu its page belongs to', async () => {
+    stubApi({ 'GET auth/me': { body: session({ permissions: ['*'] }) } })
+    renderWithProviders(
+      <AppLayout>
+        <p>content</p>
+      </AppLayout>,
+      { route: '/reservations' },
+    )
+    await screen.findByText('Demo Hospitality Group', { selector: 'strong' })
+
+    const page = screen.getByText('content').closest('.page') as HTMLElement
+    expect(page.style.getPropertyValue('--section-label')).toBe('"Operate"')
+  })
+})

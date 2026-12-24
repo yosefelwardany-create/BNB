@@ -14,7 +14,9 @@ import {
 } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { useAuth } from '@/lib/auth'
-import { BrandMark } from '@/components/BrandMark'
+import { BrandLockup } from '@/components/BrandMark'
+import { OrbitCore } from '@/components/OrbitCore'
+import { FutureBackdrop } from '@/components/FutureBackdrop'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { prefersReducedMotion } from '@/lib/interactions'
 
@@ -83,6 +85,7 @@ export function LoginPage() {
 
   return (
     <div className="login">
+      <FutureBackdrop />
       <BrandPanel />
 
       <main className="login__form-side">
@@ -270,12 +273,15 @@ function BrandPanel() {
     <aside className="login__brand" ref={panel} onPointerMove={onPointerMove} aria-label="About Habitat">
       <div className="login__orb login__orb--one" aria-hidden="true" />
       <div className="login__orb login__orb--two" aria-hidden="true" />
-      <Canopy />
+      <div className="login__horizon" aria-hidden="true">
+        <div className="login__grid" />
+      </div>
 
       <div className="login__brand-top">
-        <BrandMark size={22} />
-        <span className="login__wordmark">Habitat</span>
+        <BrandLockup mark={38} word={24} />
       </div>
+
+      <OrbitCore className="login__stage" live />
 
       <div className="login__pitch">
         <h2 className="login__headline">
@@ -305,54 +311,5 @@ function BrandPanel() {
         </ul>
       </div>
     </aside>
-  )
-}
-
-function Canopy() {
-  const leaves = [
-    { x: 70, y: -4, r: -28, s: 1.5, d: 0 },
-    { x: 96, y: 26, r: 34, s: 1.1, d: 1.2 },
-    { x: 94, y: 62, r: -12, s: 1.5, d: 0.6 },
-    { x: 84, y: 98, r: 58, s: 1.3, d: 2 },
-    { x: 104, y: 86, r: 140, s: 1.1, d: 1.6 },
-  ]
-
-  return (
-    <div className="login__canopy" aria-hidden="true">
-      {leaves.map((leaf, index) => (
-        <svg
-          key={index}
-          className="login__leaf"
-          viewBox="0 0 120 120"
-          style={
-            {
-              left: `${leaf.x}%`,
-              top: `${leaf.y}%`,
-              '--r': `${leaf.r}deg`,
-              '--s': leaf.s,
-              '--d': `${leaf.d}s`,
-              '--depth': index + 1,
-            } as React.CSSProperties
-          }
-        >
-          <defs>
-            <linearGradient id={`leaf-${index}`} x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stopColor="#344c0c" />
-              <stop offset="0.6" stopColor="#586440" />
-              <stop offset="1" stopColor="#c9d64b" stopOpacity="0.85" />
-            </linearGradient>
-          </defs>
-          <path d="M10 110C10 55 45 15 112 8c-6 62-44 100-102 102Z" fill={`url(#leaf-${index})`} />
-          <path d="M10 110 96 24" stroke="#1e271b" strokeOpacity="0.45" strokeWidth="2" fill="none" />
-          <path
-            d="M34 86 30 60M52 68l-2-26M70 50l-1-20M34 86l26-2M52 68l24-3M70 50l20-2"
-            stroke="#1e271b"
-            strokeOpacity="0.3"
-            strokeWidth="1.4"
-            fill="none"
-          />
-        </svg>
-      ))}
-    </div>
   )
 }

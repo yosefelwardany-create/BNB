@@ -138,4 +138,20 @@ describe('the Display setting', () => {
     expect(api.callsTo('PATCH', 'auth/profile')).toHaveLength(0)
     setThemePreference('light')
   })
+
+  it('lets this device choose how much the interface moves, kept in this browser', async () => {
+    const api = renderDisplay()
+
+    const full = await screen.findByRole('radio', { name: /^Full/ })
+    expect(full).toBeChecked()
+
+    await userEvent.click(screen.getByRole('radio', { name: /^Calm/ }))
+    expect(document.documentElement.dataset.motion).toBe('calm')
+    expect(localStorage.getItem('habitat.motion')).toBe('calm')
+
+    await userEvent.click(full)
+    expect(document.documentElement.dataset.motion).toBe('full')
+    expect(localStorage.getItem('habitat.motion')).toBeNull()
+    expect(api.callsTo('PATCH', 'auth/profile')).toHaveLength(0)
+  })
 })

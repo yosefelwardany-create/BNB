@@ -21,26 +21,11 @@
   contain: strict;
 }
 
-/* A morning in the woods: the shell's own lime glow, patches of sunlight
-   through the canopy, and a green tint that gathers towards the bottom of
-   the page. Painted once: none of this moves. */
-.ambient--light {
-  background:
-    radial-gradient(1200px 500px at 110% -10%, var(--accent-soft), transparent 60%),
-    radial-gradient(380px 300px at 30% 30%, rgb(238 243 200 / 55%), transparent 70%),
-    radial-gradient(460px 340px at 78% 62%, rgb(238 243 200 / 45%), transparent 70%),
-    radial-gradient(900px 520px at -8% 108%, rgb(107 122 22 / 9%), transparent 65%),
-    linear-gradient(180deg, transparent 45%, rgb(179 193 58 / 7%)),
-    var(--bg);
-}
+/* The sky itself (the aurora, the light and the theme's background) is the
+   backdrop's (future/backdrop.css); this layer only adds what lives in it. */
+.ambient--light { background: none; }
 
-/* Night: the same glow, fainter, over a darker floor. */
-.ambient--dark {
-  background:
-    radial-gradient(1200px 500px at 110% -10%, var(--accent-soft), transparent 60%),
-    radial-gradient(1000px 420px at 40% 115%, rgb(68 88 12 / 16%), transparent 70%),
-    var(--bg);
-}
+.ambient--dark { background: none; }
 
 /* Things move only where the page is: never behind the sidebar, which hides
    them, nor the top bar, whose frosted glass would have to be redrawn. */
