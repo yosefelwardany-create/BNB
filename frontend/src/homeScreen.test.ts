@@ -68,4 +68,24 @@ describe('home-screen web app', () => {
       expect(pngSize(icon.src)).toEqual([width, height])
     }
   })
+
+  it('carries the logo pack’s mark in the tab and on the home screen', () => {
+    // The pack's mark begins with its antenna stem at 66, 16.2 (docs/brand/).
+    const stem = 'M66.00 16.20'
+    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />')
+    expect(html).not.toContain('data:image/svg+xml')
+    expect(readFileSync(resolve(root, 'public/icons/icon.svg'), 'utf8')).toContain(stem)
+    expect(readFileSync(resolve(root, 'public/icons/favicon.svg'), 'utf8')).toContain('#11160F')
+    expect(pngSize('icons/favicon-16.png')).toEqual([16, 16])
+    expect(pngSize('icons/favicon-32.png')).toEqual([32, 32])
+  })
+
+  it('gives iOS and Android a full-bleed square to round themselves', () => {
+    // A transparent corner on iOS turns black; the square ones must be opaque.
+    for (const path of ['icons/apple-touch-icon.png', 'icons/icon-maskable-512.png']) {
+      const bytes = readFileSync(resolve(root, 'public', path))
+      // Colour type 2 is RGB, with no alpha channel to leave a corner clear.
+      expect(bytes[25], path).toBe(2)
+    }
+  })
 })
