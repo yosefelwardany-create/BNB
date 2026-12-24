@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { OrbitCore } from '@/components/OrbitCore'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { dashboardSummaryQuery } from '@/api/dashboard'
@@ -299,7 +300,7 @@ function Hero({
 
   return (
     <section className="hero hero--compact">
-      <div className="hero__leaves" aria-hidden="true" />
+      <OrbitCore className="hero__orbit" />
       <div className="hero__text">
         <div className="hero__eyebrow">
           {formatDate(today)} · {timezone}

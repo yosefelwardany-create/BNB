@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth'
 import { useTurnoversOnly } from '@/lib/turnoversOnly'
 import { useClientView } from '@/lib/clientView'
 import { AppLayout } from '@/components/AppLayout'
-import { BrandMark } from '@/components/BrandMark'
+import { BrandMark, BrandWordmark } from '@/components/BrandMark'
 import { OwnerLayout } from '@/components/OwnerLayout'
 import {
   AcceptInvitationPage,
@@ -60,8 +60,11 @@ function Splash() {
   return (
     <div className="auth">
       <div className="splash">
-        <BrandMark size={26} />
-        <span className="splash__word">Habitat</span>
+        <BrandMark size={64} />
+        <span className="splash__word">
+          <BrandWordmark height={26} />
+          <span className="sr-only">Habitat</span>
+        </span>
         <span className="muted small">Loading…</span>
       </div>
     </div>

@@ -1,0 +1,348 @@
+/*
+ * The shell, floating: the navigation is a dock of forest glass held off the
+ * window's edge, and the top bar is a glass command bar above the page. Both
+ * catch the light along their top-left edge. On a phone the dock is a drawer
+ * and the bar runs edge to edge, where every pixel is the conversation's.
+ */
+
+/* The sky is the backdrop's; nothing in front of it paints over it. */
+body,
+.shell { background: transparent; }
+
+/* ---------- The dock ---------- */
+
+.sidebar {
+  background:
+    radial-gradient(420px 260px at 0% 0%, rgb(201 214 75 / 16%), transparent 70%) padding-box,
+    radial-gradient(360px 320px at 100% 100%, rgb(68 88 12 / 42%), transparent 70%) padding-box,
+    linear-gradient(var(--dock-bg), var(--dock-bg)) padding-box,
+    var(--dock-edge) border-box;
+  border: 1px solid transparent;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 6%),
+    0 30px 60px -28px rgb(6 9 5 / 70%);
+}
+
+@media (min-width: 881px) {
+  .sidebar {
+    top: var(--dock-gap);
+    height: calc(100vh - var(--dock-gap) * 2);
+    height: calc(100dvh - var(--dock-gap) * 2);
+    margin: var(--dock-gap) 0 var(--dock-gap) var(--dock-gap);
+    border-radius: var(--radius-dock);
+  }
+}
+
+@property --_spin {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes ring-spin {
+  to { --_spin: 360deg; }
+}
+
+.sidebar__brand-text {
+  text-shadow: 0 0 18px rgb(208 223 115 / 30%);
+}
+
+/* Section names read like the labels on an instrument: small capitals in a
+   monospace, with a hairline running off to the edge. */
+.sidebar .sidebar__section,
+.sidebar .sidebar__section--toggle {
+  font-family: var(--hud);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--chrome-muted);
+}
+.sidebar .sidebar__section--toggle { padding: 16px 12px 7px; gap: 6px; }
+.sidebar .sidebar__section--toggle::after,
+.sidebar .sidebar__pinned > .sidebar__section::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  margin-left: 6px;
+  background: linear-gradient(90deg, rgb(208 223 115 / 28%), transparent);
+}
+.sidebar .sidebar__pinned > .sidebar__section { display: flex; align-items: center; }
+.sidebar .sidebar__section--toggle:hover { color: var(--chrome-accent); }
+.shell--collapsed .sidebar .sidebar__section--toggle::after { display: none; }
+
+/* A link lights up from its left edge as the pointer reaches it. */
+.nav-link::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 3px;
+  background: var(--lime-400);
+  box-shadow: 0 0 10px var(--lime-glow);
+  opacity: 0;
+  transform: scaleY(0.2);
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-3) var(--ease-spring);
+}
+.nav-link:hover::before { opacity: 0.85; transform: none; }
+.nav-link--active::before { opacity: 0; }
+.nav-link:hover .nav-link__icon { filter: drop-shadow(0 0 6px rgb(208 223 115 / 70%)); }
+
+/* The active pill: lime light with a beam on the dock's inner edge. */
+.nav-link__pill {
+  background: linear-gradient(135deg, var(--lime-300), var(--lime-500) 55%, var(--lime-600));
+  box-shadow:
+    0 0 0 1px rgb(238 243 200 / 35%) inset,
+    0 10px 26px -10px rgb(201 214 75 / 90%),
+    0 0 28px -6px rgb(201 214 75 / 55%);
+}
+.nav-link__pill::before {
+  content: '';
+  position: absolute;
+  left: -13px;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--lime-300);
+  box-shadow: 0 0 12px 2px rgb(201 214 75 / 80%);
+}
+.nav-link__pill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 45%) 50%, transparent 65%);
+  background-size: 250% 100%;
+  animation: pill-sheen 5.5s var(--ease-in-out) infinite;
+}
+@keyframes pill-sheen {
+  0%, 70% { background-position: 130% 0; }
+  100% { background-position: -30% 0; }
+}
+
+.nav-link__badge {
+  box-shadow: 0 0 0 2px var(--chrome-bg), 0 0 12px rgb(255 138 154 / 60%);
+  animation: badge-breathe 2.6s var(--ease-in-out) infinite;
+}
+@keyframes badge-breathe {
+  0%, 100% { box-shadow: 0 0 0 2px var(--chrome-bg), 0 0 6px rgb(255 138 154 / 40%); }
+  50% { box-shadow: 0 0 0 2px var(--chrome-bg), 0 0 16px rgb(255 138 154 / 85%); }
+}
+
+.account-switch,
+.user-card {
+  background: linear-gradient(160deg, rgb(255 255 255 / 7%), rgb(255 255 255 / 2%));
+  border-color: rgb(208 223 115 / 14%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.sidebar__footer { border-top: 0; position: relative; }
+.sidebar__footer::before {
+  content: '';
+  position: absolute;
+  inset: 0 6px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(208 223 115 / 30%), transparent);
+}
+
+/* ---------- The command bar ---------- */
+
+.topbar {
+  background: linear-gradient(var(--glass-bar), var(--glass-bar)) padding-box, var(--edge) border-box;
+  border: 1px solid transparent;
+  border-bottom-color: transparent;
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+}
+
+@media (min-width: 881px) {
+  .topbar {
+    top: var(--dock-gap);
+    margin: var(--dock-gap) var(--dock-gap) 0 calc(var(--dock-gap) + 4px);
+    min-height: calc(var(--topbar-height) - 6px);
+    padding: 8px 10px 8px 22px;
+    border-radius: 20px;
+    box-shadow: var(--card-lift);
+  }
+
+  /*
+   * Content scrolling up past the floating bar softens into the sky instead
+   * of showing as a hard band above it: a strip of progressive blur, still
+   * on the screen, under the bar.
+   */
+  .main::before {
+    content: '';
+    position: sticky;
+    top: 0;
+    z-index: 19;
+    flex: 0 0 auto;
+    height: calc(var(--topbar-height) + var(--dock-gap) * 2);
+    margin-bottom: calc(-1 * (var(--topbar-height) + var(--dock-gap) * 2));
+    pointer-events: none;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    mask-image: linear-gradient(#000 35%, transparent);
+  }
+  .main:has(.fill-page)::before { display: none; }
+}
+
+@media (max-width: 880px) {
+  .topbar {
+    border-width: 0 0 1px;
+    border-radius: 0;
+    background: var(--glass-bar);
+    border-bottom: 1px solid var(--glass-border);
+    box-shadow: 0 10px 30px -20px rgb(0 0 0 / 35%);
+  }
+  .sidebar {
+    border-radius: 0 var(--radius-dock) var(--radius-dock) 0;
+    border-left-width: 0;
+  }
+}
+
+.topbar__page {
+  font-family: var(--hud);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+/* Search is the bar's centre of gravity: a glass capsule whose edge turns
+   into a ring of light while the pointer is on it. */
+.search-trigger {
+  position: relative;
+  isolation: isolate;
+  height: 40px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--glass-card-strong), var(--glass-card-strong)) padding-box,
+    var(--edge) border-box;
+  box-shadow: var(--shadow-xs);
+}
+/* A wide command field on a desk; on a phone it stays the icon it was. */
+@media (min-width: 881px) {
+  .search-trigger { min-width: 280px; }
+}
+.search-trigger::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(from var(--_spin), transparent 0 40%, var(--lime-500) 60%, var(--lime-300) 70%, transparent 85%);
+  mask: linear-gradient(#000, #000) content-box exclude, linear-gradient(#000, #000);
+  opacity: 0;
+  transition: opacity var(--dur-3) var(--ease-out);
+}
+.search-trigger:hover,
+.search-trigger:focus-visible {
+  border-color: transparent;
+  box-shadow: 0 0 0 4px var(--accent-soft), var(--glow);
+}
+.search-trigger:hover::before,
+.search-trigger:focus-visible::before {
+  opacity: 1;
+  animation: ring-spin 2.4s linear infinite;
+}
+.search-trigger__keys .kbd,
+.search-trigger kbd {
+  font-family: var(--hud);
+}
+
+.icon-btn {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--glass-card-strong), var(--glass-card-strong)) padding-box,
+    var(--edge-quiet) border-box;
+}
+.icon-btn:hover {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--glass-card-strong), var(--glass-card-strong)) padding-box,
+    var(--edge-hover) border-box;
+  box-shadow: 0 0 0 4px var(--accent-soft), var(--glow);
+}
+
+.view-switch {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--glass-card-strong), var(--glass-card-strong)) padding-box,
+    var(--edge-quiet) border-box;
+}
+
+/* The loading thread, as a beam. */
+.top-progress { height: 2px; }
+.top-progress__bar { box-shadow: 0 0 14px 2px var(--lime-500), 0 0 4px var(--lime-300); }
+
+/* ---------- The bell's panel ---------- */
+
+.bell__panel {
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background: linear-gradient(var(--glass-card-strong), var(--glass-card-strong)) padding-box, var(--edge) border-box;
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: var(--shadow-lg), var(--glow);
+  transform-origin: top right;
+  animation: materialize 360ms var(--ease-spring-soft) both;
+}
+.bell__item { transition: background-color var(--dur-2) var(--ease-out); }
+.bell__item:hover { background: var(--accent-subtle); }
+
+/* ---------- The page frame ---------- */
+
+/* The section a page belongs to, above its title, like a label on a panel. */
+.page-header::before {
+  content: var(--section-label, none);
+  order: -1;
+  flex: 0 0 100%;
+  margin-bottom: -12px;
+  font-family: var(--hud);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--hud-ink);
+  animation: hud-in var(--dur-4) var(--ease-out) both;
+}
+.page-header h1 {
+  background: linear-gradient(100deg, var(--text) 20%, var(--accent-text) 70%, var(--text) 120%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: title-sheen 1.6s var(--ease-out-expo) both 120ms;
+}
+/* A short signal line under the title, drawn in from the left. */
+.page-header > :first-child::after {
+  content: '';
+  display: block;
+  width: 64px;
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--lime-500), var(--lime-300) 60%, transparent);
+  box-shadow: 0 0 12px var(--lime-glow);
+  transform-origin: left;
+  animation: signal-in 900ms var(--ease-out-expo) both 220ms;
+}
+.page-header > :first-child:only-child::after,
+.page-header > :first-child:is(h1)::after { margin-top: 10px; }
+.fill-page .page-header::before,
+.fill-page .page-header > :first-child::after { display: none; }
+
+@keyframes hud-in {
+  from { opacity: 0; letter-spacing: 0.6em; }
+  to { opacity: 1; }
+}
+@keyframes title-sheen {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
+}
+@keyframes signal-in {
+  from { transform: scaleX(0); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}

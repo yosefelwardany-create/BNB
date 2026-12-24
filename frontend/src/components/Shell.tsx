@@ -14,7 +14,8 @@ import { useSlideBetween } from '@/lib/slide'
 import { ChevronRight, GripVertical, Menu, PanelLeftClose, Pin, Search } from 'lucide-react'
 import { arrange, moveBy, pin, unpin } from '@/lib/pinnedNav'
 import { AmbientBackground } from '@/components/AmbientBackground'
-import { BrandMark } from '@/components/BrandMark'
+import { FutureBackdrop } from '@/components/FutureBackdrop'
+import { BrandMark, BrandWordmark } from '@/components/BrandMark'
 import { NewBadge } from '@/components/NewBadge'
 import { useNewFeature, type NewFeatureKey } from '@/lib/newFeatures'
 import { CommandPalette, type Command } from '@/components/CommandPalette'
@@ -346,14 +347,16 @@ export function Shell({
 
   return (
     <div className={classes.join(' ')}>
+      <FutureBackdrop animated={ambient} />
       {ambient && <AmbientBackground />}
       <TopProgress />
 
       <nav className="sidebar" aria-label="Main">
         <div className="sidebar__brand">
-          <BrandMark />
+          <BrandMark size={34} />
           <div className="sidebar__brand-text">
-            Habitat
+            <BrandWordmark height={21} />
+            <span className="sr-only">Habitat</span>
             {brandSub !== undefined && <div className="sidebar__brand-sub">{brandSub}</div>}
           </div>
         </div>
@@ -522,7 +525,7 @@ export function Shell({
         </header>
 
         <main className="content">
-          <div className="page" key={location.pathname}>
+          <div className="page" key={location.pathname} style={sectionLabel(groups, current)}>
             {/* The page area alone waits for a screen's code to arrive. */}
             <RouteBoundary>{children}</RouteBoundary>
           </div>
@@ -628,4 +631,19 @@ function PinButton({
       <Pin size={14} aria-hidden fill={pinned ? 'currentColor' : 'none'} />
     </button>
   )
+}
+
+/**
+ * The section the current page belongs to ("Operate", "Manage"…), handed to
+ * the page as a custom property its header shows above the title. A string in
+ * CSS `content` must be quoted; anything that would end the string is dropped.
+ */
+function sectionLabel(groups: ShellNavGroup[], current: ShellNavItem | undefined): CSSProperties | undefined {
+  if (current === undefined) return undefined
+  const group = groups.find((each) => each.items.some((item) => item.to === current.to))
+  if (group === undefined) return undefined
+
+  const text = group.section.replace(/["\\\n]/g, '')
+
+  return { '--section-label': `"${text}"` } as CSSProperties
 }

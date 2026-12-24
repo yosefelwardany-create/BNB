@@ -1,0 +1,312 @@
+/*
+ * The brand, alive.
+ *
+ * The mark (components/BrandMark.tsx) is a house that is also a robot. Its
+ * parts are separate paths, so it can behave like one: the eyes blink every
+ * few seconds, the antenna's light breathes and sends out a ring of signal,
+ * and the visor glows on a dark ground.
+ *
+ * Every loop here ends where it began (eyes open, ring gone), because a
+ * system that asks for less motion plays each animation once, in a
+ * millisecond, and leaves it on its last frame (motion.css). Calm motion
+ * stops them outright (future/motion.css).
+ */
+
+/* ---------- The mark ---------- */
+
+/* Its own colours, on a light page: ink and olive. */
+.brand-mark {
+  --_mark-body: var(--mark-ink);
+  --_mark-glow: var(--mark-olive);
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  isolation: isolate;
+}
+
+/* And on dark ground (the dock, the panels, the hero, the dark theme): cream
+   and lime, with the visor lit from inside. */
+:root[data-theme='dark'] .brand-mark,
+.sidebar .brand-mark,
+.login__brand .brand-mark,
+.hero .brand-mark {
+  --_mark-body: var(--mark-cream);
+  --_mark-glow: var(--mark-lime);
+}
+
+.brand-mark svg { display: block; overflow: visible; }
+.brand-mark__body { fill: var(--_mark-body); }
+.brand-mark__ears,
+.brand-mark__antenna,
+.brand-mark__eyes { fill: var(--_mark-glow); }
+
+/* A blink: quick, and only now and then. */
+.brand-mark__eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mark-blink 6.5s var(--ease-in-out) infinite;
+}
+@keyframes mark-blink {
+  0%, 90%, 100% { transform: none; }
+  92% { transform: scaleY(0.1); }
+  94% { transform: none; }
+}
+
+/* The antenna's light breathes. */
+.brand-mark__antenna { animation: mark-led 3.2s var(--ease-in-out) infinite; }
+@keyframes mark-led {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+/* A ring of signal leaves the antenna with each breath. Positioned on the
+   ball, which sits at 68 x 8.5 on the mark's 96 grid. */
+.brand-mark::after {
+  content: '';
+  position: absolute;
+  left: 70.8%;
+  top: 8.9%;
+  width: 34%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  border: 1.5px solid var(--_mark-glow);
+  opacity: 0;
+  pointer-events: none;
+  animation: mark-signal 3.2s var(--ease-out) infinite;
+}
+@keyframes mark-signal {
+  0% { transform: scale(0.15); opacity: 0.9; }
+  70%, 100% { transform: scale(1); opacity: 0; }
+}
+
+/* The visor's glow, on dark ground only. */
+.sidebar .brand-mark::before,
+.login__brand .brand-mark::before,
+:root[data-theme='dark'] .brand-mark::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 22%;
+  right: 22%;
+  top: 44%;
+  bottom: 14%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(212 225 87 / 55%), transparent);
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+/* The head tilts when the pointer comes near, as if listening. */
+.sidebar__brand .brand-mark { transition: transform var(--dur-3) var(--ease-spring); }
+.sidebar__brand:hover .brand-mark { transform: rotate(-8deg) scale(1.06); }
+
+/* ---------- The name ---------- */
+
+.brand-wordmark { display: block; flex: 0 0 auto; }
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text);
+}
+.login__brand .brand-lockup,
+.sidebar .brand-wordmark { color: var(--mark-cream); }
+a.login__brand-top { text-decoration: none; }
+
+/* The dock: the mark, then the name over the workspace it opens. */
+.sidebar__brand { gap: 12px; }
+.sidebar__brand-text { gap: 0; }
+.sidebar__brand .brand-wordmark { filter: drop-shadow(0 0 14px rgb(212 225 87 / 22%)); }
+.sidebar__brand-sub { margin-top: 6px; }
+
+/* The splash while the app's code arrives. */
+.splash .brand-mark { width: auto; height: auto; border-radius: 0; }
+.splash__word { color: var(--text); }
+
+/* ---------- The bot, in orbit ----------
+   The 3D render at the centre of rings of light that turn at their own pace,
+   with a radar's sweep crossing them. Transform and opacity only. */
+
+.orbit-core {
+  --orbit-size: 190px;
+  position: relative;
+  width: var(--orbit-size);
+  height: var(--orbit-size);
+  pointer-events: none;
+}
+.orbit {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgb(208 223 115 / 20%);
+  animation: orbit-turn 26s linear infinite;
+}
+.orbit--2 { inset: 8%; border-style: dashed; border-color: rgb(208 223 115 / 28%); animation-duration: 18s; animation-direction: reverse; }
+.orbit--3 { inset: 16%; border-color: rgb(208 223 115 / 14%); animation-duration: 12s; }
+.orbit i {
+  position: absolute;
+  top: -3.5px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: var(--lime-300);
+  box-shadow: 0 0 10px 2px rgb(201 214 75 / 80%);
+}
+.orbit i:nth-child(2) { top: auto; bottom: -3.5px; background: var(--lime-500); }
+.orbit__sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 78%, rgb(208 223 115 / 24%) 98%, transparent);
+  animation: orbit-turn 6s linear infinite;
+}
+@keyframes orbit-turn { to { transform: rotate(360deg); } }
+
+.orbit__core {
+  position: absolute;
+  inset: 17%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(201 214 75 / 26%), transparent);
+  animation: bot-float 6s var(--ease-in-out) infinite;
+}
+@keyframes bot-float {
+  0%, 100% { transform: none; }
+  50% { transform: translateY(-6px); }
+}
+
+/* The still render, trimmed to the bot. */
+.orbit__bot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  filter: drop-shadow(0 14px 16px rgb(0 0 0 / 45%));
+}
+
+/* The clip has the bot at half its frame on a near-black ground, so it is
+   drawn at twice the size and its ground is lightened away against the
+   panel (which is lighter than it everywhere), feathered at the edge. */
+.orbit__bot--live {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 196%;
+  height: 196%;
+  max-width: none;
+  translate: -50% -50%;
+  filter: none;
+  mix-blend-mode: lighten;
+  mask-image: radial-gradient(closest-side, #000 80%, transparent);
+  animation: bot-float 6s var(--ease-in-out) infinite;
+}
+/* A transform on the core would make it a stacking context of its own, and
+   the clip would then blend with nothing but the core: its dark ground would
+   show as a disc. So with the clip, the clip floats, not the core. */
+.orbit__core:has(.orbit__bot--live) { animation: none; }
+
+/* The dashboard's hero carries it at the right. */
+.hero__orbit {
+  --orbit-size: 168px;
+  position: absolute;
+  right: 26px;
+  top: 50%;
+  z-index: -1;
+  margin-top: calc(var(--orbit-size) / -2);
+}
+@media (max-width: 880px) {
+  .hero__orbit { --orbit-size: 140px; right: -34px; opacity: 0.6; }
+}
+/* On a phone the bot keeps to the top corner, beside the greeting, clear of
+   the summary and the shortcuts. */
+@media (max-width: 640px) {
+  .hero__orbit { --orbit-size: 92px; top: 10px; right: 6px; margin-top: 0; opacity: 1; }
+  .hero--compact h1,
+  .hero--compact .hero__eyebrow,
+  .hero--compact .hero__lede { margin-right: 78px; }
+}
+
+/* ---------- The sign-in panel ---------- */
+
+.login__stage {
+  --orbit-size: 236px;
+  margin: 26px 0 -6px -18px;
+}
+
+/* The form side sits on the same living backdrop as the workspace (which
+   starts at the top here: there is no command bar to keep clear of), in a
+   card of glass. */
+.login { background: transparent; }
+/* The screens with only a card (registering, a forgotten password, an
+   invitation) were laid out on sign-in's two columns and sat in the left
+   one; they take the whole width, card centred. */
+.login--single { grid-template-columns: minmax(0, 1fr); }
+.login .backdrop { --_field-top: 0px; }
+.login__form-side {
+  background: radial-gradient(600px 400px at 80% 10%, var(--accent-soft), transparent 70%);
+}
+.login__card {
+  padding: 32px 30px 28px;
+  border: 1px solid transparent;
+  border-radius: 24px;
+  background:
+    linear-gradient(var(--glass-card-strong), var(--glass-card-strong)) padding-box,
+    var(--edge-hover) border-box;
+  box-shadow: var(--card-lift), var(--glow);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+.login__card .login__brand-top { margin-bottom: 22px; }
+@media (max-width: 960px) {
+  .login__card { padding: 24px 20px 20px; border-radius: 20px; }
+}
+
+/* A floor of light receding under the pitch. */
+.login__horizon {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: 44%;
+  perspective: 420px;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(to top, #000 25%, transparent);
+}
+.login__grid {
+  position: absolute;
+  inset: 0 -60% -30%;
+  background-image:
+    linear-gradient(rgb(208 223 115 / 16%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(208 223 115 / 16%) 1px, transparent 1px);
+  background-size: 48px 48px;
+  transform-origin: 50% 0;
+  transform: rotateX(70deg);
+  animation: login-grid 9s linear infinite;
+}
+@keyframes login-grid {
+  from { transform: rotateX(70deg) translate3d(0, 0, 0); }
+  to { transform: rotateX(70deg) translate3d(0, 48px, 0); }
+}
+
+/* Short windows keep the bot and the headline, and let the list go. */
+@media (max-height: 860px) and (min-width: 961px) {
+  .login__stage { --orbit-size: 196px; margin-top: 16px; }
+  .login__features { display: none; }
+}
+@media (max-width: 960px) {
+  .login__stage { --orbit-size: 150px; margin: 14px auto -4px; }
+  .login__horizon { display: none; }
+}

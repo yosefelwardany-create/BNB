@@ -1,0 +1,104 @@
+/*
+ * Motion, from the future.
+ *
+ * Things materialise rather than appear: a page arrives from a little below
+ * and settles, its panels follow in sequence, a dialog resolves out of a blur,
+ * and what lies below the fold rises into place as it is scrolled to. The
+ * theme changes with a widening circle of light from the switch.
+ *
+ * Every entrance is transform, opacity and (briefly) blur, so it stays on the
+ * compositor. Calm motion (Settings > Display) stills the atmosphere and keeps
+ * the transitions that say something happened; a system that asks for less
+ * motion stills everything (motion.css).
+ */
+
+/* Redefined: the shared entrance, now with a little depth. Later @keyframes
+   of the same name replace the earlier ones, so every screen that used
+   `rise` gets this without knowing. */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes materialize {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); filter: blur(8px); }
+  60% { filter: blur(0); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+.page { animation: page-in 560ms var(--ease-out-expo) both; }
+
+.page .grid > *,
+.page .stagger > * {
+  animation-duration: 680ms;
+  animation-timing-function: var(--ease-out-expo);
+}
+
+/*
+ * Below the fold, panels rise as they are scrolled to, driven by the scroll
+ * itself rather than a timer: one that is already in view when the page
+ * arrives is simply there. Only where the browser can do it natively.
+ */
+@supports (animation-timeline: view()) {
+  @keyframes scroll-rise {
+    from { opacity: 0; transform: translateY(40px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+  }
+  .page > .card,
+  .page > section:not(.hero),
+  .page > .grid:not(.grid--stats) {
+    animation: scroll-rise linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 55%;
+  }
+  .page > .fill-page { animation: none; }
+}
+
+/* ---------- The theme changes with a circle of light ----------
+   The switch starts a view transition with the circle's centre on the root
+   (components/ThemeToggle.tsx); the new theme is revealed through it. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-theme-switching] ::view-transition-new(root) {
+  animation: theme-reveal 720ms var(--ease-out-expo) both;
+}
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--reveal-x, 50%) var(--reveal-y, 0)); }
+  to { clip-path: circle(var(--reveal-r, 150vmax) at var(--reveal-x, 50%) var(--reveal-y, 0)); }
+}
+
+/* ---------- Calm ----------
+   Atmosphere holds still; entrances stay, a little quicker. */
+:root[data-motion='calm'] .brand-mark__eyes,
+:root[data-motion='calm'] .brand-mark__antenna,
+:root[data-motion='calm'] .brand-mark::after,
+:root[data-motion='calm'] .orbit__core,
+:root[data-motion='calm'] .orbit__bot--live,
+:root[data-motion='calm'] .login__grid,
+:root[data-motion='calm'] .nav-link__pill::after,
+:root[data-motion='calm'] .nav-link__badge,
+:root[data-motion='calm'] .hero::before,
+:root[data-motion='calm'] .orbit,
+:root[data-motion='calm'] .orbit__sweep,
+:root[data-motion='calm'] .empty::before,
+:root[data-motion='calm'] .empty::after,
+:root[data-motion='calm'] .search-trigger:hover::before,
+:root[data-motion='calm'] .page-header h1,
+:root[data-motion='calm'] .hero h1 {
+  animation: none;
+}
+:root[data-motion='calm'] .page,
+:root[data-motion='calm'] .page .grid > *,
+:root[data-motion='calm'] .page .stagger > * {
+  animation-duration: 260ms;
+}
+:root[data-motion='calm'] .page-header h1,
+:root[data-motion='calm'] .hero h1 { background-position: 0 0; }

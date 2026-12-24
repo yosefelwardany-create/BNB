@@ -8,18 +8,27 @@ import { toast } from '@/lib/toast'
  * anything up:
  *
  *   - a spotlight that follows the pointer across any .card
- *   - a slight 3D tilt towards the pointer on any .tilt
+ *   - a slight 3D tilt towards the pointer on any .tilt, dashboard tile or
+ *     statistic card
  *   - a ripple from the point a .btn or .icon-btn was pressed
  *   - click-to-copy on a .secret, the credentials shown exactly once
  *
  * The first two are decoration and stand down for anybody who has asked their
- * system for less motion. The third is behaviour and always works.
+ * system for less motion; the tilt also stands down on Calm motion (Settings >
+ * Display). The third is behaviour and always works.
  */
 
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
+
+/** Calm motion, chosen on this device: atmosphere holds still. */
+function calm(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.dataset.motion === 'calm'
+}
+
+const TILTS = '.tilt, .tile, .grid--stats > .card'
 
 export function installInteractions(): () => void {
   let frame = 0
@@ -40,8 +49,8 @@ export function installInteractions(): () => void {
       card.style.setProperty('--my', `${event.clientY - rect.top}px`)
     }
 
-    const tilt = target?.closest?.('.tilt')
-    const next = tilt instanceof HTMLElement && !prefersReducedMotion() ? tilt : null
+    const tilt = target?.closest?.(TILTS)
+    const next = tilt instanceof HTMLElement && !prefersReducedMotion() && !calm() ? tilt : null
 
     if (tilted !== null && tilted !== next) {
       tilted.style.removeProperty('--rx')

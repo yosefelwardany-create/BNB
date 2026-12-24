@@ -23,16 +23,21 @@
   --mx: 50%;
   --my: 50%;
   position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  /* Glass with a luminous edge: the fill is a little see-through, so the sky
+     behind tints it, and the border is a gradient that catches the light at
+     the top-left corner (future: tokens --glass-card, --edge). */
+  background:
+    linear-gradient(var(--glass-card), var(--glass-card)) padding-box,
+    var(--edge) border-box;
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--card-lift);
   transition:
     box-shadow var(--dur-3) var(--ease-out),
     border-color var(--dur-3) var(--ease-out),
-    transform var(--dur-3) var(--ease-out);
+    transform var(--dur-3) var(--ease-spring-soft);
 }
-.card:hover { box-shadow: var(--shadow); border-color: var(--border-strong); }
+.card:hover { box-shadow: var(--card-lift), var(--glow); }
 
 /* The spotlight: a soft lime light that follows the pointer across a card.
    The position comes from a single delegated listener (lib/interactions). */
@@ -53,7 +58,7 @@
 
 .card__header {
   padding: 16px 20px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -63,18 +68,19 @@
 .card__header h2 { display: flex; align-items: center; gap: 9px; }
 .card__header h2::before {
   content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 3px;
-  background: var(--lime-500);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: linear-gradient(135deg, var(--lime-300), var(--lime-500));
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 0 10px var(--lime-glow);
+  transform: rotate(45deg);
   flex: 0 0 auto;
 }
 .card__body { padding: 20px; }
 .card__footer {
   padding: 14px 20px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-2);
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
@@ -112,6 +118,7 @@
 .stat__value {
   font-family: var(--font-display);
   font-size: 30px;
+  text-shadow: 0 0 22px var(--lime-glow-soft);
   font-weight: 650;
   margin-top: 8px;
   letter-spacing: -0.03em;
@@ -128,6 +135,7 @@
   place-items: center;
   background: var(--accent-subtle);
   color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent-soft), 0 0 14px -4px var(--lime-glow);
   transition: transform var(--dur-3) var(--ease-spring);
 }
 .card:hover .stat__icon { transform: rotate(-8deg) scale(1.1); }
@@ -182,8 +190,11 @@ tr[style*='cursor'] { cursor: pointer; }
   min-height: 38px;
   padding: 0 16px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
+  border: 1px solid transparent;
+  /* Glass, edged in light: the same treatment as the cards, quieter. */
+  background:
+    linear-gradient(var(--glass-card-strong), var(--glass-card-strong)) padding-box,
+    var(--edge-quiet) border-box;
   color: var(--text);
   font: inherit;
   font-weight: 600;
@@ -192,7 +203,6 @@ tr[style*='cursor'] { cursor: pointer; }
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
-  background-image: none;
   box-shadow: var(--shadow-xs);
   transition:
     transform var(--dur-2) var(--ease-spring),
@@ -202,10 +212,12 @@ tr[style*='cursor'] { cursor: pointer; }
     color var(--dur-2) var(--ease-out);
 }
 .btn:hover:not(:disabled, [aria-disabled='true']) {
-  border-color: var(--lime-600);
-  background-color: var(--surface-2);
+  border-color: transparent;
+  background:
+    linear-gradient(var(--glass-card-strong), var(--glass-card-strong)) padding-box,
+    var(--edge-hover) border-box;
   transform: translateY(-1px);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-sm), 0 0 0 3px var(--accent-soft), 0 8px 22px -12px var(--lime-glow);
 }
 .btn:active:not(:disabled, [aria-disabled='true']) { transform: translateY(0) scale(0.97); }
 /*
@@ -229,21 +241,30 @@ tr[style*='cursor'] { cursor: pointer; }
 .btn[aria-busy='true'] { cursor: progress; }
 .btn svg { flex: 0 0 auto; }
 /* The default button is the secondary one; the class says so where it helps. */
-.btn--secondary { background: var(--surface); }
+.btn--secondary { /* the default: glass, as above */ }
 
 .btn--primary {
   border-color: transparent;
   color: var(--accent-ink);
-  background: linear-gradient(135deg, var(--lime-400), var(--lime-500) 55%, var(--lime-600));
+  background: linear-gradient(135deg, var(--lime-300), var(--lime-500) 50%, var(--lime-600));
   background-size: 200% 100%;
   background-position: 0% 0;
-  box-shadow: var(--shadow-accent), inset 0 1px 0 rgb(255 255 255 / 35%);
+  box-shadow:
+    var(--shadow-accent),
+    inset 0 1px 0 rgb(255 255 255 / 45%),
+    inset 0 -1px 0 rgb(63 74 11 / 25%),
+    0 0 22px -8px var(--lime-glow);
 }
 .btn--primary:hover:not(:disabled) {
   border-color: transparent;
+  background: linear-gradient(135deg, var(--lime-300), var(--lime-500) 50%, var(--lime-600));
   background-position: 100% 0;
   background-size: 200% 100%;
-  box-shadow: 0 0 0 4px var(--accent-soft), 0 12px 28px -10px rgb(107 122 22 / 70%);
+  box-shadow:
+    0 0 0 4px var(--accent-soft),
+    0 14px 30px -10px rgb(107 122 22 / 75%),
+    0 0 34px -6px var(--lime-glow),
+    inset 0 1px 0 rgb(255 255 255 / 45%);
 }
 /* A sheen that sweeps across the primary button on hover. */
 .btn--primary::before {
@@ -260,7 +281,7 @@ tr[style*='cursor'] { cursor: pointer; }
 .btn--danger { color: var(--rose); border-color: color-mix(in srgb, var(--rose) 45%, transparent); }
 .btn--danger:hover:not(:disabled) {
   border-color: var(--rose);
-  background: var(--rose-subtle);
+  background: linear-gradient(var(--rose-subtle), var(--rose-subtle)) padding-box, linear-gradient(var(--rose), var(--rose)) border-box;
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--rose) 16%, transparent);
 }
 
@@ -316,7 +337,11 @@ input[type='checkbox'].switch::after {
   box-shadow: var(--shadow-xs);
   transition: transform var(--dur-2) var(--ease-spring);
 }
-input[type='checkbox'].switch:checked { background: var(--lime-500); border-color: var(--lime-600); }
+input[type='checkbox'].switch:checked {
+  background: linear-gradient(135deg, var(--lime-300), var(--lime-500));
+  border-color: var(--lime-600);
+  box-shadow: 0 0 16px -4px var(--lime-glow), inset 0 1px 0 rgb(255 255 255 / 35%);
+}
 input[type='checkbox'].switch:checked::after { transform: translateX(16px); background: var(--forest-900); }
 input[type='checkbox'].switch:hover:not(:disabled) { border-color: var(--lime-600); }
 input[type='checkbox'].switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-pill); }
@@ -558,7 +583,7 @@ select, textarea {
   padding: 8px 13px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background-color: var(--glass-card-strong);
   color: var(--text);
   font: inherit;
   font-size: 14px;
@@ -579,7 +604,7 @@ input:hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:dis
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--ring);
-  box-shadow: 0 0 0 4px var(--ring-glow);
+  box-shadow: 0 0 0 4px var(--ring-glow), 0 0 24px -6px var(--lime-glow);
   background-color: var(--surface);
 }
 input[aria-invalid='true'] { border-color: var(--rose); box-shadow: 0 0 0 4px var(--rose-subtle); }
@@ -601,10 +626,9 @@ input[type='checkbox'], input[type='radio'] {
   margin-bottom: 18px;
   padding: 14px 16px;
   border-radius: var(--radius-lg);
-  background: var(--glass);
-  border: 1px solid var(--glass-border);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: linear-gradient(var(--glass-card), var(--glass-card)) padding-box, var(--edge-quiet) border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--card-lift);
 }
 .filters .field { margin-bottom: 0; min-width: 160px; }
 
@@ -623,7 +647,7 @@ input[type='checkbox'], input[type='radio'] {
   white-space: nowrap;
   color: var(--_c);
   background: var(--_bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--_c) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--_c) 24%, transparent), 0 0 14px -6px color-mix(in srgb, var(--_c) 55%, transparent);
   transition: transform var(--dur-2) var(--ease-spring);
 }
 .chip::before {
@@ -632,6 +656,7 @@ input[type='checkbox'], input[type='radio'] {
   height: 6px;
   border-radius: 50%;
   background: currentColor;
+  box-shadow: 0 0 6px currentColor;
   flex: 0 0 auto;
 }
 .chip:hover { transform: scale(1.05); }
@@ -662,11 +687,14 @@ input[type='checkbox'], input[type='radio'] {
   position: relative;
   padding: 12px 16px 12px 44px;
   border-radius: var(--radius);
-  border: 1px solid color-mix(in srgb, var(--_c) 25%, transparent);
-  background: var(--_bg);
+  border: 1px solid color-mix(in srgb, var(--_c) 28%, transparent);
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--_c) 10%, transparent), transparent 45%),
+    var(--_bg);
   color: var(--_c);
   margin-bottom: 16px;
   font-weight: 500;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--_c) 70%, transparent), 0 10px 30px -22px color-mix(in srgb, var(--_c) 80%, transparent);
   animation: notice-in var(--dur-4) var(--ease-out) both;
 }
 .notice::before {
@@ -881,9 +909,9 @@ input[type='checkbox'], input[type='radio'] {
   justify-content: center;
   align-items: flex-start;
   padding: 12vh 16px 16px;
-  background: rgb(14 19 12 / 45%);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: radial-gradient(800px 500px at 50% 20%, rgb(201 214 75 / 12%), transparent 70%), rgb(8 11 7 / 55%);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
 }
 .palette {
   width: min(640px, 100%);
@@ -892,9 +920,11 @@ input[type='checkbox'], input[type='radio'] {
   flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius-xl);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg), 0 0 0 1px var(--accent-soft);
+  background: linear-gradient(var(--glass-card-strong), var(--glass-card-strong)) padding-box, var(--edge-hover) border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-lg), 0 0 60px -12px var(--lime-glow);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
 }
 .palette__search {
   display: flex;
@@ -917,7 +947,8 @@ input[type='checkbox'], input[type='radio'] {
 .palette__list { overflow-y: auto; padding: 8px; }
 .palette__group {
   padding: 10px 12px 6px;
-  font-size: 10.5px;
+  font-family: var(--hud);
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1069,8 +1100,9 @@ input[type='checkbox'], input[type='radio'] {
   gap: 2px;
   padding: 3px;
   border-radius: var(--radius-pill);
-  background: var(--surface-3);
-  border: 1px solid var(--border);
+  background: linear-gradient(color-mix(in srgb, var(--surface-3) 80%, transparent), color-mix(in srgb, var(--surface-3) 80%, transparent)) padding-box, var(--edge-quiet) border-box;
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 8%);
 }
 .segmented__option {
   position: relative;
@@ -1097,8 +1129,8 @@ input[type='checkbox'], input[type='radio'] {
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: linear-gradient(135deg, var(--lime-400), var(--lime-500));
-  box-shadow: 0 4px 12px -4px rgb(107 122 22 / 60%);
+  background: linear-gradient(135deg, var(--lime-300), var(--lime-500) 60%, var(--lime-600));
+  box-shadow: 0 4px 14px -4px rgb(107 122 22 / 70%), 0 0 18px -6px var(--lime-glow), inset 0 1px 0 rgb(255 255 255 / 40%);
 }
 
 .filters__end { margin-left: auto; align-self: flex-end; }
@@ -1227,9 +1259,10 @@ input[type='checkbox'], input[type='radio'] {
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 24px 16px;
-  background: color-mix(in oklab, var(--bg) 70%, transparent);
-  backdrop-filter: blur(3px);
-  animation: dialog-fade 140ms var(--ease-out) both;
+  background: color-mix(in oklab, var(--bg) 62%, transparent);
+  backdrop-filter: blur(8px) saturate(130%);
+  -webkit-backdrop-filter: blur(8px) saturate(130%);
+  animation: dialog-fade 180ms var(--ease-out) both;
 }
 
 .dialog {
@@ -1238,11 +1271,11 @@ input[type='checkbox'], input[type='radio'] {
   max-height: min(86vh, 900px);
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  animation: dialog-rise 180ms var(--ease-out) both;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--edge-hover) border-box;
+  box-shadow: var(--shadow-lg), 0 0 50px -16px var(--lime-glow);
+  animation: materialize 380ms var(--ease-spring-soft) both;
 }
 
 .dialog__header {
