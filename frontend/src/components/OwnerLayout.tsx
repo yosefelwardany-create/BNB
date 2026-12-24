@@ -4,7 +4,7 @@ import { Building2, CalendarDays, Gauge, Gift, Globe, LogOut, Moon, Receipt, Sli
 import { useAuth } from '@/lib/auth'
 import { WhatsNew } from '@/components/WhatsNew'
 import { openWhatsNew } from '@/lib/whatsNew'
-import { toggleTheme } from '@/lib/theme'
+import { switchTheme } from '@/lib/themeSwitch'
 import type { Command } from '@/components/CommandPalette'
 import { Shell, type ShellNavItem } from '@/components/Shell'
 import { AccountSelector } from '@/components/AccountSelector'
@@ -72,7 +72,7 @@ export function OwnerLayout({ children, preview = false }: { children: ReactNode
       group: 'Interface',
       icon: Moon,
       keywords: 'dark mode light mode appearance',
-      run: toggleTheme,
+      run: () => switchTheme(),
     },
     {
       id: 'whats-new',

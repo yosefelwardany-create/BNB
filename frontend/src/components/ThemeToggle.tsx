@@ -1,5 +1,6 @@
 import { Moon, Sun } from 'lucide-react'
-import { toggleTheme, useTheme } from '@/lib/theme'
+import { useTheme } from '@/lib/theme'
+import { switchTheme } from '@/lib/themeSwitch'
 
 export function ThemeToggle() {
   const { theme } = useTheme()
@@ -9,7 +10,7 @@ export function ThemeToggle() {
     <button
       type="button"
       className="icon-btn theme-toggle"
-      onClick={toggleTheme}
+      onClick={switchTheme}
       aria-label={`Switch to ${next} theme`}
       title={`Switch to ${next} theme`}
     >
