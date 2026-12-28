@@ -1,8 +1,11 @@
 import type { ExpoConfig } from 'expo/config'
 
+/** The Expo project's id, printed by `npx eas-cli init`. Not a secret. */
+const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID ?? ''
+
 /**
- * Habitat Supervisor. The bundle identifiers are permanent once an app is in a
- * store: set your own before the first release (see README.md).
+ * Habitat Supervisor. The app identifier is permanent once the app is in a
+ * store: do not change it. APP_IDENTIFIER is for a separate app (README.md).
  */
 const config: ExpoConfig = {
   name: 'Habitat Supervisor',
@@ -13,12 +16,12 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
   ios: {
-    bundleIdentifier: process.env.APP_IDENTIFIER ?? 'com.habitat.supervisor',
+    bundleIdentifier: process.env.APP_IDENTIFIER ?? 'com.habitatpms.supervisor',
     supportsTablet: false,
     config: { usesNonExemptEncryption: false },
   },
   android: {
-    package: process.env.APP_IDENTIFIER ?? 'com.habitat.supervisor',
+    package: process.env.APP_IDENTIFIER ?? 'com.habitatpms.supervisor',
     allowBackup: false,
     adaptiveIcon: {
       backgroundColor: '#1e271b',
@@ -47,7 +50,10 @@ const config: ExpoConfig = {
     ['expo-secure-store', { faceIDPermission: false }],
     ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#1e271b' }],
   ],
-  extra: { apiUrl: process.env.EXPO_PUBLIC_API_URL ?? '' },
+  extra: {
+    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? '',
+    ...(EAS_PROJECT_ID === '' ? {} : { eas: { projectId: EAS_PROJECT_ID } }),
+  },
 }
 
 export default config
