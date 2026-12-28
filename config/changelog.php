@@ -88,6 +88,32 @@ return [
 
     'releases' => [
 
+        // Round 12: photo checks.
+        [
+            'id' => '2026-12-28-photo-checks',
+            'date' => '2026-12-28',
+            'title' => 'Photo checks: see that every clean is right',
+            'visibility' => 'public',
+            'audience' => ['host'],
+            'items' => [
+                [
+                    'category' => 'new',
+                    'title' => 'A supervisor app with live photos',
+                    'description' => 'Your supervisors photograph each apartment from the same angles every time, with the camera only and never from the gallery. A blurry photo has to be taken again. Give them the new Supervisor role under Team.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Every clean compared with your standard',
+                    'description' => 'The AI compares the photos with how the apartment should look and says what to fix. Turn the check on for an apartment under Turnovers > Photo checks, and a clean there closes only once it passes or a manager approves it.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Damage after checkout',
+                    'description' => 'Photos taken after a guest leaves are compared with the last ones that passed. Possible damage appears under Photo checks > Damage, with both photos, and becomes a ticket or a claim in one press.',
+                ],
+            ],
+        ],
+
         // Round 11, for the host team.
         [
             'id' => '2026-12-18-round-11',

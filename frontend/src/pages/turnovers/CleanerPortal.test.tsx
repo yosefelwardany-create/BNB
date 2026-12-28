@@ -143,6 +143,7 @@ function detail(overrides: Partial<CleanerTurnoverDetail> = {}, items: CleanerCh
     supply_flags: [],
     reports: [],
     blockers: [],
+    photo_check: null,
     limits: LIMITS,
     ...overrides,
   }

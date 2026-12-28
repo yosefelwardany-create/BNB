@@ -13,10 +13,13 @@ use App\Domain\Operations\Exceptions\UnitCannotBeMarkedReady;
 use App\Domain\Operations\Models\Task;
 use App\Domain\Operations\Models\TaskChecklistItem;
 use App\Domain\Operations\Models\TaskPhoto;
+use App\Domain\Operations\PhotoChecks\PhotoCheckGate;
+use App\Domain\Operations\PhotoChecks\PhotoCheckNotifications;
 use App\Domain\Operations\Support\TaskPhotoStorage;
 use App\Domain\Operations\Support\TurnoverStaff;
 use App\Domain\Users\Models\User;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
@@ -42,11 +45,16 @@ final class UnitReadiness
 {
     public const NOTIFICATION = 'task.unit_ready';
 
+    /** Refused because a supervisor has not passed the photo check yet. */
+    public const PHOTO_CHECK = 'photo_check';
+
     public function __construct(
         private readonly TaskService $tasks,
         private readonly AuditLogger $audit,
         private readonly Notifier $notifier,
         private readonly TurnoverStaff $staff,
+        private readonly PhotoCheckGate $photoChecks,
+        private readonly PhotoCheckNotifications $photoCheckNotifications,
     ) {}
 
     /**
@@ -165,10 +173,14 @@ final class UnitReadiness
                     $stored[] = $this->keep($locked, $photo, $by, $disk, null, $stage, $durations[$index] ?? null);
                 }
 
-                $blockers = $this->tasks->completionBlockers($locked);
+                $blockers = $this->tasks->checklistBlockers($locked);
 
                 if ($blockers !== []) {
                     throw new UnitCannotBeMarkedReady('checklist', 'Finish the checklist first: '.implode(' ', $blockers), $blockers);
+                }
+
+                if (($waiting = $this->photoChecks->blocker($locked)) !== null) {
+                    throw new UnitCannotBeMarkedReady(self::PHOTO_CHECK, $waiting, [$waiting]);
                 }
 
                 if (in_array($locked->status, [TaskStatus::Pending, TaskStatus::Assigned, TaskStatus::Accepted], true)) {
@@ -213,6 +225,10 @@ final class UnitReadiness
                 Storage::disk($disk)->delete($path);
             }
 
+            if ($exception instanceof UnitCannotBeMarkedReady && $exception->reason === self::PHOTO_CHECK) {
+                $this->askForPhotoCheck($task, $by);
+            }
+
             throw $exception;
         }
 
@@ -221,6 +237,19 @@ final class UnitReadiness
         }
 
         return $result;
+    }
+
+    /**
+     * The cleaner is done and only the photo check is left: tell the
+     * supervisors, once per half hour however often the button is pressed.
+     */
+    private function askForPhotoCheck(Task $task, User $by): void
+    {
+        $asked = Cache::add('photo-check-wanted:'.$task->getKey(), true, now()->addMinutes(30));
+
+        if ($asked) {
+            $this->photoCheckNotifications->wanted($task->loadMissing(['property', 'unit']), $by);
+        }
     }
 
     /**

@@ -1,0 +1,62 @@
+/* Photo checks: the apartments board, a check's photos side by side, damage. */
+
+.pc-places { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); padding: 0; margin: 0; list-style: none; }
+
+.pc-place {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.pc-place h2 { font-size: 15px; overflow-wrap: anywhere; }
+.pc-place__facts { display: grid; gap: 6px; margin: 0; font-size: 13px; }
+.pc-place__facts > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.pc-place__facts dt { color: var(--text-muted); }
+.pc-place__facts dd { margin: 0; }
+
+.pc-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.pc-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+
+.pc-check, .pc-standard { display: grid; gap: 16px; }
+.pc-check__header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pc-check__header h2 { overflow-wrap: anywhere; }
+.pc-check__footer, .pc-standard__add { justify-self: start; }
+
+.pc-angles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); padding: 0; margin: 0; list-style: none; }
+.pc-angle {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.pc-angle__title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.pc-angle__title h3 { font-size: 14px; overflow-wrap: anywhere; }
+.pc-angle__earlier { display: grid; gap: 10px; }
+.pc-angle__earlier summary { cursor: pointer; }
+
+.pc-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pc-pair figure { display: grid; gap: 4px; align-content: start; min-width: 0; margin: 0; }
+.pc-photo { display: block; overflow: hidden; background: var(--surface-3); border-radius: var(--radius-sm); }
+.pc-photo img { display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; }
+.pc-photo--missing { display: grid; place-items: center; align-content: center; gap: 4px; min-height: 140px; color: var(--text-faint); }
+
+.pc-findings { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.pc-findings > li { display: grid; gap: 6px; }
+.pc-findings__closed > p { opacity: 0.6; }
+.pc-actions { flex-wrap: wrap; gap: 6px; }
+
+.pc-angle-form { display: grid; gap: 10px; max-width: 480px; }
+.pc-history { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.pc-history li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
+.cleaner-fixes { margin: 4px 0; padding-inline-start: 18px; }
+
+.pc-check p, .pc-standard p, .pc-angle p { margin: 0; }
+.pc-damage > .segmented { justify-self: start; }

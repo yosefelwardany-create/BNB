@@ -561,6 +561,18 @@ a workspace-scoped one.
 and what it cost — the only way to confirm a key works, as distinct from being
 set, and to see whether the cached prompt prefix actually took effect.
 
+### Photo checks
+
+`ComparesPhotos` sends two photos, before and now, and gets structured findings
+back. Claude does it for real, with the model in `ANTHROPIC_INSPECTION_MODEL`;
+the echo and null providers answer "not checked", so a check waits for a
+manager. Comparisons run on the `ai` queue: without a worker, photos stay on
+"Checking". The photos show the inside of guests' apartments and leave for the
+AI provider, without EXIF or location.
+
+The default inspection model needs 30-day data retention on the Anthropic
+account. Under zero data retention, set `claude-opus-5-5`.
+
 ## Outbound webhooks
 
 The one integration that is fully real, because it requires nothing from a

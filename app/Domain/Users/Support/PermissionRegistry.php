@@ -117,6 +117,7 @@ final class PermissionRegistry
                 'tasks.view_own' => 'View tasks assigned to me',
                 'checklists.manage' => 'Manage checklist templates',
                 'inspections.manage' => 'Perform and manage inspections',
+                'inspections.perform' => 'Run photo checks in the supervisor app',
                 'vendors.manage' => 'Manage vendors and technicians',
                 // Team membership decides which work a person can see, so
                 // editing teams is an access decision as well as a rota one.

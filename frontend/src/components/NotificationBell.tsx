@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Bot, CalendarClock, CheckCheck, CircleHelp, GraduationCap, MailCheck, Play, RotateCcw, ShoppingBasket, Sparkles, ThumbsUp, Timer, TriangleAlert, UserCheck, UserMinus, Users, X } from 'lucide-react'
+import { Bell, Bot, CalendarClock, CheckCheck, Camera, CircleHelp, GraduationCap, MailCheck, Play, RotateCcw, ShoppingBasket, Sparkles, ThumbsUp, Timer, TriangleAlert, UserCheck, UserMinus, Users, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
 import { notificationsQuery, unreadNotificationsQuery } from '@/api/queries'
@@ -49,6 +49,10 @@ const ICONS: Record<string, typeof Bell> = {
   'task.unassigned': UserMinus,
   'task.cleaner_handover': Users,
   'task.reclean': RotateCcw,
+  'photo_check.fix': Camera,
+  'photo_check.review': Camera,
+  'photo_check.damage': Camera,
+  'photo_check.wanted': Camera,
 }
 
 export function NotificationBell() {

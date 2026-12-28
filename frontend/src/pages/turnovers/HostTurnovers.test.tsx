@@ -172,6 +172,7 @@ function detail(overrides: Partial<TurnoverDetail> = {}): { data: TurnoverDetail
       ],
       reports: [{ id: 'cm_1', body: 'The hall lamp flickers.', author: 'Rita Moss', created_at: '2026-12-12T11:50:00+00:00' }],
       cleaner_reports: [],
+      photo_checks: [],
       supply_flags: [],
       supplies_open: 0,
       resolved_issues: [],

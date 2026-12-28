@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Integrations\Providers\AI;
 
 use App\Domain\Integrations\Contracts\AIProviderInterface;
+use App\Domain\Integrations\Contracts\ComparesPhotos;
 use App\Domain\Integrations\Contracts\ReadsAttachments;
 use App\Domain\Integrations\DataObjects\AIAttachment;
 use App\Domain\Integrations\DataObjects\AIAttachmentReading;
@@ -13,6 +14,8 @@ use App\Domain\Integrations\DataObjects\AICompletion;
 use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\DataObjects\AIPhotoComparison;
+use App\Domain\Integrations\DataObjects\AIPhotoVerdict;
 use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\DataObjects\AITranslation;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
@@ -24,7 +27,7 @@ use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
  * assistance. Callers receive an explicit exception rather than silently
  * degraded output, so no feature can quietly pretend a model answered.
  */
-class NullAIProvider implements AIProviderInterface, ReadsAttachments
+class NullAIProvider implements AIProviderInterface, ComparesPhotos, ReadsAttachments
 {
     public function key(): string
     {
@@ -84,6 +87,11 @@ class NullAIProvider implements AIProviderInterface, ReadsAttachments
     public function proposeLearnings(AILearningContext $context): AILearningResult
     {
         throw $this->unavailable();
+    }
+
+    public function comparePhotos(AIPhotoComparison $comparison): AIPhotoVerdict
+    {
+        return AIPhotoVerdict::notChecked($this->key(), 'AI assistance is not enabled for this organization, so this photo was not checked.');
     }
 
     /**

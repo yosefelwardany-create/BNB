@@ -94,6 +94,8 @@ export const NEW_FEATURES = {
   'whatsapp-inbox': { label: 'The WhatsApp Inbox', since: '2026-12-18' },
   // Round 11: the pricing bot on the Pricing page
   'pricing-bot': { label: 'The pricing bot', since: '2026-12-18' },
+  // Round 12: photo checks of each clean, and damage found by photo
+  'photo-checks': { label: 'Photo checks', since: '2026-12-28' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

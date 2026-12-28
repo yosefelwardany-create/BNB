@@ -137,6 +137,32 @@ jobs:
       - name: Build
         run: npm run build
 
+  mobile:
+    name: Supervisor app
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - run: npm ci
+
+      - run: npm run typecheck
+
+      - run: npm test
+
+      - name: Bundle for both platforms
+        run: npx expo export --platform ios --platform android
+
   migrations:
     name: Migrations and demo seed
     runs-on: ubuntu-latest

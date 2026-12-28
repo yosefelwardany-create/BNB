@@ -9,6 +9,7 @@ node_modules
 frontend/node_modules
 tools/timezone/node_modules
 frontend/dist
+mobile
 vendor
 storage/logs/*
 storage/framework/cache/data/*

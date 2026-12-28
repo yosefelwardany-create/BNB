@@ -133,6 +133,7 @@ actually protect, are in [docs/testing.md](docs/testing.md).
 | [security.md](docs/security.md) | Tenant isolation, secrets, and the known gaps |
 | [testing.md](docs/testing.md) | What is protected, and what is not |
 | [development-roadmap.md](docs/development-roadmap.md) | Built, deliberately not built, and next |
+| [mobile/README.md](mobile/README.md) | The supervisor app for iOS and Android |
 | [deployment.md](docs/deployment.md) | Docker, Render, Neon |
 
 ## Licence and scope
