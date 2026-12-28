@@ -196,6 +196,14 @@ The exact address is withheld from the portal until the booking is paid and
 arrival is near. A portal link is forwardable, and a link that hands an address
 to anyone who receives it is a security problem for the guest staying there.
 
+## Live photos
+
+The supervisor app has no gallery picker, and the server adds what it can: one
+leave for each photo, used once and expiring in ten minutes; the same picture
+refused twice; and the AI asked to spot a photo of a screen. This stops
+shortcuts, not a determined person with a modified app: nothing here proves
+where a photo came from.
+
 ## Audit
 
 `audit_logs` records who changed what, with before and after values, for every

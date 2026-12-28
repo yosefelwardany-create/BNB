@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Integrations\Providers\AI;
 
 use App\Domain\Integrations\Contracts\AIProviderInterface;
+use App\Domain\Integrations\Contracts\ComparesPhotos;
 use App\Domain\Integrations\Contracts\ReadsAttachments;
 use App\Domain\Integrations\DataObjects\AIAttachment;
 use App\Domain\Integrations\DataObjects\AIAttachmentReading;
@@ -13,6 +14,8 @@ use App\Domain\Integrations\DataObjects\AICompletion;
 use App\Domain\Integrations\DataObjects\AILearningContext;
 use App\Domain\Integrations\DataObjects\AILearningResult;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
+use App\Domain\Integrations\DataObjects\AIPhotoComparison;
+use App\Domain\Integrations\DataObjects\AIPhotoVerdict;
 use App\Domain\Integrations\DataObjects\AIReplySuggestions;
 use App\Domain\Integrations\DataObjects\AITranslation;
 use App\Domain\Integrations\Exceptions\AIProviderUnavailableException;
@@ -29,7 +32,7 @@ use Illuminate\Support\Str;
  * `isLive()` is false and the UI labels its output accordingly, so a manager
  * always knows they are looking at local heuristics rather than a model.
  */
-class EchoAIProvider implements AIProviderInterface, ReadsAttachments
+class EchoAIProvider implements AIProviderInterface, ComparesPhotos, ReadsAttachments
 {
     /** @var array<string, list<string>> */
     private const URGENCY_KEYWORDS = [
@@ -269,6 +272,11 @@ class EchoAIProvider implements AIProviderInterface, ReadsAttachments
             model: 'heuristic-v1',
             note: 'No language model is configured, so only simple pattern notes were drawn from staff replies.',
         );
+    }
+
+    public function comparePhotos(AIPhotoComparison $comparison): AIPhotoVerdict
+    {
+        return AIPhotoVerdict::notChecked($this->key(), 'No vision-capable AI is configured, so this photo was not checked.');
     }
 
     /**

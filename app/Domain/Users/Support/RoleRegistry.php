@@ -35,6 +35,9 @@ final class RoleRegistry
      */
     public const CLIENT = self::OWNER;
 
+    /** Checks the cleaners' work on site, with the supervisor app. */
+    public const SUPERVISOR = 'supervisor';
+
     public const CLEANER = 'cleaner';
 
     public const MAINTENANCE = 'maintenance';
@@ -81,7 +84,7 @@ final class RoleRegistry
                     'owners.view', 'owners.update',
                     'reservations.*', 'calendar.*',
                     'pricing.*', 'rate_plans.manage', 'promotions.manage', 'revenue.view', 'revenue.manage',
-                    'tasks.*', 'checklists.manage', 'inspections.manage', 'vendors.manage',
+                    'tasks.*', 'checklists.manage', 'inspections.manage', 'inspections.perform', 'vendors.manage',
                     'teams.view', 'teams.manage', 'recurrences.manage',
                     'messages.*', 'templates.manage', 'automations.view', 'automations.manage',
                     'channels.view', 'channels.sync', 'channels.map',
@@ -103,7 +106,7 @@ final class RoleRegistry
                     'properties.view', 'units.view', 'listings.view',
                     'guests.view',
                     'reservations.view', 'reservations.checkin', 'calendar.view',
-                    'tasks.*', 'checklists.manage', 'inspections.manage', 'vendors.manage',
+                    'tasks.*', 'checklists.manage', 'inspections.manage', 'inspections.perform', 'vendors.manage',
                     'teams.view', 'teams.manage', 'recurrences.manage',
                     'messages.view', 'messages.send',
                     'users.view',
@@ -175,6 +178,23 @@ final class RoleRegistry
                  */
                 'permissions' => [],
                 'portal' => 'owner',
+            ],
+
+            self::SUPERVISOR => [
+                'name' => 'Supervisor',
+                'description' => 'Checks finished cleans on site with the supervisor app. Sees the turnovers and tasks, no prices, guest contacts, inbox or settings.',
+                /*
+                 * What a photo check needs and no more: the apartments and
+                 * their cleans come through the photo check endpoints. They
+                 * may set an apartment up, but not change a standard that is
+                 * in use, approve a clean by hand or wave a finding through:
+                 * those need `inspections.manage`.
+                 */
+                'permissions' => [
+                    'tasks.view', 'tasks.view_own', 'tasks.update', 'tasks.complete',
+                    'inspections.perform',
+                ],
+                'portal' => 'admin',
             ],
 
             self::CLEANER => [

@@ -233,6 +233,28 @@ about for a week. A signing secret is write-only and never returned.
 A webhook delivery is signed with the same scheme as the event webhooks below,
 so a receiver verifying one verifies the other with the code it already has.
 
+## Photo checks
+
+`/api/v1/photo-checks` serves the supervisor app (`mobile/`) and the Photo
+checks tab. `inspections.perform` runs checks; `inspections.manage` also turns
+them on, approves by hand and decides findings.
+
+1. `GET places` lists the apartments, each with its standard and nearest clean.
+2. `POST standards {property_id, unit_id?}` opens an apartment's standard;
+   `POST standards/{id}/angles` adds an angle and `POST angles/{id}/reference`
+   (multipart `photo`, JPEG) its reference. `PATCH standards/{id} {is_active}`
+   turns the check on.
+3. `POST checks {kind, task_id}` starts a `cleaning` or `checkout` check, or
+   `{kind, property_id, unit_id?}` for an apartment with no clean.
+4. `POST checks/{id}/angles/{angle}/shots` gives leave for one photo, good once
+   and for ten minutes. `POST shots/{id}/photo` sends it. The answer is
+   `checking`, or `retake` with a `reason` (blurry, dark, seen before).
+5. `GET checks/{id}` carries each answer as it arrives: `pass`, `fail` with
+   findings, `retake`, or `unchecked` when the AI gave no usable answer.
+
+`GET damage` lists damage across apartments; `POST findings/{id}/ticket` and
+`/claim` act on one, once each.
+
 ## Webhooks
 
 Register an endpoint (`POST /api/v1/webhook-endpoints`) and the signing secret

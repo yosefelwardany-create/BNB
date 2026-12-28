@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { CircleCheck, CircleMinus, CircleX, Circle, PackageOpen, RotateCcw, TriangleAlert, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import {
@@ -12,6 +13,7 @@ import {
   type ChecklistStep,
   type TurnoverDetail,
 } from '@/api/turnoverSchedule'
+import { CHECK_COLOUR, KIND_LABEL } from '@/components/photo-checks/status'
 import { QueryState } from '@/components/QueryState'
 import { ConfirmDialog } from '@/components/turnovers/host/ConfirmDialog'
 import { MediaGallery } from '@/components/turnovers/host/MediaGallery'
@@ -237,6 +239,22 @@ function DrawerBody({
           turnover.sections.map((room) => <Room key={room.name} room={room} />)
         )}
       </section>
+
+      {turnover.photo_checks.length > 0 && (
+        <section className="th-drawer__section" aria-labelledby={`photo-checks-${turnover.id}`}>
+          <h3 id={`photo-checks-${turnover.id}`} className="th-drawer__heading">
+            Photo checks
+          </h3>
+          <ul className="pc-history">
+            {turnover.photo_checks.map((check) => (
+              <li key={check.id}>
+                <Link to={`/turnovers/photo-checks?check=${check.id}`}>{KIND_LABEL[check.kind]}</Link>
+                <span className={`chip chip--${CHECK_COLOUR[check.status]}`}>{check.status_label}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="th-drawer__section" aria-labelledby={`media-${turnover.id}`}>
         <h3 id={`media-${turnover.id}`} className="th-drawer__heading">

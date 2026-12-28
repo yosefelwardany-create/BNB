@@ -38,6 +38,16 @@ return [
         'model' => env('ANTHROPIC_MODEL', 'claude-haiku-4-5'),
 
         /*
+         * The model that compares a photo of an apartment with its standard.
+         * A clean closes on its answer, and it has to see a crumb or a
+         * hairline crack, so it is a larger one than the guest agent's.
+         *
+         * Opus 5.6 needs an Anthropic organization with 30-day data
+         * retention; under zero data retention set claude-opus-5-5.
+         */
+        'inspection_model' => env('ANTHROPIC_INSPECTION_MODEL', 'claude-opus-5-6'),
+
+        /*
          * US dollars per million tokens, as published in April 2026.
          *
          * A local copy, which means it can go stale. It is here rather than
@@ -53,6 +63,7 @@ return [
         'prices' => [
             'claude-haiku-4-5' => ['input' => 1.00, 'output' => 5.00, 'cache_write' => 1.25, 'cache_read' => 0.10],
             'claude-sonnet-5' => ['input' => 2.00, 'output' => 10.00, 'cache_write' => 2.50, 'cache_read' => 0.20],
+            'claude-opus-5-6' => ['input' => 4.00, 'output' => 20.00, 'cache_write' => 5.00, 'cache_read' => 0.20],
             'claude-opus-5' => ['input' => 5.00, 'output' => 25.00, 'cache_write' => 6.25, 'cache_read' => 0.50],
         ],
 

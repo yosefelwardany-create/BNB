@@ -128,6 +128,12 @@ export interface CleanerTurnoverDetail extends Omit<CleanerTurnover, 'checklist'
   supply_flags: CleanerSupplyFlag[]
   reports: CleanerReport[]
   blockers: string[]
+  /** The supervisor's photo check of this clean, once there is one. */
+  photo_check: {
+    status: string
+    status_label: string
+    notes: { room: string; photo_id: string; photo_url: string | null; fixes: string[] }[]
+  } | null
   limits: MediaLimits
 }
 

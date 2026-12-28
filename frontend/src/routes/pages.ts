@@ -40,6 +40,9 @@ export const TurnoverCleanersPage = lazyPage(() =>
 export const TurnoverChecklistsPage = lazyPage(() =>
   import('@/pages/turnovers/ChecklistsTab').then((m) => m.ChecklistsTab),
 )
+export const PhotoChecksPage = lazyPage(() =>
+  import('@/pages/turnovers/PhotoChecksTab').then((m) => m.PhotoChecksTab),
+)
 export const PropertiesPage = lazyPage(() => import('@/pages/PropertiesPage').then((m) => m.PropertiesPage))
 export const AgentsPage = lazyPage(() => import('@/pages/AgentsPage').then((m) => m.AgentsPage))
 export const GuestsPage = lazyPage(() => import('@/pages/GuestsPage').then((m) => m.GuestsPage))
@@ -89,6 +92,7 @@ const WORKSPACE: Record<string, Preload> = {
   '/operations': OperationsPage.preload,
   '/turnovers': TurnoversPage.preload,
   '/turnovers/cleaners': TurnoverCleanersPage.preload,
+  '/turnovers/photo-checks': PhotoChecksPage.preload,
   '/turnovers/checklists': TurnoverChecklistsPage.preload,
   '/properties': PropertiesPage.preload,
   '/agent': AgentsPage.preload,

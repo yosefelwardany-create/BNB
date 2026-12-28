@@ -8,6 +8,7 @@ use App\Domain\Guests\Models\Guest;
 use App\Domain\Operations\Enums\TaskKind;
 use App\Domain\Operations\Enums\TaskStatus;
 use App\Domain\Operations\Enums\TurnoverState;
+use App\Domain\Operations\Models\PhotoCheck;
 use App\Domain\Operations\Models\Task;
 use App\Domain\Operations\Models\TaskChecklistItem;
 use App\Domain\Operations\Models\TaskComment;
@@ -15,6 +16,7 @@ use App\Domain\Operations\Models\TaskMediaConversion;
 use App\Domain\Operations\Models\TaskPhoto;
 use App\Domain\Operations\Models\TurnoverReport;
 use App\Domain\Operations\Models\TurnoverSupplyFlag;
+use App\Domain\Operations\PhotoChecks\PhotoCheckPresenter;
 use App\Domain\Operations\Support\NextArrivals;
 use App\Domain\Operations\Support\TurnoverStateFilter;
 use App\Domain\Organization\Models\Organization;
@@ -69,7 +71,10 @@ final class TurnoverSchedule
         TurnoverReport::LEFT_BEHIND => 'Left behind',
     ];
 
-    public function __construct(private readonly AccessControl $access) {}
+    public function __construct(
+        private readonly AccessControl $access,
+        private readonly PhotoCheckPresenter $photoChecks,
+    ) {}
 
     /**
      * @param  array{from: CarbonImmutable, to: CarbonImmutable, property_ids?: list<string>, cleaner_ids?: list<string>, states?: list<TurnoverState>, only?: string|null}  $filters
@@ -194,6 +199,8 @@ final class TurnoverSchedule
             'supplies_open' => $supplies->filter(fn (TurnoverSupplyFlag $flag): bool => $flag->isOpen())->count(),
             'resolved_issues' => array_values((array) ($loaded->metadata['resolved_issues'] ?? [])),
             'ready' => UnitReadiness::readyInfo($loaded),
+            'photo_checks' => PhotoCheck::query()->where('task_id', $loaded->getKey())->orderByDesc('kind')->get()
+                ->map(fn (PhotoCheck $check): array => $this->photoChecks->summary($check))->all(),
             'blocked_reason' => $loaded->status === TaskStatus::Blocked ? $loaded->blocked_reason : null,
             'reservation' => $reservation === null ? null : [
                 'id' => $reservation->getKey(),

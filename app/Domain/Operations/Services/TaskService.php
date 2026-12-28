@@ -15,6 +15,7 @@ use App\Domain\Operations\Exceptions\InvalidTaskTransitionException;
 use App\Domain\Operations\Models\ChecklistTemplate;
 use App\Domain\Operations\Models\Task;
 use App\Domain\Operations\Models\TaskChecklistItem;
+use App\Domain\Operations\PhotoChecks\PhotoCheckGate;
 use App\Domain\Platform\Services\SequenceGenerator;
 use App\Domain\Properties\Models\Property;
 use App\Support\Tenancy\TenantContext;
@@ -37,6 +38,7 @@ class TaskService
         private readonly TenantContext $tenancy,
         private readonly SequenceGenerator $sequences,
         private readonly AuditLogger $audit,
+        private readonly PhotoCheckGate $photoChecks,
     ) {}
 
     /**
@@ -289,11 +291,22 @@ class TaskService
     }
 
     /**
-     * What stands between a task and being marked done.
+     * What stands between a task and being marked done: its checklist, and
+     * for a clean in an apartment with a photo standard, its photo check.
      *
      * @return list<string>
      */
     public function completionBlockers(Task $task): array
+    {
+        return array_values(array_filter([...$this->checklistBlockers($task), $this->photoChecks->blocker($task)]));
+    }
+
+    /**
+     * What is still open on the checklist.
+     *
+     * @return list<string>
+     */
+    public function checklistBlockers(Task $task): array
     {
         $blockers = [];
 

@@ -300,6 +300,23 @@ booking that cancels cancels it. A clean left at the old date is worse than no
 clean at all — somebody turns up to an occupied flat and nobody turns up to the
 empty one.
 
+## Photo check
+
+A **standard** is what one apartment (or unit) should look like: **angles**,
+each with a current **reference** photo. A **check** is one round of live photos
+against it, for one clean. The rules:
+
+- With the standard on, a clean cannot complete by any route until its check
+  has passed or a manager has approved it with a reason. The checklist still
+  has to be done as well.
+- Only a real answer passes a photo. No AI, a refusal or an unsure answer
+  leaves it `unchecked`, and the check waits for a manager.
+- A `cleaning` check compares with the reference. A `checkout` check compares
+  with the last photo that passed, looks for damage and missing things only,
+  and never blocks the clean.
+- Damage never fails a clean: re-cleaning cannot mend it. It is reported once
+  and stays open until somebody deals with it.
+
 ## Conversation
 
 One thread per booking party, carrying inbound messages, outbound messages and

@@ -38,6 +38,7 @@ import {
   ScheduledTemplatesPage,
   SettingsPage,
   SiteEditorPage,
+  PhotoChecksPage,
   TurnoverChecklistsPage,
   TurnoverCleanersPage,
   TurnoversPage,
@@ -246,6 +247,7 @@ function TenantRoutes() {
         <Route path="/operations" element={<OperationsPage />} />
         <Route path="/turnovers" element={<TurnoversPage />} />
         <Route path="/turnovers/cleaners" element={<TurnoverCleanersPage />} />
+        <Route path="/turnovers/photo-checks" element={<PhotoChecksPage />} />
         <Route path="/turnovers/checklists" element={<TurnoverChecklistsPage />} />
         <Route path="/properties" element={<PropertiesPage />} />
         <Route path="/agent" element={<AgentsPage />} />

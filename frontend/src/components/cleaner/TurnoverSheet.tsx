@@ -443,6 +443,28 @@ function Detail({
         </Section>
       )}
 
+      {turnover.photo_check != null && turnover.photo_check.notes.length > 0 && (
+        <Section title="To fix before this is done">
+          <ul className="cleaner-reports">
+            {turnover.photo_check.notes.map((note) => (
+              <li key={note.photo_id} className="cleaner-reports__item">
+                <strong>{note.room}</strong>
+                <ul className="cleaner-fixes">
+                  {note.fixes.map((fix) => (
+                    <li key={fix}>{fix}</li>
+                  ))}
+                </ul>
+                {note.photo_url !== null && (
+                  <a className="small" href={note.photo_url} target="_blank" rel="noreferrer">
+                    See the photo
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       <Section title="Checklist">
         <ChecklistPanel
           sections={turnover.checklist.sections}

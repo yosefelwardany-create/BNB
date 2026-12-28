@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { FRESH } from '@/api/queries'
+import type { CheckSummary } from '@/api/photoChecks'
 import type { TurnoverState } from '@/api/turnoverState'
 import type { Money } from '@/api/types'
 
@@ -166,6 +167,7 @@ export interface TurnoverDetail extends ScheduleRow {
   media: TurnoverMedia[]
   reports: TurnoverReport[]
   cleaner_reports: CleanerReport[]
+  photo_checks: CheckSummary[]
   supply_flags: SupplyFlag[]
   supplies_open: number
   resolved_issues: { summary: string | null; resolved_at: string | null; by_name: string | null; note: string | null }[]

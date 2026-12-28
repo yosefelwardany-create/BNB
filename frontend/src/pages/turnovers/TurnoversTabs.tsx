@@ -5,6 +5,7 @@ import type { NewFeatureKey } from '@/lib/newFeatures'
 
 const TABS: { to: string; label: string; end: boolean; permissions: string[]; isNew?: NewFeatureKey }[] = [
   { to: '/turnovers', label: 'Schedule', end: true, permissions: ['tasks.view'] },
+  { to: '/turnovers/photo-checks', label: 'Photo checks', end: false, permissions: ['inspections.perform', 'inspections.manage'], isNew: 'photo-checks' },
   { to: '/turnovers/cleaners', label: 'Cleaners', end: false, permissions: ['users.view', 'tasks.assign'], isNew: 'cleaner-accounts' },
   { to: '/turnovers/checklists', label: 'Checklists', end: false, permissions: ['checklists.manage'] },
 ]

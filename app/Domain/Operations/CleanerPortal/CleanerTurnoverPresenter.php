@@ -11,6 +11,7 @@ use App\Domain\Operations\Models\TaskChecklistItem;
 use App\Domain\Operations\Models\TaskPhoto;
 use App\Domain\Operations\Models\TurnoverReport;
 use App\Domain\Operations\Models\TurnoverSupplyFlag;
+use App\Domain\Operations\PhotoChecks\PhotoCheckPresenter;
 use App\Domain\Operations\Services\TaskService;
 use App\Domain\Operations\Services\UnitReadiness;
 use App\Domain\Operations\Support\HousekeepingNotes;
@@ -36,6 +37,7 @@ final class CleanerTurnoverPresenter
     public function __construct(
         private readonly HousekeepingNotes $notes,
         private readonly TaskService $tasks,
+        private readonly PhotoCheckPresenter $photoChecks,
     ) {}
 
     /** The property's own calendar day the clean belongs to. */
@@ -216,6 +218,7 @@ final class CleanerTurnoverPresenter
             'supply_flags' => $flags->map(fn (TurnoverSupplyFlag $flag): array => $this->supplyFlag($flag, $mine, $open))->values()->all(),
             'reports' => $reports->map(fn (TurnoverReport $report): array => $this->report($report, $mine, $open))->values()->all(),
             'blockers' => $this->tasks->completionBlockers($task),
+            'photo_check' => $this->photoChecks->forCleaner($task),
             'limits' => MediaRules::limits(),
         ];
     }

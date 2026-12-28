@@ -33,6 +33,12 @@ use App\Domain\Messaging\Models\MessageTemplate;
 use App\Domain\Messaging\Models\SavedReply;
 use App\Domain\Notifications\Models\Notification;
 use App\Domain\Operations\Models\ChecklistTemplate;
+use App\Domain\Operations\Models\PhotoAngle;
+use App\Domain\Operations\Models\PhotoCheck;
+use App\Domain\Operations\Models\PhotoFinding;
+use App\Domain\Operations\Models\PhotoReference;
+use App\Domain\Operations\Models\PhotoShot;
+use App\Domain\Operations\Models\PhotoStandard;
 use App\Domain\Operations\Models\Task;
 use App\Domain\Operations\Models\TaskChecklistItem;
 use App\Domain\Operations\Models\TaskComment;
@@ -168,6 +174,12 @@ return [
     'quote' => Quote::class,
 
     // Operations
+    'photo_standard' => PhotoStandard::class,
+    'photo_angle' => PhotoAngle::class,
+    'photo_reference' => PhotoReference::class,
+    'photo_check' => PhotoCheck::class,
+    'photo_shot' => PhotoShot::class,
+    'photo_finding' => PhotoFinding::class,
     'task' => Task::class,
     'checklist_template' => ChecklistTemplate::class,
     'task_checklist_item' => TaskChecklistItem::class,
