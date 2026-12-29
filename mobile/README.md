@@ -7,6 +7,12 @@ SDK 58.
 It asks for the camera and nothing else. There is no gallery picker, on
 purpose; do not add one.
 
+The camera guides each photo to its reference. `src/lib/pose.ts` reads how the
+phone is held; the shutter unlocks when tilt and level match, or after 12
+seconds. The compass only says which way to turn: indoors it is too unreliable
+to lock on. Distance is not measured, the reference photo laid over the picture
+shows it. Neither sensor needs a permission prompt.
+
 ## Run it
 
 ```bash
@@ -26,12 +32,16 @@ a development build; release builds need https.
 You need an Apple Developer account, a Google Play Console account and a free
 Expo account.
 
-1. Choose the app's permanent identifier and set `APP_IDENTIFIER`
-   (for example `com.yourcompany.supervisor`) wherever the app is built.
-2. `npx eas-cli init`, then add the project id it gives you to
-   `app.config.ts` under `extra.eas.projectId`.
-3. `npx eas-cli build --profile preview` for a build your team can install, or
-   `--profile production` for the stores, then `npx eas-cli submit`.
+1. `npx eas-cli login`, then `npx eas-cli init`. Put the project id it prints
+   in `EAS_PROJECT_ID` in `app.config.ts`.
+2. Android, a build your team installs from a link:
+   `npx eas-cli build --platform android --profile preview`
+3. iPhone, to TestFlight:
+   `npx eas-cli build --platform ios --profile production --auto-submit`
+
+The app's identifier is `com.habitatpms.supervisor`. It is permanent: a store
+treats another one as another app. Builds sign in to the address in `eas.json`
+(`EXPO_PUBLIC_API_URL`).
 
 ## Check it
 

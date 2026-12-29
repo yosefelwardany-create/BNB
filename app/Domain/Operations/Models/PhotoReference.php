@@ -19,12 +19,13 @@ class PhotoReference extends BaseModel
     use BelongsToOrganization;
 
     protected $fillable = [
-        'organization_id', 'photo_angle_id', 'disk', 'path', 'width', 'height', 'sha256', 'sharpness', 'taken_by_id', 'retired_at',
+        'organization_id', 'photo_angle_id', 'disk', 'path', 'width', 'height', 'sha256', 'sharpness',
+        'pitch', 'roll', 'heading', 'taken_by_id', 'retired_at',
     ];
 
     protected function casts(): array
     {
-        return ['sharpness' => 'float', 'retired_at' => 'immutable_datetime'];
+        return ['sharpness' => 'float', 'pitch' => 'float', 'roll' => 'float', 'heading' => 'float', 'retired_at' => 'immutable_datetime'];
     }
 
     public function angle(): BelongsTo
@@ -35,6 +36,16 @@ class PhotoReference extends BaseModel
     public function takenBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'taken_by_id');
+    }
+
+    /**
+     * How the phone was held, for the app to guide the next photo to.
+     *
+     * @return array{pitch: float, roll: float|null, heading: float|null}|null
+     */
+    public function pose(): ?array
+    {
+        return $this->pitch === null ? null : ['pitch' => $this->pitch, 'roll' => $this->roll, 'heading' => $this->heading];
     }
 
     public function url(): ?string

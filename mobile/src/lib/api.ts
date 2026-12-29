@@ -1,5 +1,6 @@
 import { Platform } from 'react-native'
 import { photoPart } from './photoPart'
+import type { Pose } from './pose'
 
 /** Habitat's API, as the supervisor app uses it (docs/api.md, Photo checks). */
 
@@ -10,6 +11,11 @@ export type ShotStatus = 'open' | 'checking' | 'pass' | 'fail' | 'retake' | 'unc
 export interface Picture {
   id: string
   url: string | null
+}
+
+/** The picture to match, and how the phone was held for it, if known. */
+export interface Reference extends Picture {
+  pose: Pose | null
 }
 
 export interface CheckSummary {
@@ -65,7 +71,7 @@ export interface CheckAngle {
   room: string
   name: string
   guidance: string | null
-  reference: Picture | null
+  reference: Reference | null
   shot: Shot | null
 }
 
@@ -82,7 +88,7 @@ export interface Angle {
   name: string
   guidance: string | null
   look_for: string | null
-  reference: Picture | null
+  reference: Reference | null
 }
 
 export interface Standard {
@@ -194,8 +200,9 @@ export function createApi({ server, token, organizationId, onSignedOut }: Connec
 
   const data = async <T>(promise: Promise<{ data: T }>): Promise<T> => (await promise).data
 
-  async function upload<T>(path: string, uri: string): Promise<T> {
+  async function upload<T>(path: string, uri: string, fields: object = {}): Promise<T> {
     const form = new FormData()
+    for (const [name, value] of Object.entries(fields)) if (value != null) form.append(name, String(value))
     await photoPart(form, uri)
 
     return data(request<{ data: T }>('POST', path, form, 90))
@@ -217,7 +224,7 @@ export function createApi({ server, token, organizationId, onSignedOut }: Connec
       data(request<{ data: Standard }>('PATCH', `photo-checks/standards/${id}`, { is_active: active })),
     addAngle: (standardId: string, angle: AngleInput) =>
       data(request<{ data: Angle }>('POST', `photo-checks/standards/${standardId}/angles`, angle)),
-    sendReference: (angleId: string, uri: string) => upload<Angle>(`photo-checks/angles/${angleId}/reference`, uri),
+    sendReference: (angleId: string, uri: string, pose: Pose | null) => upload<Angle>(`photo-checks/angles/${angleId}/reference`, uri, pose ?? {}),
 
     startCheck: (kind: CheckKind, place: Pick<Place, 'property_id' | 'unit_id' | 'clean'>) =>
       data(

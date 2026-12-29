@@ -1,9 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { ApiError, type Shot } from './api'
+import type { Pose } from './pose'
 import { useSigned } from './session'
 
 type Target = { mode: 'check'; checkId: string; angleId: string } | { mode: 'reference'; standardId: string; angleId: string }
+
+/** A photo just taken, and how the phone was held for it, if known. */
+export interface Taken {
+  uri: string
+  pose: Pose | null
+}
 
 /**
  * Sends one live photo. A photo for a check needs the server's leave first,
@@ -27,9 +34,9 @@ export function usePhoto(target: Target) {
   }
 
   const send = useMutation({
-    mutationFn: async (uri: string): Promise<string | null> => {
+    mutationFn: async ({ uri, pose }: Taken): Promise<string | null> => {
       if (target.mode === 'reference') {
-        await api.sendReference(target.angleId, uri)
+        await api.sendReference(target.angleId, uri, pose)
 
         return null
       }

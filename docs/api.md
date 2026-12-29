@@ -242,7 +242,8 @@ them on, approves by hand and decides findings.
 1. `GET places` lists the apartments, each with its standard and nearest clean.
 2. `POST standards {property_id, unit_id?}` opens an apartment's standard;
    `POST standards/{id}/angles` adds an angle and `POST angles/{id}/reference`
-   (multipart `photo`, JPEG) its reference. `PATCH standards/{id} {is_active}`
+   (multipart `photo`, JPEG) its reference, with how the phone was held if known
+   (`pitch`, `roll`, `heading` in degrees, returned as `reference.pose`). `PATCH standards/{id} {is_active}`
    turns the check on.
 3. `POST checks {kind, task_id}` starts a `cleaning` or `checkout` check, or
    `{kind, property_id, unit_id?}` for an apartment with no clean.

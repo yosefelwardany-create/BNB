@@ -148,8 +148,8 @@ reservation and purpose, which is what makes regeneration idempotent when a
 booking moves.
 
 Photo checks add six tables: `photo_standards` and `photo_angles` (what to
-photograph), `photo_references` (the photo to match; the current one has no
-`retired_at`, older ones are kept), `photo_checks` (one per task and kind),
+photograph), `photo_references` (the photo to match and how the phone was held; the
+current one has no `retired_at`, older ones are kept), `photo_checks` (one per task and kind),
 `photo_shots` (every photo taken, with the reference or earlier shot it was
 compared with) and `photo_findings` (what was seen, and what became of it).
 

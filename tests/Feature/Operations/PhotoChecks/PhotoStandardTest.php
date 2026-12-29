@@ -131,9 +131,27 @@ class PhotoStandardTest extends TestCase
         $this->assertNotNull($photo->problem(), 'A plain wall of one colour has nothing to compare.');
     }
 
-    private function takeReference(string $angle, string $like = 'sharp', $as = null)
+    public function test_how_the_phone_was_held_guides_the_next_photo(): void
+    {
+        $this->buildPhotoChecks();
+        $angle = $this->angle('Kitchen', 'From the door', reference: false);
+
+        $this->takeReference($angle->getKey(), pose: ['pitch' => 120])->assertUnprocessable()->assertJsonValidationErrors('pitch');
+        $this->takeReference($angle->getKey(), pose: ['pitch' => -12.5, 'roll' => 2, 'heading' => 271.25])
+            ->assertOk()->assertJsonPath('data.reference.pose', ['pitch' => -12.5, 'roll' => 2, 'heading' => 271.25]);
+
+        $check = $this->start();
+        $angles = $this->actingAsUser($this->sam, $this->organization)->getJson("/api/v1/photo-checks/checks/{$check->getKey()}")->assertOk()->json('data.angles');
+        $this->assertSame(-12.5, collect($angles)->firstWhere('id', $angle->getKey())['reference']['pose']['pitch']);
+
+        // A phone without the sensors still takes a reference photo.
+        $plain = $this->angle('Bathroom', 'From the door', reference: false);
+        $this->takeReference($plain->getKey())->assertOk()->assertJsonPath('data.reference.pose', null);
+    }
+
+    private function takeReference(string $angle, string $like = 'sharp', $as = null, array $pose = [])
     {
         return $this->actingAsUser($as ?? $this->sam, $this->organization)
-            ->post("/api/v1/photo-checks/angles/{$angle}/reference", ['photo' => $this->photo($like)], ['Accept' => 'application/json']);
+            ->post("/api/v1/photo-checks/angles/{$angle}/reference", ['photo' => $this->photo($like), ...$pose], ['Accept' => 'application/json']);
     }
 }
