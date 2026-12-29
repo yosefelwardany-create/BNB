@@ -7,6 +7,12 @@ SDK 58.
 It asks for the camera and nothing else. There is no gallery picker, on
 purpose; do not add one.
 
+The camera guides each photo to its reference. `src/lib/pose.ts` reads how the
+phone is held; the shutter unlocks when tilt and level match, or after 12
+seconds. The compass only says which way to turn: indoors it is too unreliable
+to lock on. Distance is not measured, the reference photo laid over the picture
+shows it. Neither sensor needs a permission prompt.
+
 ## Run it
 
 ```bash

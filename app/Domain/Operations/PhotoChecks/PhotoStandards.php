@@ -94,9 +94,11 @@ final class PhotoStandards
     /**
      * Take an angle's reference photo.
      *
+     * @param  array{pitch?: float|null, roll?: float|null, heading?: float|null}  $pose  how the phone was held
+     *
      * @throws ValidationException when it is blurry or dark, or replaces one without the right to
      */
-    public function setReference(PhotoAngle $angle, UploadedFile $file, User $by, bool $mayReplace): PhotoReference
+    public function setReference(PhotoAngle $angle, UploadedFile $file, User $by, bool $mayReplace, array $pose = []): PhotoReference
     {
         $photo = PhotoFile::from($file);
 
@@ -107,7 +109,7 @@ final class PhotoStandards
         $stored = null;
 
         try {
-            return DB::transaction(function () use ($angle, $photo, $by, $mayReplace, &$stored): PhotoReference {
+            return DB::transaction(function () use ($angle, $photo, $by, $mayReplace, $pose, &$stored): PhotoReference {
                 PhotoAngle::query()->whereKey($angle->getKey())->lockForUpdate()->firstOrFail();
                 $current = $angle->reference()->first();
 
@@ -125,6 +127,7 @@ final class PhotoStandards
 
                 $reference = PhotoReference::query()->create([
                     ...$stored,
+                    ...$pose,
                     'organization_id' => $angle->organization_id,
                     'photo_angle_id' => $angle->getKey(),
                     'width' => $photo->width,

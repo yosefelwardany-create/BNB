@@ -52,6 +52,7 @@ final class PhotoCheckPresenter
             'position' => $angle->position,
             'reference' => $angle->reference === null ? null : [
                 ...$this->picture($angle->reference),
+                'pose' => $angle->reference->pose(),
                 'taken_at' => $angle->reference->created_at?->toIso8601String(),
                 'taken_by' => $angle->reference->takenBy?->fullName(),
             ],
@@ -227,7 +228,10 @@ final class PhotoCheckPresenter
             'room' => $angle->room,
             'name' => $angle->name,
             'guidance' => $angle->guidance,
-            'reference' => $angle->reference === null ? null : $this->picture($angle->reference),
+            'reference' => $angle->reference === null ? null : [
+                ...$this->picture($angle->reference),
+                'pose' => $angle->reference->pose(),
+            ],
             'shot' => $shots->isEmpty() ? null : $this->shot($shots->last()),
             // Earlier photos worth seeing again: the ones that were judged.
             'earlier' => $shots->slice(0, -1)

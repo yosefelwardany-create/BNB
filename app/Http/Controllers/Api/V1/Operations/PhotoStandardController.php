@@ -16,6 +16,7 @@ use App\Domain\Users\Services\AccessControl;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 /**
  * The apartments, and what each should look like.
@@ -105,9 +106,16 @@ class PhotoStandardController extends Controller
     public function reference(Request $request, PhotoAngle $angle): JsonResponse
     {
         $this->reach($angle->standard->property_id);
-        $request->validate(PhotoCheckController::PHOTO);
+        $data = $request->validate([
+            ...PhotoCheckController::PHOTO,
+            'pitch' => ['nullable', 'numeric', 'between:-90,90'],
+            'roll' => ['nullable', 'numeric', 'between:-180,180'],
+            'heading' => ['nullable', 'numeric', 'between:0,360'],
+        ]);
 
-        $this->standards->setReference($angle, $request->file('photo'), $this->currentUser(), $this->mayManage());
+        $this->standards->setReference(
+            $angle, $request->file('photo'), $this->currentUser(), $this->mayManage(), Arr::only($data, ['pitch', 'roll', 'heading']),
+        );
 
         return response()->json(['data' => $this->present->angle($angle->refresh())]);
     }

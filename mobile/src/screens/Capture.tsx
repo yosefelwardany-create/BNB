@@ -7,15 +7,19 @@ import { useKeepAwake } from 'expo-keep-awake'
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { ApiError, type Picture } from '../lib/api'
+import { ApiError, type Reference } from '../lib/api'
 import { queueAfter } from '../lib/checks'
+import type { Pose } from '../lib/pose'
 import { useSigned } from '../lib/session'
-import { usePhoto } from '../lib/usePhoto'
+import { usePhoto, type Taken } from '../lib/usePhoto'
+import { AimGuide } from '../ui/AimGuide'
 import { Button, Loading, Notice, styles as shared } from '../ui/parts'
 import { colour } from '../ui/theme'
 import type { ScreenProps } from './routes'
 
 const LONGEST_SIDE = 2048
+/** How long somebody tries to line up before the photo may be taken anyway. */
+const PATIENCE_MS = 12_000
 
 /** Which angle the camera is open for, whichever way it was opened. */
 function useAngle(params: ScreenProps<'Capture'>['route']['params']) {
@@ -23,7 +27,7 @@ function useAngle(params: ScreenProps<'Capture'>['route']['params']) {
   const check = useQuery({ queryKey: ['check', params.mode === 'check' ? params.checkId : null], queryFn: () => api.check(params.mode === 'check' ? params.checkId : ''), enabled: params.mode === 'check' })
   const standard = useQuery({ queryKey: ['standard', params.mode === 'reference' ? params.standardId : null], queryFn: () => api.standard(params.mode === 'reference' ? params.standardId : ''), enabled: params.mode === 'reference' })
   const query = params.mode === 'check' ? check : standard
-  const angles: { id: string; room: string; name: string; guidance: string | null; reference: Picture | null }[] | undefined = query.data?.angles
+  const angles: { id: string; room: string; name: string; guidance: string | null; reference: Reference | null }[] | undefined = query.data?.angles
 
   return { angle: angles?.find((each) => each.id === params.angleId), query }
 }
@@ -45,7 +49,11 @@ export function Capture({ navigation, route }: ScreenProps<'Capture'>) {
   const [ghost, setGhost] = useState(true)
   const [torch, setTorch] = useState(false)
   const [taking, setTaking] = useState(false)
-  const [taken, setTaken] = useState<string | null>(null)
+  const [taken, setTaken] = useState<Taken | null>(null)
+  const pose = useRef<Pose | null>(null)
+  // Until the sensors say otherwise: a phone without them is not held up.
+  const [lined, setLined] = useState(true)
+  const [patience, setPatience] = useState(true)
   const [problem, setProblem] = useState<string | null>(null)
 
   useEffect(() => {
@@ -54,6 +62,16 @@ export function Capture({ navigation, route }: ScreenProps<'Capture'>) {
     ask()?.catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Wrong sensors, or a room that has changed, must not stop a check. The
+  // comparison still refuses a photo taken from somewhere else.
+  const looking = taken === null
+  useEffect(() => {
+    if (lined || !looking) return
+    const timer = setTimeout(() => setPatience(false), PATIENCE_MS)
+
+    return () => clearTimeout(timer)
+  }, [lined, looking])
 
   function finish() {
     if (params.mode === 'reference') {
@@ -67,8 +85,8 @@ export function Capture({ navigation, route }: ScreenProps<'Capture'>) {
     else navigation.replace('Capture', { mode: 'check', checkId: params.checkId, angleId: next, queue: rest })
   }
 
-  function submit(uri: string) {
-    send.mutate(uri, {
+  function submit(photo: Taken) {
+    send.mutate(photo, {
       onSuccess: (refused) => {
         if (Platform.OS !== 'web') {
           void Haptics.notificationAsync(refused === null ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning)
@@ -94,14 +112,16 @@ export function Capture({ navigation, route }: ScreenProps<'Capture'>) {
     setTaking(true)
     setProblem(null)
     send.reset()
+    const held = pose.current
     try {
       const photo = await camera.current.takePictureAsync({ quality: 0.9, exif: false })
       const longest = Math.max(photo.width, photo.height)
       const context = ImageManipulator.manipulate(photo.uri)
       if (longest > LONGEST_SIDE) context.resize(photo.width >= photo.height ? { width: LONGEST_SIDE } : { height: LONGEST_SIDE })
       const image = await (await context.renderAsync()).saveAsync({ compress: 0.85, format: SaveFormat.JPEG })
-      setTaken(image.uri)
-      submit(image.uri)
+      const next = { uri: image.uri, pose: held }
+      setTaken(next)
+      submit(next)
     } catch {
       setProblem('The camera did not take a photo. Try again.')
     } finally {
@@ -125,6 +145,10 @@ export function Capture({ navigation, route }: ScreenProps<'Capture'>) {
 
   const sending = send.isPending
   const failed = send.error
+  // A new reference photo may be taken from anywhere; a check matches the old one.
+  const target = params.mode === 'check' ? (angle.reference?.pose ?? null) : null
+  const held = !lined && target !== null
+  const blocked = !ready || taking || sending || (held && patience)
   const overlay = ghost && taken === null && angle.reference?.url != null
 
   return (
@@ -161,7 +185,8 @@ export function Capture({ navigation, route }: ScreenProps<'Capture'>) {
             style={[StyleSheet.absoluteFill, { opacity: 0.35 }]}
           />
         )}
-        {taken !== null && <Image accessibilityLabel="The photo you took" source={{ uri: taken }} contentFit="cover" style={StyleSheet.absoluteFill} />}
+        {looking && <AimGuide target={target} pose={pose} onLined={setLined} />}
+        {taken !== null && <Image accessibilityLabel="The photo you took" source={{ uri: taken.uri }} contentFit="cover" style={StyleSheet.absoluteFill} />}
         {sending && (
           <View style={styles.sending}>
             <ActivityIndicator size="large" color={colour.lime} />
@@ -172,6 +197,7 @@ export function Capture({ navigation, route }: ScreenProps<'Capture'>) {
 
       <View style={styles.bottom}>
         {problem !== null && <Notice tone="wait">{problem}</Notice>}
+        {held && looking && !patience && <Text style={styles.hint}>Cannot line it up? Take the photo as close as you can.</Text>}
         {failed !== null && taken !== null ? (
           <>
             <Notice>{failed.message}</Notice>
@@ -184,10 +210,10 @@ export function Capture({ navigation, route }: ScreenProps<'Capture'>) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Take the photo"
-              accessibilityState={{ disabled: !ready || taking || sending }}
-              disabled={!ready || taking || sending}
+              accessibilityState={{ disabled: blocked }}
+              disabled={blocked}
               onPress={() => void shoot()}
-              style={({ pressed }) => [styles.shutter, (pressed || !ready || taking || sending) && { opacity: 0.5 }]}
+              style={({ pressed }) => [styles.shutter, (pressed || blocked) && { opacity: 0.5 }]}
             />
             <Toggle label="Light" on={torch} disabled={false} onPress={() => setTorch(!torch)} />
           </View>

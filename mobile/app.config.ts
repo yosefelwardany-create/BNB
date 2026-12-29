@@ -35,6 +35,8 @@ const config: ExpoConfig = {
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.READ_MEDIA_IMAGES',
       'android.permission.SYSTEM_ALERT_WINDOW',
+      // Only step counting needs it; the camera guide does not.
+      'android.permission.ACTIVITY_RECOGNITION',
     ],
   },
   plugins: [
@@ -47,6 +49,8 @@ const config: ExpoConfig = {
         barcodeScannerEnabled: false,
       },
     ],
+    // Apple wants the reason in the app even though the guide never asks for it.
+    ['expo-sensors', { motionPermission: 'Habitat uses how the phone is held to line each photo up with its reference photo.' }],
     ['expo-secure-store', { faceIDPermission: false }],
     ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#1e271b' }],
   ],
