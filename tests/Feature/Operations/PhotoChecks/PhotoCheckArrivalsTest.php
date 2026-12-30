@@ -12,6 +12,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Tests\Feature\Operations\Concerns\BuildsPhotoChecks;
 use Tests\TestCase;
 
@@ -114,8 +115,15 @@ class PhotoCheckArrivalsTest extends TestCase
 
     public function test_it_is_on_the_schedule(): void
     {
-        $this->assertNotNull(collect($this->app->make(Schedule::class)->events())
-            ->first(fn (Event $event): bool => str_contains((string) $event->command, 'photo-checks:warn-arrivals')));
+        // Listing the schedule loads routes/schedule.php: in a full run
+        // nothing else may have loaded it yet.
+        Artisan::call('schedule:list');
+
+        $event = collect($this->app->make(Schedule::class)->events())
+            ->first(fn (Event $event): bool => str_contains((string) $event->command, 'photo-checks:warn-arrivals'));
+
+        $this->assertNotNull($event, 'photo-checks:warn-arrivals is not on the schedule.');
+        $this->assertSame('*/5 * * * *', $event->expression);
     }
 
     private function arrival(string $day): Reservation
