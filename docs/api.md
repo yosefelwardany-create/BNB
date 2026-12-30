@@ -253,6 +253,11 @@ them on, approves by hand and decides findings.
 5. `GET checks/{id}` carries each answer as it arrives: `pass`, `fail` with
    findings, `retake`, or `unchecked` when the AI gave no usable answer.
 
+`photo-checks:warn-arrivals` runs every five minutes. It raises a
+`photo_check.arrival` notification for an apartment that is on and has not
+passed since the last guest left: ahead of the next arrival, and once more when
+the guest may come in.
+
 `GET damage` lists damage across apartments; `POST findings/{id}/ticket` and
 `/claim` act on one, once each.
 

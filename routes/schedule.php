@@ -137,6 +137,14 @@ return function (Schedule $schedule): void {
         ->withoutOverlapping()
         ->onOneServer();
 
+    // Photo checks: warn while there is still time when a guest is about to
+    // arrive at an apartment that has not passed. Reads nothing further when
+    // no apartment has the check on.
+    $schedule->command('photo-checks:warn-arrivals')
+        ->everyFiveMinutes()
+        ->withoutOverlapping()
+        ->onOneServer();
+
     // Finance: retry failed payments that are due, and advance payment
     // schedules whose instalment date has arrived.
     $schedule->command('payments:process-due-schedules')

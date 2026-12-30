@@ -88,6 +88,22 @@ return [
 
     'releases' => [
 
+        // The warning before an arrival.
+        [
+            'id' => '2026-12-30-unchecked-arrivals',
+            'date' => '2026-12-30',
+            'title' => 'A warning before a guest arrives to an unchecked apartment',
+            'visibility' => 'public',
+            'audience' => ['host'],
+            'items' => [
+                [
+                    'category' => 'new',
+                    'title' => 'Not checked, and a guest on the way',
+                    'description' => 'When an apartment with photo checks on has not passed since the last guest left, managers and supervisors get an alert in the bell: two hours before arrival on a same-day turnover, six hours before when it has been empty, and again if the guest may already come in.',
+                ],
+            ],
+        ],
+
         // Round 12: photo checks.
         [
             'id' => '2026-12-28-photo-checks',

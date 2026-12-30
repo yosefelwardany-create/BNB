@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Operations\PhotoChecks;
+
+use App\Domain\Notifications\Models\Notification;
+use App\Domain\Operations\Models\PhotoCheck;
+use App\Domain\Reservations\Models\Reservation;
+use App\Domain\Users\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Feature\Operations\Concerns\BuildsPhotoChecks;
+use Tests\TestCase;
+
+/**
+ * A guest left Alfama Loft on 12 December, in Lisbon (UTC in winter). Whoever
+ * comes next should not walk into an apartment nobody checked.
+ */
+class PhotoCheckArrivalsTest extends TestCase
+{
+    use BuildsPhotoChecks, RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->buildPhotoChecks();
+    }
+
+    public function test_a_same_day_arrival_is_warned_about_two_hours_ahead_and_again_when_due(): void
+    {
+        $this->arrival('2026-12-12');
+
+        $this->at('12:55');
+        $this->assertSame([], $this->warnings($this->host), 'The clean is still under way.');
+
+        $this->at('13:05');
+        $this->at('13:10');
+        $ahead = $this->warnings($this->host);
+        $this->assertSame(['Guest arrives at 15:00, not checked: Alfama Loft'], array_column($ahead, 'title'));
+        $this->assertSame('It has had no photo check since the last guest left.', $ahead[0]['body']);
+        $this->assertCount(1, $this->warnings($this->sam), 'The supervisor can go and check it.');
+        $this->assertSame([], $this->warnings($this->rita));
+
+        $this->at('15:01');
+        $this->at('15:30');
+        $this->assertSame('Guest may be here, not checked: Alfama Loft', $this->warnings($this->host)[1]['title']);
+        $this->assertCount(2, $this->warnings($this->host));
+    }
+
+    public function test_an_empty_apartment_is_warned_about_earlier(): void
+    {
+        $this->arrival('2026-12-14');
+
+        $this->at('09:05', '2026-12-13');
+        $this->assertSame([], $this->warnings($this->host));
+
+        $this->at('09:05', '2026-12-14');
+        $this->assertCount(1, $this->warnings($this->host));
+    }
+
+    public function test_an_apartment_that_passed_is_left_alone_until_it_is_sent_back(): void
+    {
+        $this->arrival('2026-12-14');
+        $check = $this->start();
+        $this->at('10:00');
+        $check->update(['status' => PhotoCheck::PASSED, 'finished_at' => now()]);
+
+        $this->at('09:05', '2026-12-14');
+        $this->assertSame([], $this->warnings($this->host));
+
+        $again = $this->task->replicate(['reference', 'generation_key', 'completed_at']);
+        $again->forceFill(['reference' => 'TSK-AGAIN', 'generated_by' => 'reclean', 'generation_key' => 'reclean:test', 'status' => 'assigned'])->save();
+        $this->at('09:10', '2026-12-14');
+        $this->assertSame(['It was sent back for a re-clean and has not been checked again.'], array_column($this->warnings($this->host), 'body'));
+    }
+
+    public function test_it_says_what_is_missing_and_opens_the_check(): void
+    {
+        $this->arrival('2026-12-12');
+        $check = $this->start();
+        $check->update(['status' => PhotoCheck::NEEDS_FIX]);
+
+        $this->at('13:05');
+        $warning = $this->warnings($this->host)[0];
+        $this->assertSame('The photo check found things to put right, and they have not passed yet.', $warning['body']);
+        $this->assertSame('/turnovers/photo-checks?check='.$check->getKey(), $warning['url']);
+    }
+
+    public function test_a_check_from_an_earlier_stay_does_not_count(): void
+    {
+        $this->start()->update(['status' => PhotoCheck::PASSED, 'finished_at' => now()]);
+        $this->stay($this->property, '2026-12-14', '2026-12-16');
+        $this->arrival('2026-12-16');
+
+        $this->at('13:05', '2026-12-16');
+        $this->assertSame(['It has had no photo check since the last guest left.'], array_column($this->warnings($this->host), 'body'));
+    }
+
+    public function test_nobody_is_warned_about_a_cancelled_arrival_or_with_the_check_off(): void
+    {
+        $arrival = $this->arrival('2026-12-12');
+        $arrival->forceFill(['status' => 'cancelled'])->save();
+        $this->at('13:05');
+
+        $arrival->forceFill(['status' => 'confirmed'])->save();
+        $this->standard->update(['is_active' => false]);
+        $this->at('13:10');
+
+        $this->assertSame([], $this->warnings($this->host));
+    }
+
+    public function test_it_is_on_the_schedule(): void
+    {
+        $this->assertNotNull(collect($this->app->make(Schedule::class)->events())
+            ->first(fn (Event $event): bool => str_contains((string) $event->command, 'photo-checks:warn-arrivals')));
+    }
+
+    private function arrival(string $day): Reservation
+    {
+        return $this->stay($this->property, $day, CarbonImmutable::parse($day)->addDays(2)->toDateString());
+    }
+
+    private function at(string $time, string $day = '2026-12-12'): void
+    {
+        $this->travelTo(CarbonImmutable::parse("{$day} {$time}", 'UTC'));
+        $this->artisan('photo-checks:warn-arrivals')->assertSuccessful();
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function warnings(User $user): array
+    {
+        return Notification::query()->withoutGlobalScopes()->where('user_id', $user->getKey())->where('type', 'photo_check.arrival')->orderBy('id')->get()->toArray();
+    }
+}
