@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Operations\PhotoCheckController;
+use App\Http\Controllers\Api\V1\Operations\PhotoCheckDeviceController;
 use App\Http\Controllers\Api\V1\Operations\PhotoStandardController;
 use Illuminate\Support\Facades\Route;
 
@@ -24,6 +25,8 @@ Route::prefix('photo-checks')->name('photo-checks.')->middleware('permission:ins
     $manage = 'permission:inspections.manage';
 
     Route::get('places', [PhotoStandardController::class, 'places'])->name('places');
+
+    Route::put('device', [PhotoCheckDeviceController::class, 'update'])->middleware('throttle:30,1')->name('device');
 
     Route::post('standards', [PhotoStandardController::class, 'store'])->name('standards.store');
     Route::get('standards/{standard}', [PhotoStandardController::class, 'show'])->name('standards.show');

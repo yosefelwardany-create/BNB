@@ -152,6 +152,7 @@ photograph), `photo_references` (the photo to match and how the phone was held; 
 current one has no `retired_at`, older ones are kept), `photo_checks` (one per task and kind),
 `photo_shots` (every photo taken, with the reference or earlier shot it was
 compared with) and `photo_findings` (what was seen, and what became of it).
+`push_devices` holds the phones that get their alerts, each tied to its sign-in.
 
 ### Messaging
 
