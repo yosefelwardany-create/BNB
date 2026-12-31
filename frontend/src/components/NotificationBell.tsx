@@ -53,6 +53,7 @@ const ICONS: Record<string, typeof Bell> = {
   'photo_check.review': Camera,
   'photo_check.damage': Camera,
   'photo_check.wanted': Camera,
+  'photo_check.arrival': TriangleAlert,
 }
 
 export function NotificationBell() {

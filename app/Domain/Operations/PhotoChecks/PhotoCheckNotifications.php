@@ -8,6 +8,7 @@ use App\Domain\Notifications\Services\Notifier;
 use App\Domain\Operations\Models\PhotoCheck;
 use App\Domain\Operations\Models\PhotoFinding;
 use App\Domain\Operations\Models\Task;
+use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\Membership;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
@@ -26,6 +27,8 @@ final class PhotoCheckNotifications
     public const DAMAGE = 'photo_check.damage';
 
     public const WANTED = 'photo_check.wanted';
+
+    public const ARRIVAL = 'photo_check.arrival';
 
     public function __construct(
         private readonly Notifier $notifier,
@@ -76,10 +79,22 @@ final class PhotoCheckNotifications
             sprintf('%s has finished cleaning. Open the supervisor app to check it.', $by->fullName()), $task, '/turnovers/photo-checks', 'high', $by);
     }
 
-    public static function place(Task $task): string
+    /** A guest is close, or may already come in, and the apartment has not passed. */
+    public function arrivalNotReady(Reservation $arrival, ?PhotoCheck $check, string $problem, bool $due): void
     {
-        $property = $task->property?->displayName() ?? 'an apartment';
-        $unit = trim((string) $task->unit?->name);
+        $time = $arrival->arrivalMoment()->format('H:i');
+        $title = $due ? 'Guest may be here, not checked: ' : sprintf('Guest arrives at %s, not checked: ', $time);
+
+        // Supervisors too: they are the ones who can go and check it. No guest name, they may not see it.
+        $this->toHolders(['inspections.manage', 'inspections.perform'], self::ARRIVAL, $title.self::place($arrival),
+            $problem.($due ? sprintf(' Arrival was from %s.', $time) : ''), $arrival,
+            $check === null ? '/turnovers/photo-checks' : self::url($check), 'high');
+    }
+
+    public static function place(Task|Reservation $subject): string
+    {
+        $property = $subject->property?->displayName() ?? 'an apartment';
+        $unit = trim((string) $subject->unit?->name);
 
         return $unit === '' ? $property : $property.', '.$unit;
     }
@@ -106,47 +121,48 @@ final class PhotoCheckNotifications
             ->values()->all();
     }
 
-    private function toHolders(string $permission, string $type, string $title, string $body, Task $task, string $url, string $priority, ?User $except = null): void
+    /** @param string|list<string> $permissions any one of them */
+    private function toHolders(string|array $permissions, string $type, string $title, string $body, Task|Reservation $subject, string $url, string $priority, ?User $except = null): void
     {
-        $organizationId = (string) $task->organization_id;
+        $organizationId = (string) $subject->organization_id;
 
-        foreach ($this->members($task) as $membership) {
+        foreach ($this->members($subject) as $membership) {
             $user = $membership->user;
             $allowed = $this->access->restrictedPropertyIds($user, $organizationId);
 
-            if ($user->is($except) || ! $this->access->allows($user, $permission, $organizationId)
-                || ($allowed !== null && ! in_array($task->property_id, $allowed, true))) {
+            if ($user->is($except) || ! collect((array) $permissions)->contains(fn (string $permission): bool => $this->access->allows($user, $permission, $organizationId))
+                || ($allowed !== null && ! in_array($subject->property_id, $allowed, true))) {
                 continue;
             }
 
-            $this->send($user, $type, $title, $body, $task, $url, $priority);
+            $this->send($user, $type, $title, $body, $subject, $url, $priority);
         }
     }
 
     /** @return Collection<int, Membership> */
-    private function members(Task $task): Collection
+    private function members(Task|Reservation $subject): Collection
     {
         return Membership::query()->with('user')
-            ->where('organization_id', $task->organization_id)
+            ->where('organization_id', $subject->organization_id)
             ->where('status', 'active')
             ->get()
             ->filter(fn (Membership $membership): bool => $membership->user !== null)
             ->unique('user_id');
     }
 
-    private function send(User $user, string $type, string $title, string $body, Task $task, string $url, string $priority): void
+    private function send(User $user, string $type, string $title, string $body, Task|Reservation $subject, string $url, string $priority): void
     {
         $this->notifier->notify(
             recipient: $user,
             type: $type,
             title: Str::limit($title, 250),
             body: $body,
-            subject: $task,
+            subject: $subject,
             url: $url,
             priority: $priority,
             icon: 'camera',
-            data: ['task_id' => $task->getKey(), 'property_id' => $task->property_id],
-            organizationId: (string) $task->organization_id,
+            data: [$subject instanceof Task ? 'task_id' : 'reservation_id' => $subject->getKey(), 'property_id' => $subject->property_id],
+            organizationId: (string) $subject->organization_id,
         );
     }
 }
