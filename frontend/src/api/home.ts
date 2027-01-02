@@ -380,10 +380,26 @@ export const HOME_KEYS = {
 
 const unwrap = <T>(response: { data: T }): T => response.data
 
+/** For a property nobody gave a colour. */
+const COLOURS = ['#4fa3a5', '#d9a441', '#d2735c', '#7a8fd6', '#8fb04a', '#cf6f93', '#5c9bd1', '#c98a5b', '#b07cc0', '#5aa97a']
+
+/**
+ * A colour for each agent without one, handed out in the order the properties
+ * were added: neighbours differ, and a new property never recolours an old one.
+ */
+function withColours(room: HomeRoom): HomeRoom {
+  const order = room.agents.map((agent) => agent.property_id).sort()
+
+  return {
+    ...room,
+    agents: room.agents.map((agent) => ({ ...agent, color: agent.color ?? COLOURS[order.indexOf(agent.property_id) % COLOURS.length] ?? null })),
+  }
+}
+
 export const homeRoomQuery = () =>
   queryOptions({
     queryKey: HOME_KEYS.room,
-    queryFn: () => api.get<{ data: HomeRoom }>('home/room').then(unwrap),
+    queryFn: () => api.get<{ data: HomeRoom }>('home/room').then(unwrap).then(withColours),
     staleTime: FRESH.live,
   })
 

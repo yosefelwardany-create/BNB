@@ -199,8 +199,8 @@
 .desk__frame-blank path { fill: none; stroke: #6d7a5d; stroke-width: 1.4; stroke-linejoin: round; }
 .desk__body { fill: color-mix(in srgb, var(--desk-accent) 46%, #101710); }
 .desk__body-edge { fill: none; stroke: color-mix(in srgb, var(--desk-accent) 50%, #fff); stroke-width: 1.5; stroke-linecap: round; opacity: var(--desk-lamp); }
-.desk__topper { fill: color-mix(in srgb, var(--desk-accent) 72%, #101710); }
-.desk__topper-line { fill: none; stroke: color-mix(in srgb, var(--desk-accent) 72%, #101710); stroke-width: 3; stroke-linecap: round; }
+.desk__topper { fill: color-mix(in srgb, var(--desk-accent) 88%, #fff); }
+.desk__topper-line { fill: none; stroke: color-mix(in srgb, var(--desk-accent) 88%, #fff); stroke-width: 3; stroke-linecap: round; }
 .desk__head-ring { fill: #101710; }
 .desk__face { fill: var(--desk-accent); }
 .desk__initial { fill: #101710; font: 700 13px var(--font-display); }
@@ -338,6 +338,12 @@
 
 .home-audience { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 4px 7px; font-size: 13px; }
 .home-audience .property-card__agent-avatar { width: 28px; height: 28px; font-size: 12px; }
+.home-audience--habitat { color: var(--text-muted); margin-bottom: 4px; }
+.home-audience--habitat strong { color: var(--text); }
+/* An agent with no face of its own wears its letter in its own colour. */
+.home-audience span.property-card__agent-avatar,
+.home-picker__agent span.property-card__agent-avatar,
+.home-entry__face span.property-card__agent-avatar { background: var(--desk-accent); color: #101710; }
 .home-audience__who { display: grid; line-height: 1.25; }
 .home-audience__who > span { color: var(--text-muted); font-size: 12.5px; }
 .home-audience__ways { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
@@ -401,7 +407,6 @@
 .home-starters button:hover { border-color: var(--lime-600); color: var(--text); }
 .home-starters button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .home-starters .home-starters__more { display: inline-flex; align-items: center; gap: 6px; border-color: transparent; background: none; color: var(--accent-text); }
-.home-several { position: absolute; bottom: 0; left: 0; z-index: 3; }
 
 .home-newday {
   margin: 0 0 10px;

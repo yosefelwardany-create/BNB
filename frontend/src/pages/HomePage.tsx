@@ -239,6 +239,8 @@ function Room({ scope }: { scope: string }) {
                   onSend={() => void talk.send()}
                   onFocus={setFocus}
                   onAddAgents={() => setSheet('add')}
+                  // With desks in view they are pressed one by one; else from the list.
+                  onChoose={() => (compact || talking ? setSheet('add') : setFocus(several(focus)))}
                 />
 
                 {!talking && (
@@ -297,17 +299,6 @@ function Room({ scope }: { scope: string }) {
             }}
             onAll={() => setSheet('needs')}
           />
-        )}
-
-        {!compact && !talking && agents.length > 1 && (
-          <button
-            type="button"
-            className="btn btn--sm btn--ghost home-several"
-            aria-pressed={choosing}
-            onClick={() => setFocus(choosing ? HABITAT : several(focus))}
-          >
-            {choosing ? 'Stop choosing' : 'Choose several agents'}
-          </button>
         )}
 
         <p className="sr-only" aria-live="polite">

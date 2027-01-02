@@ -4,7 +4,7 @@ import { Check } from 'lucide-react'
 import type { HomeAgent } from '@/api/home'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { AgentDialog } from '@/components/AgentGroups'
-import { agentsCount, fullNameOf } from '@/components/home/people'
+import { accentOf, agentsCount, fullNameOf } from '@/components/home/people'
 import { agentGroupsQuery } from '@/lib/agentGroups'
 
 /** More agents than this and a search box earns its place. */
@@ -92,6 +92,7 @@ export function AgentPicker({
                 <button
                   type="button"
                   className={`home-picker__agent${on ? ' is-on' : ''}`}
+                  style={{ '--desk-accent': accentOf(agent) } as React.CSSProperties}
                   aria-pressed={several ? on : undefined}
                   aria-label={`${fullNameOf(agent)}: ${agent.state_label}`}
                   onClick={() => (several ? toggle(agent.property_id) : onOne?.(agent.property_id))}

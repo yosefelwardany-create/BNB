@@ -1,5 +1,5 @@
 import { forwardRef, useId } from 'react'
-import { ArrowLeft, Plus, SendHorizontal, X } from 'lucide-react'
+import { ArrowLeft, Plus, SendHorizontal, Users, X } from 'lucide-react'
 import type { HomeAgent, HomeFocus } from '@/api/home'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { accentOf, agentsCount, fullNameOf } from '@/components/home/people'
@@ -28,8 +28,10 @@ export const Composer = forwardRef<
     onSend: () => void
     onFocus: (focus: HomeFocus) => void
     onAddAgents: () => void
+    /** Start choosing several agents, from Habitat. */
+    onChoose: () => void
   }
->(function Composer({ focus, agents, text, sending, unsent, onType, onSend, onFocus, onAddAgents }, box) {
+>(function Composer({ focus, agents, text, sending, unsent, onType, onSend, onFocus, onAddAgents, onChoose }, box) {
   const id = useId()
   const nobody = focus.mode === 'group' && focus.property_ids.length === 0
   const { label, placeholder } = wording(focus, agents)
@@ -43,7 +45,7 @@ export const Composer = forwardRef<
         onSend()
       }}
     >
-      <Audience focus={focus} agents={agents} onFocus={onFocus} onAddAgents={onAddAgents} />
+      <Audience focus={focus} agents={agents} onFocus={onFocus} onAddAgents={onAddAgents} onChoose={onChoose} />
 
       <div className="home-composer__box">
         <label className="sr-only" htmlFor={id}>
@@ -117,11 +119,13 @@ function Audience({
   agents,
   onFocus,
   onAddAgents,
+  onChoose,
 }: {
   focus: HomeFocus
   agents: HomeAgent[]
   onFocus: (focus: HomeFocus) => void
   onAddAgents: () => void
+  onChoose: () => void
 }) {
   const back = (
     <button
@@ -146,7 +150,23 @@ function Audience({
     </span>
   )
 
-  if (focus.mode === 'habitat') return record === false ? null : <div className="home-audience">{record}</div>
+  if (focus.mode === 'habitat') {
+    if (agents.length < 2) return record === false ? null : <div className="home-audience">{record}</div>
+
+    return (
+      <div className="home-audience home-audience--habitat" role="group" aria-label="Who you are talking to">
+        <span>
+          To <strong>Habitat</strong>, for all {agents.length} properties
+        </span>
+        {record}
+        <span className="home-audience__ways">
+          <button type="button" className="btn btn--sm btn--ghost" onClick={onChoose}>
+            <Users size={14} aria-hidden /> Choose several agents
+          </button>
+        </span>
+      </div>
+    )
+  }
 
   const people = focus.property_ids.map((id) => ({ id, agent: agents.find((one) => one.property_id === id) }))
 
@@ -154,7 +174,12 @@ function Audience({
     const agent = people[0]?.agent
 
     return (
-      <div className="home-audience" role="group" aria-label="Who you are talking to">
+      <div
+        className="home-audience"
+        role="group"
+        aria-label="Who you are talking to"
+        style={{ '--desk-accent': accentOf(agent) } as React.CSSProperties}
+      >
         {agent !== undefined && <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={28} />}
         <span className="home-audience__who">
           <strong>{agent?.agent_name ?? 'Agent'}</strong>

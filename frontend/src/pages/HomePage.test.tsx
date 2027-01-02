@@ -346,6 +346,39 @@ describe('speaking to several agents', () => {
     })
   })
 
+  it('says who hears it from the start, and chooses from the list once the conversation is under way', async () => {
+    const user = userEvent.setup()
+    await openHome({ day: homeDay({ entries: [homeEntry({ body: 'Good morning.' })] }) })
+
+    expect(audience()).toHaveTextContent(`To Habitat, for all ${ROOM_AGENTS.length} properties`)
+    await user.click(screen.getByRole('button', { name: 'Choose several agents' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Add agents' })
+    await user.click(within(sheet).getByRole('button', { name: /^Alex/ }))
+    await user.click(within(sheet).getByRole('button', { name: /^Cy/ }))
+    await user.click(within(sheet).getByRole('button', { name: 'Talk to these 2 agents' }))
+
+    expect(audience()).toHaveTextContent('Only these 2 agents get this.')
+  })
+
+  it('gives every agent a colour of its own, the same each time', async () => {
+    const agents = ROOM_AGENTS.slice(0, 3).map((agent) => ({ ...agent, color: null, avatar: null }))
+    const colours = () =>
+      Object.fromEntries(
+        screen
+          .getAllByRole('button')
+          .map((button) => [button.getAttribute('aria-label') ?? button.textContent, button.querySelector<SVGElement>('svg.desk')] as const)
+          .flatMap(([name, desk]) => (desk === null ? [] : [[name, desk.style.getPropertyValue('--desk-accent')]])),
+      ) as Record<string, string>
+    const { unmount } = await openHome({ room: homeRoom({ agents }) })
+    const first = colours()
+    expect(new Set(Object.values(first)).size).toBe(3)
+    unmount()
+
+    // Listed in another order (one needs somebody), nobody changes colour.
+    await openHome({ room: homeRoom({ agents: [...agents].reverse() }) })
+    expect(colours()).toEqual(first)
+  })
+
   it('adds agents from the list and from a saved group', async () => {
     const user = userEvent.setup()
     await openHome({

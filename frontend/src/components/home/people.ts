@@ -7,19 +7,12 @@ import { botFace } from '@/lib/botAvatars'
 
 export const HABITAT: HomeFocus = { mode: 'habitat', property_ids: [], record: null }
 
-/** For an agent nobody gave a face and a property nobody gave a colour. */
-const ACCENTS = ['#d9a441', '#4fa3a5', '#d2735c', '#7a8fd6', '#8fb04a', '#b07cc0', '#c98a5b', '#5aa97a', '#cf6f93', '#5c9bd1']
-
-/**
- * The colour an agent keeps everywhere on Home: its face's, else the
- * property's own, else one that always comes out the same for that property.
- */
-export function accentOf(agent: Pick<HomeAgent, 'avatar' | 'color' | 'property_id'> | null | undefined): string {
+/** The colour an agent keeps everywhere on Home: its face's, else its property's. */
+export function accentOf(agent: Pick<HomeAgent, 'avatar' | 'color'> | null | undefined): string {
   const face = botFace(agent?.avatar)?.bg
   if (face !== undefined) return face
-  if (agent?.color?.startsWith('#') === true) return agent.color
 
-  return agent == null ? '#b8cc4a' : ACCENTS[numberOf(agent.property_id) % ACCENTS.length]
+  return agent?.color?.startsWith('#') === true ? agent.color : '#b8cc4a'
 }
 
 export type Outline = 'antenna' | 'headphones' | 'cap' | 'bun' | 'beret' | 'ears'
@@ -28,16 +21,11 @@ const OUTLINES: Outline[] = ['antenna', 'headphones', 'cap', 'bun', 'beret', 'ea
 
 /** The shape an agent is known by across the room, before its colour or name. */
 export function outlineOf(agent: Pick<HomeAgent, 'property_id'>): Outline {
-  // Counted apart from the colour, so two agents who share one differ in the other.
-  return OUTLINES[Math.floor(numberOf(agent.property_id) / ACCENTS.length) % OUTLINES.length]
-}
-
-/** The same number for the same id, on every screen and every visit. */
-function numberOf(id: string): number {
+  // Counted from the id, so it is the same on every screen and every visit.
   let sum = 7
-  for (const letter of id) sum = (sum * 31 + letter.charCodeAt(0)) % 1_000_003
+  for (const letter of agent.property_id) sum = (sum * 31 + letter.charCodeAt(0)) % 1_000_003
 
-  return sum
+  return OUTLINES[sum % OUTLINES.length] ?? 'antenna'
 }
 
 /** "Alex, Alfama Terrace": an agent is never named without its property. */
