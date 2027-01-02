@@ -62,6 +62,14 @@ if [ "$RUN_MIGRATIONS" = "true" ]; then
     # (clients:provision --reconcile-memberships) that is never run on boot.
     php artisan clients:provision
 
+    # A platform owner from the service's settings, for an operator with no
+    # shell: PLATFORM_ADMIN_EMAIL and a temporary PLATFORM_ADMIN_PASSWORD.
+    # Creates the account once; an account that exists keeps its password.
+    if [ -n "$PLATFORM_ADMIN_EMAIL" ]; then
+        php artisan platform:create-admin \
+            || echo "[habitat] the platform owner from PLATFORM_ADMIN_EMAIL was not created." >&2
+    fi
+
     # Bookings confirmed on the channel but still shown as an inquiry: closed
     # here from what is stored, with the conversation moved onto the booking,
     # then every connection's open inquiries are re-read from the queue.
