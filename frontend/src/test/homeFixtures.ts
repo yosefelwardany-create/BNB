@@ -82,7 +82,7 @@ export function attentionItem(overrides: Partial<HomeAttention> = {}): HomeAtten
   return {
     key: 'check:prp_2',
     kind: 'unchecked_arrival',
-    severity: 'interrupt',
+    urgent: true,
     property_id: 'prp_2',
     property_name: 'Baixa Loft',
     agent_name: 'Bea',

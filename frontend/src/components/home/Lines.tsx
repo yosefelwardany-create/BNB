@@ -1,7 +1,8 @@
 import { useState, type CSSProperties } from 'react'
-import type { HomeAgent, HomeAttention, HomeLevel } from '@/api/home'
+import type { HomeAgent, HomeAttention } from '@/api/home'
 import { BrandMark } from '@/components/BrandMark'
 import { Bot } from '@/components/home/Bot'
+import { Mark } from '@/components/home/Mark'
 import { accentOf, byWeight, listed } from '@/components/home/people'
 import { Due } from '@/components/home/PropertyCard'
 
@@ -85,7 +86,7 @@ export function Lines({
                 {item.title}
                 <Due says={item} />
               </span>
-              <Mark level={item.severity === 'interrupt' ? 'urgent' : 'note'} />
+              <Mark level={item.urgent ? 'urgent' : 'note'} />
             </button>
           </li>
         ))}
@@ -145,12 +146,4 @@ function HabitatFace() {
       <BrandMark size={26} />
     </span>
   )
-}
-
-const SAID: Partial<Record<HomeLevel, string>> = { urgent: 'Urgent', note: 'To look at', working: 'At work' }
-
-function Mark({ level }: { level: HomeLevel }) {
-  const said = SAID[level]
-
-  return said === undefined ? null : <span className={`home-mark home-mark--${level}`}>{said}</span>
 }

@@ -1,6 +1,6 @@
 # Habitat Home: design
 
-Date: 2 January 2027. Base: `claude/wizardly-clarke-ixyxs2` at `91f6e6a`.
+Date: 2 January 2027. Base: `claude/wizardly-clarke-ixyxs2` at `91f6e6a`, later `b53dd23`.
 
 ## Why
 
@@ -10,8 +10,8 @@ who needs them, and what to do next, and can run the day from one conversation.
 
 ## Goals
 
-- A signed-in homepage: a live scene of the agents, one sentence about today, and
-  a composer that works at once.
+- A signed-in homepage: the agents, a short line from each, and a composer that
+  works at once. How it looks is under "The look" below.
 - One private conversation per person, workspace and workspace day, kept on the
   server. Past days are read-only.
 - Three ways to talk: Habitat (everything I may see), one agent, or a chosen
@@ -77,6 +77,24 @@ Tables (additive only): `home_days`, `home_entries`, `home_drafts`,
 - Undo is offered only for settings that can truly be set back, and only while
   the value is still the one Home set. It is itself previewed.
 - Imported threads from before go-live never raise an alert.
+
+### The look
+
+Settled with the owner on 2 January 2027, after a first version with a live scene:
+
+- Only Home is drawn this way. Every other page keeps the design it has.
+- Plain and quiet: no top bar, no backdrop, no green. The menu is folded to its
+  icons, comes out while it is pointed at, and can be kept open in Settings.
+- An agent is the logo's robot in the agent's own colour, flat and light. They
+  float in a row over the chat: glowing when all is well, flashing orange for
+  something to look at, red for something urgent. Pointing at one shows a
+  picture of its property.
+- The edge of the screen has the colour of the agent being spoken to, or the
+  colours of several, blended evenly. Speaking to Habitat, it has none.
+- One line from each agent, in its colour. No summary in paragraphs.
+- The box starts in the middle and goes to the bottom once somebody writes.
+- What needs somebody, the agents and the earlier days open from the left, and
+  only when they are asked for.
 
 ### Rollout
 

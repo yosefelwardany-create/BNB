@@ -65,6 +65,12 @@ final readonly class Attention
         return $this->severity === self::INTERRUPT;
     }
 
+    /** A guest without an answer, or a door about to open on a place nobody checked. */
+    public function urgent(): bool
+    {
+        return in_array($this->kind, [self::GUEST_WAITING, self::UNCHECKED_ARRIVAL], true);
+    }
+
     /** @return array<string, mixed> */
     public function toArray(): array
     {
@@ -72,6 +78,7 @@ final readonly class Attention
             'key' => $this->key(),
             'kind' => $this->kind,
             'severity' => $this->severity,
+            'urgent' => $this->urgent(),
             'property_id' => $this->property?->getKey(),
             'property_name' => $this->property?->displayName(),
             'agent_name' => $this->property === null ? null : AgentNames::bot($this->property),

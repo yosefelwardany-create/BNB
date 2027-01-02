@@ -206,12 +206,17 @@ describe('the front of Home', () => {
       room: homeRoom({
         since_last_visit: {
           at: '2027-01-01T18:00:00+00:00',
-          changes: [{ text: 'Alex answered 4 guests', tone: 'good', property_id: 'prp_1' }],
+          changes: [
+            { text: 'Baixa Loft: Kitchen photo still needs review', tone: 'warning', property_id: 'prp_2' },
+            { text: 'Alex answered 4 guests', tone: 'good', property_id: 'prp_1' },
+          ],
         },
       }),
     })
 
     expect(await screen.findByText('Alex answered 4 guests')).toBeInTheDocument()
+    // What still needs somebody is in that agent's own line, and is not said twice.
+    expect(screen.queryByText('Baixa Loft: Kitchen photo still needs review')).not.toBeInTheDocument()
     await waitFor(() => expect(api.callsTo('POST', 'home/visit')).toHaveLength(1))
 
     // The next poll has nothing new to say; what was read on the way in stays.

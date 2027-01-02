@@ -27,6 +27,7 @@ const GUEST = attentionItem({
 const AIRBNB = attentionItem({
   key: 'channel',
   kind: 'channel_error',
+  urgent: false,
   property_id: null,
   property_name: null,
   agent_name: null,
@@ -62,6 +63,8 @@ describe('what needs a person', () => {
     expect(items[0]).toHaveTextContent(KITCHEN.explanation)
     expect(items[1]).toHaveTextContent('Guest waiting for an answer (2)')
     expect(items[2]).toHaveTextContent('Your account')
+    expect(items[1]).toHaveTextContent('Urgent')
+    expect(items[2]).toHaveTextContent('To look at')
   })
 
   it('never takes the keyboard away from what is being typed', async () => {

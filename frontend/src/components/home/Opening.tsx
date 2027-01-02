@@ -47,19 +47,23 @@ export function Since({
   since,
   agents,
   timezone,
+  settled = false,
   onDismiss,
 }: {
   since: SinceLastVisit | null
   agents: HomeAgent[]
   timezone: string
+  /** Only what is not waiting for anybody, where the page already says what is. */
+  settled?: boolean
   /** Over a conversation it can be put away once it is read. */
   onDismiss?: () => void
 }) {
   const [all, setAll] = useState(false)
-  if (since === null || since.changes.length === 0) return null
+  const changes = since?.changes.filter((change) => !settled || change.tone !== 'warning') ?? []
+  if (since === null || changes.length === 0) return null
 
-  const shown = all ? since.changes : since.changes.slice(0, AT_A_GLANCE)
-  const rest = since.changes.length - shown.length
+  const shown = all ? changes : changes.slice(0, AT_A_GLANCE)
+  const rest = changes.length - shown.length
 
   return (
     <section className="home-since" aria-label="Since your last visit">

@@ -30,6 +30,8 @@ describe('the design tokens', () => {
 
     const defined = new Set([
       ...[...css.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]),
+      // Registered, with a first value of its own.
+      ...[...css.matchAll(/@property\s+(--[\w-]+)/g)].map((match) => match[1]),
       // Set on an element from code: the pointer spotlight, the tilt, chart colours.
       ...[...source.matchAll(/['"`](--[\w-]+)['"`]/g)].map((match) => match[1]),
     ])

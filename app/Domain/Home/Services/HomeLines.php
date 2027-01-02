@@ -20,7 +20,6 @@ use Illuminate\Support\Collection;
  */
 class HomeLines
 {
-    /** A guest without an answer, or a door about to open on a place nobody checked. */
     public const URGENT = 'urgent';
 
     /** Worth a look when there is a moment. */
@@ -67,7 +66,7 @@ class HomeLines
 
     public static function level(Attention $item): string
     {
-        return in_array($item->kind, [Attention::GUEST_WAITING, Attention::UNCHECKED_ARRIVAL], true) ? self::URGENT : self::NOTE;
+        return $item->urgent() ? self::URGENT : self::NOTE;
     }
 
     /** @param  Collection<int, Attention>  $needs */

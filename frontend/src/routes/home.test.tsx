@@ -24,8 +24,10 @@ function openAt(route: string, overrides: Parameters<typeof session>[0]) {
   return renderWithProviders(<App />, { route })
 }
 
-const atHome = () => screen.findByPlaceholderText('Ask Habitat or tell it what to do…')
-const atDashboard = () => screen.findByRole('heading', { level: 1, name: /^(Good|Hello|Dashboard)/ })
+// Each screen is fetched when it is first opened, which on a busy machine takes longer than a second.
+const LOADING = { timeout: 5_000 }
+const atHome = () => screen.findByPlaceholderText('Ask Habitat or tell it what to do…', undefined, LOADING)
+const atDashboard = () => screen.findByRole('heading', { level: 1, name: /^(Good|Hello|Dashboard)/ }, LOADING)
 
 afterEach(() => vi.unstubAllGlobals())
 

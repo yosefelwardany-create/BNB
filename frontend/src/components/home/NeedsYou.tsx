@@ -1,6 +1,7 @@
 import { Plug } from 'lucide-react'
 import type { HomeAgent, HomeAttention } from '@/api/home'
 import { AgentDialog } from '@/components/AgentGroups'
+import { Mark } from '@/components/home/Mark'
 import { Due, PropertyPhoto } from '@/components/home/PropertyCard'
 
 /**
@@ -33,7 +34,7 @@ export function NeedsYou({
         <ul className="home-needs">
           {items.map((item) => (
             <li key={item.key}>
-              <button type="button" className={`home-need home-need--${item.severity}`} onClick={() => onOpen(item)}>
+              <button type="button" className="home-need" onClick={() => onOpen(item)}>
                 {item.property_id === null ? (
                   <span className="home-photo-of home-photo-of--none">
                     <Plug size={20} aria-hidden />
@@ -47,7 +48,10 @@ export function NeedsYou({
                   />
                 )}
                 <span className="home-need__text">
-                  <span className="home-need__who">{who(item)}</span>
+                  <span className="home-need__who">
+                    <span>{who(item)}</span>
+                    <Mark level={item.urgent ? 'urgent' : 'note'} />
+                  </span>
                   <strong>
                     {item.title}
                     {item.count > 1 && ` (${item.count})`}

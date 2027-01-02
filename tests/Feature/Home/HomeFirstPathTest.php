@@ -36,6 +36,7 @@ class HomeFirstPathTest extends TestCase
         $this->assertCount(3, $room['agents']);
         $this->assertSame('guest_waiting:'.$this->loft->getKey(), $room['attention'][0]['key']);
         $this->assertSame('interrupt', $room['attention'][0]['severity']);
+        $this->assertTrue($room['attention'][0]['urgent']);
         $this->assertSame('Ada', $room['attention'][0]['agent_name']);
         $this->assertSame([], $room['stale']);
 

@@ -218,7 +218,8 @@ function Room({ scope }: { scope: string }) {
                           onItem={openItem}
                         />
                       )}
-                      {focus.mode === 'habitat' && <Since since={since} agents={agents} timezone={tools.timezone} />}
+                      {/* What still needs somebody already stands in a line above. */}
+                      {focus.mode === 'habitat' && <Since since={since} settled agents={agents} timezone={tools.timezone} />}
                     </div>
                   </>
                 )}

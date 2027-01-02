@@ -102,7 +102,8 @@ export interface HomeAttention {
   key: string
   kind: HomeAttentionKind
   /** `interrupt` comes forward; `quiet` waits in the list. */
-  severity: 'interrupt' | 'quiet'
+  /** Somebody is waiting, or is about to be: red rather than orange. */
+  urgent: boolean
   /** Null for something about the whole account, such as a connection. */
   property_id: string | null
   property_name: string | null

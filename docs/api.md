@@ -288,7 +288,8 @@ management workspace. `GET auth/me` says whether it is the first screen:
 
 In `GET room`, every agent has `says`: one line about its own property, with a
 `level` (`urgent`, `note`, `working`, `good`, `info`, `calm`), the `text`, and the
-`key` of the alert it is about, if any. `brief.glance` counts today's arrivals,
+`key` of the alert it is about, if any. An alert that is `urgent` has
+somebody waiting, or about to. `brief.glance` counts today's arrivals,
 departures and stays, and is null for somebody who may not see bookings;
 `brief.slip` names the figure that fell most against the week before, or is null.
 
