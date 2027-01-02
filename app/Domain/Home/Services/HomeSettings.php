@@ -18,6 +18,7 @@ use App\Domain\Reviews\Services\ReviewReplyModes;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -41,6 +42,9 @@ class HomeSettings
     public const REVIEW_REPLIES = AgentBulkSettings::REVIEW_REPLIES;
 
     public const PHOTO_CHECK = 'photo_check';
+
+    /** On for some of a property's apartments and off for others. A state to show, never one to set. */
+    public const MIXED = 'mixed';
 
     /** What each is called, and exactly what it controls. */
     private const ABOUT = [
@@ -93,6 +97,7 @@ class HomeSettings
     {
         return match (true) {
             $value === null => 'Not set up',
+            $value === self::MIXED => 'On for some of its apartments',
             $setting === self::REVIEW_REPLIES => ReviewReplyModes::label((string) $value),
             default => $value ? 'On' : 'Off',
         };
@@ -107,17 +112,48 @@ class HomeSettings
     /** What it is set to now; null when there is nothing to switch yet. */
     public function value(Property $property, string $setting): bool|string|null
     {
-        $brief = AgentBrief::fromSettings($property->settings);
+        return $this->values(collect([$property]), $setting)[$property->getKey()];
+    }
 
-        return match ($setting) {
-            self::AGENT => $brief->enabled,
-            self::AUTOMATIC_REPLIES => $brief->automaticGuestReplies,
-            self::PREAPPROVAL => $this->preapproval->enabledFor($property),
-            self::LEARNING => (bool) AgentLearningSetting::query()->where('property_id', $property->getKey())->value('enabled'),
-            self::REVIEW_REPLIES => ReviewReplySetting::modeFor($property->getKey()),
-            self::PHOTO_CHECK => $this->photoCheck($property),
-            default => null,
+    /**
+     * The same for many properties at once, in one look.
+     *
+     * @param  SupportCollection<int, Property>  $properties
+     * @return array<string, bool|string|null>
+     */
+    public function values(SupportCollection $properties, string $setting): array
+    {
+        $ids = $properties->map->getKey()->all();
+        $brief = static fn (Property $property): AgentBrief => AgentBrief::fromSettings($property->settings);
+
+        $read = match ($setting) {
+            self::AGENT => fn (Property $property): bool => $brief($property)->enabled,
+            self::AUTOMATIC_REPLIES => fn (Property $property): bool => $brief($property)->automaticGuestReplies,
+            self::PREAPPROVAL => fn (Property $property): bool => $this->preapproval->enabledFor($property),
+            self::LEARNING => (function () use ($ids): callable {
+                $on = AgentLearningSetting::query()->whereIn('property_id', $ids)->pluck('enabled', 'property_id');
+
+                return static fn (Property $property): bool => (bool) ($on[$property->getKey()] ?? false);
+            })(),
+            self::REVIEW_REPLIES => (function () use ($ids): callable {
+                $modes = ReviewReplySetting::query()->whereIn('property_id', $ids)->pluck('mode', 'property_id');
+
+                return static fn (Property $property): string => $modes[$property->getKey()] ?? ReviewReplySetting::OFF;
+            })(),
+            self::PHOTO_CHECK => (function () use ($ids): callable {
+                $active = PhotoStandard::query()->whereIn('property_id', $ids)->get(['property_id', 'is_active'])->groupBy('property_id')
+                    ->map(fn (SupportCollection $standards): bool|string => match ($standards->where('is_active', true)->count()) {
+                        $standards->count() => true,
+                        0 => false,
+                        default => self::MIXED,
+                    });
+
+                return static fn (Property $property): bool|string|null => $active[$property->getKey()] ?? null;
+            })(),
+            default => static fn (): null => null,
         };
+
+        return $properties->mapWithKeys(static fn (Property $property): array => [$property->getKey() => $read($property)])->all();
     }
 
     /**
@@ -195,13 +231,6 @@ class HomeSettings
             $setting === self::PREAPPROVAL && ! $brief->enabled && $this->preapproval->enabledFor($property) => 'On, but not in effect: the agent itself is off.',
             default => null,
         };
-    }
-
-    private function photoCheck(Property $property): ?bool
-    {
-        $standards = $this->standardsOf($property);
-
-        return $standards->isEmpty() ? null : $standards->every(fn (PhotoStandard $standard): bool => $standard->is_active);
     }
 
     /** @return Collection<int, PhotoStandard> */

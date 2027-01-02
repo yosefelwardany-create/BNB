@@ -123,17 +123,20 @@ class WhyUncheckedTool extends Looks
 
         $open = ! $cleared && in_array($check->status, PhotoCheck::OPEN, true);
 
+        $buttons = array_values(array_filter([
+            $open && ! $check->isCheckout() && $context->can('inspections.manage')
+                ? Blocks::tool('Approve by hand', 'approve_photo_check', ['photo_check_id' => $check->getKey()], [$property->getKey()])
+                : null,
+            // The photos carry their own way into the check.
+            $photos === [] ? Blocks::link('Open the photo check', '/turnovers/photo-checks?check='.$check->getKey()) : null,
+        ]));
+
         return new HomeAnswer(
             $body.($when === null ? '' : ' '.$when),
             array_values(array_filter([
                 $photos === [] ? null : Blocks::photos((string) $check->getKey(), $photos),
                 $open && ! $context->can('inspections.manage') ? Blocks::notice('Approving it by hand needs a manager. You can take the missing photos again in the supervisor app.') : null,
-                Blocks::buttons([
-                    $open && ! $check->isCheckout() && $context->can('inspections.manage')
-                        ? Blocks::tool('Approve by hand', 'approve_photo_check', ['photo_check_id' => $check->getKey()], [$property->getKey()])
-                        : null,
-                    Blocks::link('Open the check', '/turnovers/photo-checks?check='.$check->getKey()),
-                ]),
+                $buttons === [] ? null : Blocks::buttons($buttons),
                 Blocks::coverage($context),
             ])),
             record: new HomeRecord(HomeRecord::PHOTO_CHECK, (string) $check->getKey(), 'Photo check at '.$name),
@@ -145,7 +148,7 @@ class WhyUncheckedTool extends Looks
     private function several(HomeContext $context): HomeAnswer
     {
         $arrivals = $context->can('reservations.view')
-            ? $this->stays->arrivals($context->properties)->concat($this->stays->arrivals($context->properties, 1))
+            ? $this->stays->arrivals($context)->concat($this->stays->arrivals($context, 1))
             : collect();
         $unchecked = $arrivals->filter(fn (Reservation $stay): bool => $this->stays->readiness($stay)['state'] !== HomeStays::READY)->values();
 

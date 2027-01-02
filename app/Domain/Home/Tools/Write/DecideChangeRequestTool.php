@@ -13,6 +13,7 @@ use App\Domain\Home\Models\HomeAction;
 use App\Domain\Home\Models\HomeActionTarget;
 use App\Domain\Home\Services\HomeAttention;
 use App\Domain\Home\Services\HomeStays;
+use App\Domain\Home\Support\Words;
 use App\Domain\Reservations\Exceptions\AdjustmentRefusedException;
 use App\Domain\Reservations\Models\ReservationAlterationRequest;
 use App\Domain\Reservations\Services\ChangeRequests;
@@ -43,7 +44,8 @@ class DecideChangeRequestTool extends Changes
 
     public function permissions(): array
     {
-        return ['reservations.view', 'reservations.update'];
+        // As its own screen: an answer reaches the guest on the channel.
+        return ['reservations.view', 'reservations.update', 'messages.send'];
     }
 
     public function arguments(): array
@@ -71,6 +73,15 @@ class DecideChangeRequestTool extends Changes
         $can = (bool) $route[['accept' => 'can_accept', 'decline' => 'can_decline', 'handled' => 'can_mark_handled'][$decision]];
         $asks = ChangeRequestSummary::line($request);
         $onChannel = $route['route'] === ChangeRequests::ROUTE_CHANNEX;
+        $runs = $can && $decision === 'accept' ? $this->changes->preview($request, $request->reservation) : ['blocking' => [], 'warnings' => []];
+        $blocked = Words::list(array_map(static fn (array $one): string => rtrim($one['message'], '.'), $runs['blocking']), 3);
+
+        // Habitat will not apply a change that collides with another stay. A
+        // channel will, so somebody has to say they have seen it.
+        if ($blocked !== '' && ! $onChannel) {
+            $can = false;
+            $route['unsupported'] = $blocked.'. Habitat does not apply a change that collides.';
+        }
 
         return new ActionDraft(
             title: ['accept' => 'Accept', 'decline' => 'Decline', 'handled' => 'Mark as handled:'][$decision].' the change for '.$guest,
@@ -95,7 +106,11 @@ class DecideChangeRequestTool extends Changes
             )],
             confirmLabel: ['accept' => $route['accept_label'] ?? 'Accept', 'decline' => 'Decline the change', 'handled' => 'Mark as handled'][$decision],
             arguments: ['change_request_id' => $request->getKey(), 'decision' => $decision],
-            body: $guest.': '.$asks.($can ? '' : ' It cannot be answered this way from Habitat.'),
+            body: implode(' ', [
+                $guest.': '.$asks.($can ? '' : ' It cannot be answered this way from Habitat.'),
+                ...($can ? array_column($runs['warnings'], 'message') : []),
+            ]),
+            acknowledge: $can && $blocked !== '' ? $blocked.'. Accepting it anyway double books the apartment.' : null,
         );
     }
 

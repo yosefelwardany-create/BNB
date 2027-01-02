@@ -55,7 +55,7 @@ class StaysTool extends Looks
 
         /** @var Collection<int, Reservation> $stays */
         $stays = match ($arguments['which']) {
-            'arrivals' => $this->stays->arrivals($context->properties, $offset),
+            'arrivals' => $this->stays->arrivals($context, $offset),
             'departures' => $this->stays->departures($context->properties, $offset),
             default => $this->stays->staying($context->properties),
         };

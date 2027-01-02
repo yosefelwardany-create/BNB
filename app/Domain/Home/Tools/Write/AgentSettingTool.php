@@ -78,14 +78,16 @@ class AgentSettingTool extends Changes
             ? ($arguments['values'][$property->getKey()] ?? null)
             : $arguments['value'];
 
-        $targets = $context->properties->map(function (Property $property) use ($context, $setting, $wanted): TargetDraft {
+        $standing = $this->settings->values($context->properties, $setting);
+
+        $targets = $context->properties->map(function (Property $property) use ($context, $setting, $wanted, $standing): TargetDraft {
             $value = $wanted($property);
 
             if (! HomeSettings::accepts($setting, $value)) {
                 $this->refuse('That is not a value “'.HomeSettings::label($setting).'” can have.');
             }
 
-            $now = $this->settings->value($property, $setting);
+            $now = $standing[$property->getKey()];
             $before = $this->state($now, HomeSettings::valueLabel($setting, $now));
             $after = $this->state($value, HomeSettings::valueLabel($setting, $value));
             $refusal = $now === $value ? null : $this->settings->refusal($context->user, $property, $setting, $value);
@@ -128,7 +130,7 @@ class AgentSettingTool extends Changes
                 $ready === [] => 'None of these properties would change.',
                 default => sprintf('%s of %s would change. Look through them first.', count($ready), Words::count(count($targets), 'property', 'properties')),
             },
-            acknowledge: $ready !== [] && $same ? $this->warning($setting, $arguments['value'], $ready) : null,
+            acknowledge: $this->warning($setting, $ready),
         );
     }
 
@@ -160,13 +162,20 @@ class AgentSettingTool extends Changes
 
     public function undo(HomeAction $action): ?ToolCall
     {
+        $setting = $action->arguments['setting'];
         $changed = $action->targets->filter(fn (HomeActionTarget $target): bool => $target->status === HomeActionTarget::SUCCEEDED
-            && ($target->result['changed'] ?? false) && $target->property_id !== null && ($target->before['value'] ?? null) !== null
+            && ($target->result['changed'] ?? false) && $target->property_id !== null
+            // "On for some of its apartments" is not something one switch can set back.
+            && HomeSettings::accepts($setting, $target->before['value'] ?? null));
+
+        if ($changed->isNotEmpty()) {
+            $now = $this->settings->values(Property::query()->whereKey($changed->pluck('property_id')->all())->get(), $setting);
             // Somebody has set it since: their choice is not ours to undo.
-            && $this->current($target, $action) === ($target->after['value'] ?? null));
+            $changed = $changed->filter(fn (HomeActionTarget $target): bool => ($now[$target->property_id] ?? null) === ($target->after['value'] ?? null));
+        }
 
         return $changed->isEmpty() ? null : new ToolCall(self::key(), [
-            'setting' => $action->arguments['setting'],
+            'setting' => $setting,
             'values' => $changed->mapWithKeys(fn (HomeActionTarget $target): array => [$target->property_id => $target->before['value']])->all(),
         ]);
     }
@@ -177,6 +186,9 @@ class AgentSettingTool extends Changes
             HomeSettings::PREAPPROVAL => 'Undo sets the switch back. A pre-approval already sent stays sent.',
             HomeSettings::AUTOMATIC_REPLIES, HomeSettings::AGENT => 'Undo sets the switch back. A reply already sent stays sent.',
             HomeSettings::REVIEW_REPLIES => 'Undo sets the choice back. A review reply already posted stays posted.',
+            HomeSettings::PHOTO_CHECK => $action->targets->contains(static fn (HomeActionTarget $target): bool => ($target->before['value'] ?? null) === HomeSettings::MIXED)
+                ? 'Where it was on for only some apartments, undo cannot set it back. Set each one on the Turnovers page.'
+                : null,
             default => null,
         };
     }
@@ -200,15 +212,23 @@ class AgentSettingTool extends Changes
      *
      * @param  list<TargetDraft>  $ready
      */
-    private function warning(string $setting, mixed $value, array $ready): ?string
+    private function warning(string $setting, array $ready): ?string
     {
-        $where = count($ready) === 1 ? 'at '.$ready[0]->property->displayName() : 'at '.count($ready).' properties';
+        // By what each one would become: an undo can turn some on again too.
+        $starting = array_values(array_filter($ready, static fn (TargetDraft $target): bool => $target->after['value'] === ($setting === HomeSettings::REVIEW_REPLIES ? ReviewReplySetting::AUTOMATIC : true)
+            && ($setting !== HomeSettings::AGENT || AgentBrief::fromSettings($target->property->settings)->automaticGuestReplies)));
 
-        return match (true) {
-            $setting === HomeSettings::REVIEW_REPLIES && $value === ReviewReplySetting::AUTOMATIC => "The agent {$where} will post public replies to reviews without a person reading them first.",
-            $setting === HomeSettings::AUTOMATIC_REPLIES && $value === true => "The agent {$where} will answer guests without a person reading it first.",
-            $setting === HomeSettings::PREAPPROVAL && $value === true => "The agent {$where} will pre-approve inquiries on Airbnb by itself. A pre-approval cannot be taken back.",
-            $setting === HomeSettings::AGENT && $value === true && array_filter($ready, static fn (TargetDraft $target): bool => AgentBrief::fromSettings($target->property->settings)->automaticGuestReplies) !== [] => "Automatic replies are switched on {$where}, so turning the agent on lets it answer guests at once.",
+        if ($starting === []) {
+            return null;
+        }
+
+        $where = count($starting) === 1 ? 'at '.$starting[0]->property->displayName() : 'at '.count($starting).' properties';
+
+        return match ($setting) {
+            HomeSettings::REVIEW_REPLIES => "The agent {$where} will post public replies to reviews without a person reading them first.",
+            HomeSettings::AUTOMATIC_REPLIES => "The agent {$where} will answer guests without a person reading it first.",
+            HomeSettings::PREAPPROVAL => "The agent {$where} will pre-approve inquiries on Airbnb by itself. A pre-approval cannot be taken back.",
+            HomeSettings::AGENT => "Automatic replies are switched on {$where}, so turning the agent on lets it answer guests at once.",
             default => null,
         };
     }

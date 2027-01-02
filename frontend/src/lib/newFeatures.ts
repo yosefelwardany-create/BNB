@@ -96,6 +96,8 @@ export const NEW_FEATURES = {
   'pricing-bot': { label: 'The pricing bot', since: '2026-12-18' },
   // Round 12: photo checks of each clean, and damage found by photo
   'photo-checks': { label: 'Photo checks', since: '2026-12-28' },
+  // Habitat Home
+  'habitat-home': { label: 'Habitat Home', since: '2027-01-02' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

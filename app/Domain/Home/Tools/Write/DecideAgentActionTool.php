@@ -15,6 +15,7 @@ use App\Domain\Home\Data\TargetOutcome;
 use App\Domain\Home\Models\HomeAction;
 use App\Domain\Home\Models\HomeActionTarget;
 use App\Domain\Home\Services\HomeAttention;
+use App\Domain\Home\Services\HomeThreads;
 use App\Domain\Home\Support\AgentNames;
 use App\Domain\Users\Models\User;
 use App\Domain\Users\Services\AccessControl;
@@ -31,6 +32,7 @@ class DecideAgentActionTool extends Changes
         private readonly AgentActions $actions,
         private readonly HomeAttention $attention,
         private readonly AccessControl $access,
+        private readonly HomeThreads $threads,
     ) {}
 
     public static function key(): string
@@ -61,7 +63,13 @@ class DecideAgentActionTool extends Changes
             $this->refuse('That is no longer waiting for a decision.');
         }
 
+        $asked->loadMissing(['conversation.guest']);
         $approve = $arguments['decision'] === 'approve';
+
+        if ($approve && $asked->conversation !== null && $this->threads->isHistory($asked->conversation)) {
+            $this->refuse('That conversation was imported from before Habitat went live here, so it is only kept to read. Answer the guest on the channel.');
+        }
+
         $property = $context->property($asked->property_id);
         $what = $asked->capability->label();
         $may = $context->can($asked->capability->permission());

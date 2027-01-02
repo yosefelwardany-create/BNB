@@ -21,6 +21,7 @@ use App\Domain\Home\Support\AgentNames;
 use App\Domain\Home\Support\Blocks;
 use App\Domain\Home\Support\Words;
 use App\Domain\Home\Tools\Write\SendGuestMessageTool;
+use App\Domain\Integrations\Registries\AIProviderRegistry;
 use App\Domain\Organization\Models\Organization;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Users\Models\User;
@@ -42,6 +43,9 @@ class HomeConversation
     /** The most agents that answer one by one; more than that get one table. */
     public const VOICES = 8;
 
+    /** What asking an agent in free words takes, here as on the Agents page. */
+    public const ASKING = 'properties.update';
+
     /** How long an agent may take before its answer is called missing. */
     public const PATIENCE_MINUTES = 4;
 
@@ -52,6 +56,7 @@ class HomeConversation
         private readonly HomeTools $tools,
         private readonly HomeActions $actions,
         private readonly HomeAttention $attention,
+        private readonly AIProviderRegistry $providers,
     ) {}
 
     public function context(User $user, Organization $organization, HomeScope $scope): HomeContext
@@ -140,13 +145,13 @@ class HomeConversation
     }
 
     /** Run one tool: look something up, or put a change up to confirm. */
-    public function call(?HomeEntry $said, HomeDay $day, HomeContext $context, ToolCall $call, ?HomeEntry $into = null): void
+    public function call(?HomeEntry $said, HomeDay $day, HomeContext $context, ToolCall $call, ?HomeEntry $into = null, ?Property $voice = null): void
     {
         $tool = $this->tools->find($call->tool);
 
         try {
             if (! $tool instanceof ReadTool) {
-                $this->put($said, $day, $context, $call, $into);
+                $this->put($said, $day, $context, $call, $into, voice: $voice);
 
                 return;
             }
@@ -157,12 +162,12 @@ class HomeConversation
                 return;
             }
 
-            $this->reply($said, $day, $context, $this->tools->read($call, $context), $call, $into);
+            $this->reply($said, $day, $context, $this->tools->read($call, $context), $call, $into, voice: $voice);
         } catch (ValidationException $e) {
-            $this->reply($said, $day, $context, new HomeAnswer($e->getMessage()), null, $into);
+            $this->reply($said, $day, $context, new HomeAnswer($e->getMessage()), null, $into, voice: $voice);
         } catch (Throwable $e) {
             report($e);
-            $this->reply($said, $day, $context, new HomeAnswer('That could not be looked up just now. Nothing was changed.'), null, $into, HomeEntry::FAILED);
+            $this->reply($said, $day, $context, new HomeAnswer('That could not be looked up just now. Nothing was changed.'), null, $into, HomeEntry::FAILED, $voice);
         }
     }
 
@@ -189,6 +194,7 @@ class HomeConversation
                 sprintf('All %d agents say the same. %s', $count, $together->body),
                 $together->blocks,
                 $together->propertyIds,
+                requires: $together->requires,
             ), $call, speaker: false);
 
             return;
@@ -202,6 +208,7 @@ class HomeConversation
                 'answer' => $pair[1]->body,
             ])->all())],
             $together->propertyIds,
+            requires: $answers->flatMap(fn (array $pair): array => $pair[1]->requires)->merge($together->requires)->unique()->values()->all(),
         ), speaker: false);
 
         foreach ($answers as [$property, $answer]) {
@@ -215,7 +222,7 @@ class HomeConversation
     }
 
     /** Put a change up to confirm. Nothing has run. */
-    private function put(?HomeEntry $said, HomeDay $day, HomeContext $context, ToolCall $call, ?HomeEntry $into = null, ?HomeAction $parent = null, bool $isUndo = false, array $more = []): HomeEntry
+    private function put(?HomeEntry $said, HomeDay $day, HomeContext $context, ToolCall $call, ?HomeEntry $into = null, ?HomeAction $parent = null, bool $isUndo = false, array $more = [], ?Property $voice = null): HomeEntry
     {
         ['action' => $action, 'body' => $body] = $this->actions->preview($context, $day, $call, $parent, $isUndo);
         $target = $action->targets->count() === 1 ? $action->targets->first() : null;
@@ -234,7 +241,7 @@ class HomeConversation
         ] + $more;
         $ids = $action->targets->pluck('property_id')->filter()->unique()->values()->all();
 
-        return $this->write($said, $day, $context, $attributes, $ids, $into, $context->scope->agent());
+        return $this->write($said, $day, $context, $attributes, $ids, $into, $voice ?? $context->scope->agent());
     }
 
     /** What an answer is clearly about becomes the selected record: "this guest" from here on. */
@@ -334,8 +341,7 @@ class HomeConversation
     private function lastAction(HomeDay $day, callable $is): ?HomeAction
     {
         return HomeAction::query()->with(['targets', 'day'])->where('home_day_id', $day->getKey())
-            ->orderByDesc('confirmed_at')->orderByDesc('id')->limit(50)->get()
-            ->reject(fn (HomeAction $action): bool => $action->confirmed_at === null)
+            ->whereNotNull('confirmed_at')->orderByDesc('confirmed_at')->orderByDesc('id')->limit(50)->get()
             ->first($is);
     }
 
@@ -483,8 +489,15 @@ class HomeConversation
             }
 
             $call = new ToolCall((string) $entry->origin['tool'], (array) ($entry->origin['arguments'] ?? []));
-            $still = $scope->properties->whereIn('id', (array) ($entry->origin['on'] ?? []))->values();
-            $context = $still->isEmpty() ? $context : $context->only($still);
+            $on = (array) ($entry->origin['on'] ?? []);
+            $still = $scope->properties->whereIn('id', $on)->values();
+
+            // Nor does one property's item become one about all of them.
+            if ($on !== [] && $still->isEmpty()) {
+                throw ValidationException::withMessages(['entry_id' => 'This is about a property you no longer have access to.']);
+            }
+
+            $context = $on === [] ? $context : $context->only($still);
 
             try {
                 if ($this->tools->find($call->tool) instanceof ReadTool) {
@@ -518,13 +531,69 @@ class HomeConversation
             return;
         }
 
+        // An agent asked in free words answers from all it knows, its papers
+        // included, so it takes what its own screen takes.
+        if ($asked->isNotEmpty() && ! $context->can(self::ASKING)) {
+            $this->reply($said, $day, $context, $this->unasked());
+
+            return;
+        }
+
+        // Without a model there is nobody to think about it. The stand-in's
+        // "I am looking into this" would claim work that no one is doing.
+        [$able, $unable] = $asked->partition(fn (Property $property): bool => $this->providers->forProperty($property)->isLive());
+
+        if ($asked->isEmpty() && ! $this->providers->default()->isLive()) {
+            $this->reply($said, $day, $context, $this->unplaced($context));
+
+            return;
+        }
+
+        if ($unable->isNotEmpty()) {
+            $this->reply($said, $day, $context->only($unable->values()), $this->wordless($unable));
+        }
+
         $waiting = $asked->isEmpty()
             ? [$this->pending($said, $day, $context, null)]
-            : $asked->map(fn (Property $property): HomeEntry => $this->pending($said, $day, $context->only(collect([$property])), $property))->all();
+            : $able->map(fn (Property $property): HomeEntry => $this->pending($said, $day, $context->only(collect([$property])), $property))->all();
 
         foreach ($waiting as $entry) {
             AnswerOpenQuestion::dispatch((string) $entry->getKey(), (string) $context->organization->getKey());
         }
+    }
+
+    /** Asked of Habitat, and nothing here fits: say so, and show what does. */
+    public function unplaced(HomeContext $context): HomeAnswer
+    {
+        return new HomeAnswer(
+            'I could not place that, so nothing was looked up or changed. Name a property to ask its agent, or try one of these.',
+            [Blocks::choices('You can ask', array_values(array_filter([
+                Blocks::ask('What needs me today?', 'How are we doing today? What needs me before the next check-in?'),
+                $context->can('messages.view') ? Blocks::ask('Who is waiting for an answer?', 'Which guests are waiting?') : null,
+                $context->can('reservations.view') ? Blocks::ask('Who arrives tomorrow?', 'Who arrives tomorrow?') : null,
+                Blocks::ask('Everything I can ask', 'What can you do?'),
+            ])))],
+        );
+    }
+
+    public function unasked(): HomeAnswer
+    {
+        return new HomeAnswer(
+            'Asking an agent in your own words needs permission to manage the property, because it answers from everything it knows there. What is on record can still be asked for.',
+            [Blocks::choices('You can ask', [Blocks::ask('Everything I can ask', 'What can you do?')])],
+        );
+    }
+
+    /** @param  Collection<int, Property>  $asked */
+    private function wordless(Collection $asked): HomeAnswer
+    {
+        return new HomeAnswer(
+            'No AI model is connected here, so '.($asked->count() === 1 ? 'I' : Words::list($asked->map(fn (Property $property): string => AgentNames::bot($property) === null ? 'the agent at '.$property->displayName() : AgentNames::bot($property).' at '.$property->displayName())->values()->all(), 4)).' cannot answer that in '.($asked->count() === 1 ? 'my' : 'their').' own words. Nothing was looked up or changed. What is on record can still be asked for, and settings can still be changed.',
+            [Blocks::choices('You can ask', [
+                Blocks::ask('What needs me here?', 'What needs me today?', $asked->values()),
+                Blocks::ask('Everything I can ask', 'What can you do?', $asked->values()),
+            ])],
+        );
     }
 
     private function pending(HomeEntry $said, HomeDay $day, HomeContext $context, ?Property $voice): HomeEntry
@@ -595,7 +664,6 @@ class HomeConversation
     public function reply(?HomeEntry $said, HomeDay $day, HomeContext $context, HomeAnswer $answer, ?ToolCall $call = null, ?HomeEntry $into = null, string $status = HomeEntry::DONE, ?Property $voice = null, bool $speaker = true, array $more = []): HomeEntry
     {
         $ids = $answer->propertyIds ?? $context->ids();
-        $tool = $call === null ? null : $this->tools->find($call->tool);
 
         if ($answer->record !== null && $voice === null) {
             $this->select($day, $answer->record);
@@ -606,8 +674,8 @@ class HomeConversation
             'blocks' => $answer->blocks,
             'status' => $status,
             'simulated' => $answer->simulated,
-            // A refusal shows nothing that would need the permission again.
-            'requires' => $tool !== null && $this->tools->allowed($tool, $context) ? $tool->permissions() : [],
+            // Everything it showed something by. A refusal showed nothing.
+            'requires' => $answer->requires,
             'origin' => $call === null && ! isset($more['attention_key']) ? null : array_filter([
                 'tool' => $call?->tool,
                 'arguments' => $call?->arguments,

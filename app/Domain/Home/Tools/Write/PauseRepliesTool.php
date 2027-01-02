@@ -101,8 +101,12 @@ class PauseRepliesTool extends OnAConversation
     public function undo(HomeAction $action): ?ToolCall
     {
         $target = $action->targets->first();
+        $thread = $target === null ? null : $this->threadOf($target);
 
-        return $target !== null && $this->current($target, $action) === true
+        // Resuming lifts every reason at once. Setting this one back must not
+        // also lift a hand-off or a complaint that holds the agent back.
+        return $thread?->agent_paused_at !== null && count($this->pauses->reasons($thread)) === 1
+            && $action->user !== null && $this->access->allows($action->user, 'properties.update', $action->organization_id)
             ? new ToolCall(ResumeRepliesTool::key(), ['conversation_id' => $target->record_id])
             : null;
     }

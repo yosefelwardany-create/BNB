@@ -12,9 +12,9 @@ use App\Domain\Home\Data\Reading;
 use App\Domain\Home\Data\ToolCall;
 use App\Domain\Home\Support\AgentNames;
 use App\Domain\Home\Support\Blocks;
+use App\Domain\Home\Support\Nights;
 use App\Domain\Home\Support\Periods;
 use App\Domain\Messaging\Models\Conversation;
-use App\Domain\Pricing\Assistant\DatePhrases;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Reviews\Models\ReviewReplySetting;
 use Illuminate\Support\Collection;
@@ -46,6 +46,7 @@ class HomeReader
         'email', 'please', 'maintenance', 'cleaning', 'housekeeping', 'agent', 'property', 'apartment', 'show', 'what', 'who', 'why', 'how', 'pause', 'resume',
         'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december', 'monday', 'tuesday', 'wednesday',
         'thursday', 'friday', 'saturday', 'sunday', 'hour', 'hours', 'day', 'days', 'while', 'person', 'staff', 'new', 'late', 'early', 'some', 'automatic',
+        'as', 'change', 'request', 'task', 'tasks', 'one', 'both', 'done', 'handled', 'resolved',
     ];
 
     public function __construct(
@@ -127,9 +128,11 @@ class HomeReader
      */
     private function narrowed(string $text, string $low, HomeContext $context, Collection $visible): array
     {
-        $named = $this->names->in($text, $visible);
+        // Words written for a guest, or for a note, name no property to go to.
+        $ours = (string) preg_replace(['/"[^"]*"/u', '/^((?:|.*?(?:[.!?;,]\s+|\b(?:and|then)\s+))(?:please\s+|can you\s+|could you\s+)?(?:tell|send|write|message|text|reply|respond|answer|let|add|leave)\b.*?(?:(?<!\d):\s|\b(?:that|saying)\s)).+$/isu'], ['', '$1'], $text);
+        $named = $this->names->in($ours, $visible);
         $habitat = $context->scope->isHabitat();
-        $everywhere = preg_match(self::EVERYWHERE, $low) === 1;
+        $everywhere = preg_match(self::EVERYWHERE, mb_strtolower($ours)) === 1;
 
         if ($habitat) {
             if ($named->isNotEmpty()) {
@@ -152,8 +155,9 @@ class HomeReader
 
         $inside = $named->whereIn('id', $context->ids())->values();
 
-        if ($named->isNotEmpty() && $inside->isEmpty()) {
-            return [$context, $this->outside($text, $context, $named), false];
+        // One of them being here does not make the other one unsaid.
+        if ($inside->count() < $named->count()) {
+            return [$context, $this->outside($text, $context, $named, $named->whereNotIn('id', $context->ids())->values()), false];
         }
 
         if ($everywhere && $visible->count() > $context->properties->count()) {
@@ -189,21 +193,25 @@ class HomeReader
         )]);
     }
 
-    /** @param  Collection<int, Property>  $named */
-    private function outside(string $text, HomeContext $context, Collection $named): HomeAnswer
+    /**
+     * @param  Collection<int, Property>  $named
+     * @param  Collection<int, Property>  $strangers  Those of them outside the focus.
+     */
+    private function outside(string $text, HomeContext $context, Collection $named, Collection $strangers): HomeAnswer
     {
         $now = $context->scope->agent();
 
         return new HomeAnswer(
             sprintf(
-                '%s is not part of this conversation: you are talking to %s. Who should this go to?',
-                AgentNames::some($named, 4),
+                '%s %s not part of this conversation: you are talking to %s. Who should this go to?',
+                AgentNames::some($strangers, 4),
+                $strangers->count() === 1 ? 'is' : 'are',
                 $now === null ? 'a group of '.$context->properties->count().' agents' : AgentNames::speaker($now).' at '.$now->displayName(),
             ),
             [Blocks::choices('Nothing has been looked up or changed yet', array_values(array_filter([
                 Blocks::ask('Ask '.AgentNames::some($named, 2), $text, $named),
-                $context->properties->count() + $named->count() <= HomeScopes::MAX
-                    ? Blocks::ask('Add '.($named->count() === 1 ? 'it' : 'them').' to this conversation', $text, $context->properties->concat($named)->values())
+                $context->properties->count() + $strangers->count() <= HomeScopes::MAX
+                    ? Blocks::ask('Add '.($strangers->count() === 1 ? 'it' : 'them').' to this conversation', $text, $context->properties->concat($strangers)->values())
                     : null,
                 Blocks::ask('Ask Habitat', $text),
             ])))],
@@ -392,13 +400,15 @@ class HomeReader
     /** A switch at every property at once has to be said, not assumed. */
     private function set(string $setting, bool|string $value, HomeContext $context, string $whole): ToolCall|HomeAnswer
     {
-        $property = $context->scope->isHabitat() && $context->properties->count() > 1 ? $this->ofRecord($context) : null;
-
-        if ($context->scope->isHabitat() && $context->properties->count() > 1 && $property === null
+        if ($context->scope->isHabitat() && $context->properties->count() > 1
             && ! $this->said($whole) && $this->names->in($whole, $context->properties)->isEmpty()) {
+            // The guest on screen makes their property likely, not certain.
+            $likely = $this->ofRecord($context);
+            $properties = $likely === null ? $context->properties : $context->properties->sortBy(fn (Property $one): bool => ! $one->is($likely))->values();
+
             return new HomeAnswer('At which properties? You are talking to Habitat, which looks after all '.$context->properties->count().'.', [Blocks::choices('Nothing has changed yet', [
+                ...$properties->take(11)->map(fn (Property $one): array => Blocks::ask($one->displayName(), $whole, collect([$one])))->values()->all(),
                 Blocks::ask('All '.$context->properties->count().', as a preview', rtrim($whole, ' .!?').' everywhere.'),
-                ...$context->properties->take(11)->map(fn (Property $one): array => Blocks::ask($one->displayName(), $whole, collect([$one])))->values()->all(),
             ])]);
         }
 
@@ -475,7 +485,7 @@ class HomeReader
             '/^ask (?:the team|someone|somebody|maintenance|housekeeping|the cleaners?) to\s+/iu',
             '/^(?:can you |could you |please )*(?:create|schedule|book|order)\s+/iu',
         ], '', $clause, 1);
-        $dates = DatePhrases::find($title, $context->today);
+        $dates = Nights::find($title, $context->dayThere());
 
         do {
             $before = $title;
@@ -507,13 +517,17 @@ class HomeReader
                 default => null,
             },
             'priority' => preg_match('/\b(?:urgent|urgently|asap|immediately|emergency)\b/', $low) === 1 ? 'urgent' : null,
-            'due' => $dates === null ? null : $dates['to'],
+            'due' => is_array($dates) ? $dates['to'] : null,
         ]));
     }
 
     private function dates(string $tool, string $clause, HomeContext $context): ToolCall|HomeAnswer
     {
-        $dates = DatePhrases::find($clause, $context->today);
+        $dates = Nights::find($clause, $context->dayThere());
+
+        if ($dates instanceof HomeAnswer) {
+            return $dates;
+        }
 
         if ($dates === null) {
             return new HomeAnswer('Which nights? For example: “'.($tool === 'block_dates' ? 'Block' : 'Unblock').' 12 to 15 March”.');
@@ -580,7 +594,7 @@ class HomeReader
      */
     private function guestNames(string $clause, HomeContext $context): array
     {
-        if (preg_match_all("/\b(?i:for|from|to|with|by|guest|did|has|tell|message|text|answer|pause|resume|answering|replying to)\s+((?:\p{L}[\p{L}'-]+)(?:\s+\p{Lu}[\p{L}'-]+)?)/u", $clause, $matches) === 0) {
+        if (preg_match_all("/\b(?i:for|from|to|with|by|guest|did|has|tell|message|text|answer|pause|resume|answering|replying to|mark)\s+((?:\p{L}[\p{L}'-]+)(?:\s+\p{Lu}[\p{L}'-]+)?)/u", $clause, $matches) === 0) {
             return [];
         }
 
@@ -619,13 +633,18 @@ class HomeReader
      */
     private function written(string $text, HomeContext $context): array
     {
-        $start = '(?:^|[.!?;]\s+|,?\s+(?:and|then|and then)\s+)(?:please\s+|can you\s+|could you\s+)?';
-        $who = "(?:(?:this|the|that)\s+guest|her|him|them|\p{L}[\p{L}'-]+(?:\s+\p{Lu}[\p{L}'-]+)?)";
+        // Only the words of ours are read in either case. What follows a name
+        // is the guest's message, and none of it may be taken for the name.
+        $start = '(?:^|[.!?;]\s+|,?\s+(?i:and then|and|then)\s+)(?i:please\s+|can you\s+|could you\s+)?';
+        $who = "(?:(?i:(?:this|the|that)\s+guest|her|him|them)|(?!(?i:me|us|the|this|that)\b)\p{L}[\p{L}'-]+)";
+        // A colon that starts the message, not the one in "at 15:00".
+        $colon = '(?<!\d):(?!\d)|(?<=\d):\s';
         $patterns = [
-            "/{$start}(?<head>(?:send|write|text|message|reply|respond|answer)\b(?:(?!\bnote\b)[^:\"])*?)(?::|\bsaying(?: that)?\b|\bthat says\b)\s*(?<body>.+)$/isu",
-            "/{$start}(?<head>(?:send|write|text|message|reply|respond|answer|tell)\b[^\"]*?)\"(?<body>[^\"]+)\"\s*\.?$/isu",
-            "/{$start}(?<head>tell\s+(?!me\b|us\b|the team\b){$who})\s*(?::|,|\bthat\b)?\s*(?<body>.+)$/isu",
-            "/{$start}(?<head>let\s+(?!me\b|us\b|the agent\b){$who}\s+know)\s*(?::|,|\bthat\b)?\s*(?<body>.+)$/isu",
+            "/{$start}(?<head>(?i:send|write|text|message|reply|respond|answer)\b(?:(?!\b(?i:note)\b|{$colon})[^\"])*?)(?:{$colon}|\b(?i:saying(?: that)?|that says)\b)\s*(?<body>.+)$/su",
+            "/{$start}(?<head>(?i:send|write|text|message|reply|respond|answer|tell)\b[^\"]*?)\"(?<body>[^\"]+)\"\s*\.?$/su",
+            "/{$start}(?<head>(?i:reply|respond|write|answer|message|text)(?:\s+(?i:back))?(?:\s+(?i:to))?\s+{$who})\s+(?i:that)\s+(?<body>.+)$/su",
+            "/{$start}(?<head>(?i:tell)\s+(?!(?i:the team)\b){$who})\s*(?::|,|\b(?i:that)\b)?\s*(?<body>.+)$/su",
+            "/{$start}(?<head>(?i:let)\s+(?!(?i:the agent)\b){$who}\s+(?i:know))\s*(?::|,|\b(?i:that)\b)?\s*(?<body>.+)$/su",
         ];
 
         foreach ($patterns as $pattern) {
@@ -634,6 +653,7 @@ class HomeReader
             }
 
             $head = $match['head'][0];
+            $body = trim($match['body'][0], " \n\t\"");
             $low = mb_strtolower($head);
 
             // "Write a task: …" and "send me the report" are not for a guest.
@@ -647,10 +667,22 @@ class HomeReader
                 return [$rest, new HomeAnswer('Home sends to one guest at a time, and only after you read the message. Pick a guest and write it for them.')];
             }
 
-            $body = trim($match['body'][0], " \n\t\"");
-            $thread = $this->subject($low, $head, $context, $text);
+            // "Tell Maya Lindqvist the keys are…": a second name only when a
+            // guest here really has both.
+            if (preg_match('/^(\p{Lu}[\p{L}\'-]+)\s*(?::|,|\b(?i:that)\b)?\s+(.+)$/su', $body, $second) === 1
+                && preg_match('/\p{L}[\p{L}\'-]+$/u', $head, $first) === 1
+                && $this->threads->named($context, [$first[0], $second[1]])->isNotEmpty()) {
+                [$head, $body] = [$head.' '.$second[1], $second[2]];
+            }
 
-            return [$rest, $thread instanceof HomeAnswer ? $thread : new ToolCall('send_guest_message', ['conversation_id' => $thread, 'body' => Str::ucfirst($body)])];
+            $to = $this->addressee($head, $context, $text);
+
+            // "Tell Ada to turn off learning": said to an agent, about her work.
+            if ($to === null) {
+                return [trim($rest.' '.(string) preg_replace('/^(?:to|that)\s+/iu', '', $body)), null];
+            }
+
+            return [$rest, $to instanceof HomeAnswer ? $to : new ToolCall('send_guest_message', ['conversation_id' => $to, 'body' => Str::ucfirst($body)])];
         }
 
         if (preg_match('/^(?:please\s+)?(?:send|write|reply to|answer|message|text)\s+(?:a\s+(?:message|reply)\s+to\s+)?(?:this|the|that)\s+guest\W*$/iu', $text) === 1) {
@@ -658,6 +690,32 @@ class HomeReader
         }
 
         return [$text, null];
+    }
+
+    /**
+     * Which conversation a message is for, or the question that finds it.
+     * Null when the name is an agent's: that is not a message to a guest.
+     */
+    private function addressee(string $head, HomeContext $context, string $text): string|HomeAnswer|null
+    {
+        $low = mb_strtolower($head);
+
+        // A name that is also a month, a city or an agent is still somebody's
+        // name. It is looked up, never passed over for the guest on screen.
+        if ($this->guestNames($head, $context) === []
+            && preg_match('/\b(?:to|tell|let|message|text|answer)\s+(?!(?:this|that|the|her|him|them|it|back)\b)(\p{L}[\p{L}\'-]+)/u', $low, $match) === 1
+            && ! in_array($match[1], ['guest', 'guests', 'habitat', 'to'], true)) {
+            $found = $this->threads->named($context, [$match[1]]);
+
+            return match (true) {
+                $found->count() === 1 => (string) $found->first()->getKey(),
+                $found->isNotEmpty() => $this->threads->which($context, $text, $found),
+                $context->properties->contains(fn (Property $property): bool => HomeNames::plain((string) AgentNames::bot($property)) === HomeNames::plain($match[1])) => null,
+                default => new HomeAnswer('There is no conversation with a guest called '.Str::ucfirst($match[1]).' here.'),
+            };
+        }
+
+        return $this->subject($low, $head, $context, $text);
     }
 
     // ------------------------------------------------------------------
@@ -740,7 +798,11 @@ class HomeReader
         }
 
         if ($has('\b(?:available|availability|free|vacant|empty|blocked|booked)\b')) {
-            $dates = DatePhrases::find($whole, $today) ?? ['from' => $today->toDateString(), 'to' => $today->addDays(6)->toDateString()];
+            $dates = Nights::find($whole, $context->dayThere()) ?? ['from' => $today->toDateString(), 'to' => $today->addDays(6)->toDateString()];
+
+            if ($dates instanceof HomeAnswer) {
+                return $dates;
+            }
 
             return new ToolCall('availability', $dates);
         }

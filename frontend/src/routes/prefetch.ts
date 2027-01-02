@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { currentAuth } from '@/api/client'
 import { dashboardSummaryQuery } from '@/api/dashboard'
+import { homeRoomQuery, homeTodayQuery } from '@/api/home'
 import {
   arrivalsQuery,
   attentionQuery,
@@ -20,6 +20,7 @@ import { useAuth } from '@/lib/auth'
 import { addCalendarDays, dateInTimezone } from '@/lib/format'
 import { listingOptionsQuery, propertyOptionsQuery } from '@/lib/options'
 import { preloadRoute } from '@/routes/pages'
+import { readHint, writeHint } from '@/routes/sessionHint'
 
 /**
  * A screen's first requests, started before the screen is.
@@ -40,15 +41,23 @@ export interface PrefetchContext {
   /** The account's time zone, which decides what "today" is. */
   timezone: string
   can: (permission: string) => boolean
+  /** Whether "/" is Habitat Home for this person. */
+  home?: boolean
 }
 
 export function prefetchRouteData(path: string, client: QueryClient, context: PrefetchContext): void {
   const { can, timezone } = context
   const today = dateInTimezone(new Date(), timezone)
   const readsInbox = can('messages.view') || can('messages.send')
+  const address = path.split(/[?#]/)[0]?.replace(/\/+$/, '') || '/'
 
-  switch (path.split(/[?#]/)[0]?.replace(/\/+$/, '') || '/') {
-    case '/':
+  switch (address === '/' ? (context.home === true ? '/home' : '/dashboard') : address) {
+    case '/home':
+      void client.prefetchQuery(homeRoomQuery())
+      void client.prefetchQuery(homeTodayQuery())
+      break
+
+    case '/dashboard':
       // The status cards: one answer, each card already sized to what this
       // person may see.
       void client.prefetchQuery(dashboardSummaryQuery())
@@ -99,53 +108,26 @@ export function usePrefetchRoute() {
   return useCallback(
     (path: string, withData: boolean) => {
       preloadRoute(path)
-      if (withData && session?.organization != null) prefetchRouteData(path, client, { timezone, can })
+      if (withData && session?.organization != null) prefetchRouteData(path, client, { timezone, can, home: session.home === 'on' })
     },
     [client, session, can, timezone],
   )
 }
 
-/*
- * What the start-up prefetch needs before the session has loaded: the account,
- * its time zone and what this person may see, as the last session said. Only
- * used when the account selected now is the one it describes; the session
- * check that runs alongside still decides what is drawn.
- */
-const HINT_KEY = 'habitat.session-hint'
-
-interface SessionHint {
-  organizationId: string
-  timezone: string
-  /** Null for somebody who may see everything. */
-  permissions: string[] | null
-}
-
+/** Remember what the next page load can start from: see routes/sessionHint. */
 export function rememberSession(session: MeResponse | null): void {
-  try {
-    if (session === null || session.organization === null) {
-      localStorage.removeItem(HINT_KEY)
-      return
-    }
-
-    const unrestricted = session.is_platform_admin || session.permissions.includes('*')
-    const hint: SessionHint = {
-      organizationId: session.organization.id,
-      timezone: session.organization.timezone,
-      permissions: unrestricted ? null : session.permissions,
-    }
-    localStorage.setItem(HINT_KEY, JSON.stringify(hint))
-  } catch {
-    // A head start, nothing more.
+  if (session === null || session.organization === null) {
+    writeHint(null)
+    return
   }
-}
 
-function readHint(): SessionHint | null {
-  try {
-    const raw = localStorage.getItem(HINT_KEY)
-    return raw === null ? null : (JSON.parse(raw) as SessionHint)
-  } catch {
-    return null
-  }
+  const unrestricted = session.is_platform_admin || session.permissions.includes('*')
+  writeHint({
+    organizationId: session.organization.id,
+    timezone: session.organization.timezone,
+    permissions: unrestricted ? null : session.permissions,
+    home: session.home === 'on',
+  })
 }
 
 let startedUp = false
@@ -160,16 +142,14 @@ export function prefetchAtStartup(path: string, client: QueryClient): void {
   if (startedUp) return
   startedUp = true
 
-  const auth = currentAuth()
   const hint = readHint()
-  if (!auth?.token || auth.organizationId === null || hint === null || hint.organizationId !== auth.organizationId) {
-    return
-  }
+  if (hint === null) return
 
   const permissions = hint.permissions
   prefetchRouteData(path, client, {
     timezone: hint.timezone,
     can: (permission) => permissions === null || permissions.includes(permission),
+    home: hint.home,
   })
   void client.prefetchQuery(unreadNotificationsQuery())
   if (permissions === null || permissions.includes('messages.view') || permissions.includes('messages.send')) {

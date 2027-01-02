@@ -183,13 +183,18 @@ class HomeToolsTest extends TestCase
         $this->assertSame(0, AgentAction::query()->whereIn('status', ['executed', 'completed', 'approved'])->count());
     }
 
-    public function test_with_no_live_model_an_open_question_is_labelled_and_changes_nothing(): void
+    public function test_with_no_model_connected_an_open_question_is_told_so(): void
     {
+        // The stand-in's "I am looking into this" would be invented work.
         [$answer] = $this->answers($this->say('Does the oven have a grill?', [$this->loft]));
-
-        $this->assertSame('Ada', $answer['author']['name']);
-        $this->assertNotNull($answer['simulated']);
+        $this->assertSame(['Ada', 'done'], [$answer['author']['name'], $answer['status']]);
+        $this->assertStringStartsWith('No AI model is connected here', $answer['body']);
         $this->assertNull($answer['action']);
+
+        // A group hears it once, not once per agent.
+        $answers = $this->answers($this->say('Does the oven have a grill?', [$this->loft, $this->studio]));
+        $this->assertCount(1, $answers);
+        $this->assertStringContainsString('Ada at Alfama Loft and Bruno at Baixa Studio', $answers[0]['body']);
 
         [$habitat] = $this->answers($this->say('Sing me a song'));
         $this->assertStringContainsString('could not place that', $habitat['body']);
@@ -197,6 +202,7 @@ class HomeToolsTest extends TestCase
 
     public function test_an_answer_that_never_comes_is_called_missing(): void
     {
+        $this->app->instance(EchoAIProvider::class, (new ScriptedAIProvider)->reply('Yes.'));
         $this->say('Does the oven have a grill?', [$this->loft]);
         DB::table('home_entries')->where('role', 'agent')->update(['status' => 'pending', 'expires_at' => now()->subMinute(), 'body' => null]);
 

@@ -12,7 +12,6 @@ use App\Domain\Home\Data\HomeContext;
 use App\Domain\Home\Data\HomeRecord;
 use App\Domain\Home\Data\ToolCall;
 use App\Domain\Home\Models\HomeEntry;
-use App\Domain\Home\Support\Blocks;
 use App\Domain\Integrations\DataObjects\AIMessageContext;
 use App\Domain\Integrations\Registries\AIProviderRegistry;
 use App\Domain\Messaging\Models\Conversation;
@@ -34,6 +33,12 @@ use Throwable;
  */
 class HomeOpenQuestions
 {
+    /**
+     * What an agent's own knowledge is behind, screen by screen. It may have
+     * drawn on any of these the person had, so losing one closes its answer.
+     */
+    private const KNOWS_BY = [HomeConversation::ASKING, 'calendar.view', 'financials.view', 'messages.view', 'payments.view', 'reservations.view', 'revenue.view', 'tasks.view'];
+
     public function __construct(
         private readonly HomeConversation $conversation,
         private readonly HomeScopes $scopes,
@@ -71,10 +76,15 @@ class HomeOpenQuestions
         $call = $this->picked($context, (string) $said->body);
 
         if ($call !== null) {
-            $this->conversation->call($said, $entry->day, $context, $call, $entry);
+            $this->conversation->call($said, $entry->day, $context, $call, $entry, $property);
             $entry->forceFill(['status' => HomeEntry::DONE, 'expires_at' => null])->save();
         } else {
-            $this->conversation->reply($said, $entry->day, $context, $property === null ? $this->unplaced($context) : $this->fromAgent($context, $property, $entry, $said), null, $entry, voice: $property);
+            $this->conversation->reply($said, $entry->day, $context, match (true) {
+                $property === null => $this->conversation->unplaced($context),
+                // Lost between asking and answering.
+                ! $context->can(HomeConversation::ASKING) => $this->conversation->unasked(),
+                default => $this->fromAgent($context, $property, $entry, $said),
+            }, null, $entry, voice: $property);
         }
 
         if ($scope->isGroup()) {
@@ -124,11 +134,10 @@ class HomeOpenQuestions
             hold: true,
         );
 
-        $provider = $this->providers->forProperty($property);
-
         return new HomeAnswer(
             $answer->reply === '' ? 'I have nothing to say about that.' : $answer->reply,
-            simulated: $answer->isSimulated ? ($provider->simulationReason() ?? 'No live model is connected.') : null,
+            requires: array_values(array_filter(self::KNOWS_BY, fn (string $permission): bool => $context->can($permission))),
+            simulated: $answer->isSimulated ? ($this->providers->forProperty($property)->simulationReason() ?? 'No live model is connected.') : null,
         );
     }
 
@@ -165,20 +174,6 @@ class HomeOpenQuestions
         return $id === null ? null : Reservation::query()->whereIn('property_id', $context->ids())->whereKey($id)->first();
     }
 
-    /** Asked of Habitat, and nothing here fits: say so, and show what does. */
-    private function unplaced(HomeContext $context): HomeAnswer
-    {
-        return new HomeAnswer(
-            'I could not place that, so nothing was looked up or changed. Name a property to ask its agent, or try one of these.',
-            [Blocks::choices('You can ask', array_values(array_filter([
-                Blocks::ask('What needs me today?', 'How are we doing today? What needs me before the next check-in?'),
-                $context->can('messages.view') ? Blocks::ask('Who is waiting for an answer?', 'Which guests are waiting?') : null,
-                $context->can('reservations.view') ? Blocks::ask('Who arrives tomorrow?', 'Who arrives tomorrow?') : null,
-                Blocks::ask('Everything I can ask', 'What can you do?'),
-            ])))],
-        );
-    }
-
     /**
      * The tool a live model thinks was meant, or null.
      *
@@ -203,7 +198,7 @@ class HomeOpenQuestions
         try {
             $completion = $provider->draftReply(new AIMessageContext(
                 messages: [['role' => 'guest', 'body' => $text]],
-                reservation: ['subject' => 'operations', 'selected' => $context->scope->record?->label],
+                reservation: ['subject' => 'operations', 'selected' => $context->scope->record?->type],
                 property: ['today' => $context->today->toDateString(), 'properties' => $context->properties->take(60)->map(fn (Property $one): string => $one->displayName())->values()->all(), 'tools' => $tools],
                 guestLanguage: 'English',
             ), 'The writer is a property manager, not a guest. Decide which one tool answers them. '

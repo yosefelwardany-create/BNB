@@ -7,6 +7,7 @@ namespace App\Domain\Home\Services;
 use App\Domain\Home\Data\Attention;
 use App\Domain\Home\Data\HomeContext;
 use App\Domain\Home\Models\HomeDay;
+use App\Domain\Home\Support\AtOnce;
 use App\Domain\Home\Support\Words;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Pricing\Services\RevenueAnalytics;
@@ -15,6 +16,7 @@ use App\Domain\Reservations\Enums\ReservationStatus;
 use App\Domain\Reservations\Models\Reservation;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * The one sentence in the middle of the room, and what changed since the
@@ -25,6 +27,9 @@ class HomeBrief
 {
     /** Points of occupancy lost in a week before it is worth a line. */
     public const SLIP = 5.0;
+
+    /** How long that is good for. */
+    private const SLIP_SECONDS = 600;
 
     public function __construct(private readonly HomeStays $stays, private readonly RevenueAnalytics $revenue) {}
 
@@ -68,7 +73,7 @@ class HomeBrief
      */
     public function today(HomeContext $context): array
     {
-        $arrivals = $this->stays->arrivals($context->properties);
+        $arrivals = $this->stays->arrivals($context);
         $states = $arrivals->countBy(fn (Reservation $stay): string => $this->stays->readiness($stay)['state']);
 
         return [
@@ -92,9 +97,23 @@ class HomeBrief
             return null;
         }
 
+        $ids = $context->ids();
+        sort($ids);
+
+        // Past nights hardly move, and working them out is most of the room's
+        // work. Kept for a few minutes, by exactly the properties asked about.
+        return Cache::remember(
+            'home:slip:'.$context->organization->getKey().':'.$context->today->toDateString().':'.sha1(implode(',', $ids)),
+            self::SLIP_SECONDS,
+            fn (): string => $this->slipped($context, $ids) ?? '',
+        ) ?: null;
+    }
+
+    /** @param  list<string>  $ids */
+    private function slipped(HomeContext $context, array $ids): ?string
+    {
         $to = $context->today->subDay();
         $from = $to->subDays(6);
-        $ids = $context->ids();
 
         $now = $this->revenue->occupancy($from, $to, $ids);
         $before = $this->revenue->occupancy($from->subDays(7), $from->subDay(), $ids);
@@ -168,33 +187,37 @@ class HomeBrief
             }
         }
 
+        $counting = [];
+
         if ($context->can('reservations.view') && $context->properties->isNotEmpty()) {
-            $booked = Reservation::query()->whereIn('property_id', $context->ids())
+            $counting['booked'] = Reservation::query()->whereIn('property_id', $context->ids())
                 ->whereIn('status', [ReservationStatus::Confirmed->value, ReservationStatus::CheckedIn->value])
-                ->where('booked_at', '>', $at)->where('created_at', '>', $at)->count();
-            $cancelled = Reservation::query()->whereIn('property_id', $context->ids())->where('cancelled_at', '>', $at)->count();
-
-            if ($booked > 0) {
-                $add(Words::spelled($booked, 'new booking').' came in', 'good');
-            }
-
-            if ($cancelled > 0) {
-                $add(Words::spelled($cancelled, 'booking was', 'bookings were').' cancelled', 'info');
-            }
+                ->where('booked_at', '>', $at)->where('created_at', '>', $at)->select('id');
+            $counting['cancelled'] = Reservation::query()->whereIn('property_id', $context->ids())->where('cancelled_at', '>', $at)->select('id');
         }
 
         if ($context->can('messages.view') && $context->properties->isNotEmpty()) {
-            $sent = Message::query()
+            $counting['answered'] = Message::query()
                 ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
                 ->whereIn('conversations.property_id', $context->ids())
                 ->where('messages.direction', Message::INBOUND)
                 ->where('messages.metadata->automatic_reply->status', 'sent')
                 ->where('messages.updated_at', '>', $at)
-                ->count();
+                ->select('messages.id');
+        }
 
-            if ($sent > 0) {
-                $add(Words::spelled($sent, 'guest message was', 'guest messages were').' answered by your agents', 'good');
-            }
+        $count = AtOnce::counts($counting) + ['booked' => 0, 'cancelled' => 0, 'answered' => 0];
+
+        if ($count['booked'] > 0) {
+            $add(Words::spelled($count['booked'], 'new booking').' came in', 'good');
+        }
+
+        if ($count['cancelled'] > 0) {
+            $add(Words::spelled($count['cancelled'], 'booking was', 'bookings were').' cancelled', 'info');
+        }
+
+        if ($count['answered'] > 0) {
+            $add(Words::spelled($count['answered'], 'guest message was', 'guest messages were').' answered by your agents', 'good');
         }
 
         return $changes === [] ? null : ['at' => $at->toIso8601String(), 'changes' => array_slice($changes, 0, 8)];

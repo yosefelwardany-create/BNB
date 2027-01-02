@@ -51,7 +51,7 @@ class TodayTool extends Looks
         $urgent = $attention->filter(fn (Attention $item): bool => $item->interrupts());
         $brief = $this->brief->say($context, $attention);
         $mayStays = $context->can('reservations.view');
-        $arrivals = $mayStays ? $this->stays->arrivals($context->properties) : collect();
+        $arrivals = $mayStays ? $this->stays->arrivals($context) : collect();
         $next = $arrivals->first(fn (Reservation $stay): bool => $stay->arrivalMoment()->isFuture());
 
         $body = $brief['sentence'];

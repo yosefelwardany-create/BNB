@@ -66,7 +66,7 @@ class ShowSettingTool extends Looks
             ))]);
         }
 
-        $values = $context->properties->mapWithKeys(fn (Property $property): array => [$property->getKey() => $this->settings->value($property, $setting)]);
+        $values = collect($this->settings->values($context->properties, $setting));
         $counts = $values->countBy(fn (mixed $value): string => HomeSettings::valueLabel($setting, $value));
 
         return new HomeAnswer(

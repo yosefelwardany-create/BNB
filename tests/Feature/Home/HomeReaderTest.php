@@ -195,6 +195,78 @@ class HomeReaderTest extends TestCase
         $this->assertStringContainsString('one guest at a time', $reading->clarify->body);
     }
 
+    /** A name ends where the message begins, whatever the message starts with. */
+    public function test_the_message_keeps_every_word_it_was_given(): void
+    {
+        $expected = [
+            'Tell Maya not to come before 3pm' => 'Not to come before 3pm',
+            "Tell Maya don't use the front door" => "Don't use the front door",
+            "Tell Maya I'll be there at five" => "I'll be there at five",
+            'Tell Maya Lindqvist the keys are in the box' => 'The keys are in the box',
+            'Reply to Maya that check-in is at 15:00' => 'Check-in is at 15:00',
+            'Reply to Maya: check-in is at 15:00' => 'Check-in is at 15:00',
+            'Let her know that Baixa is ten minutes away' => 'Baixa is ten minutes away',
+            'Message Maya saying "Welcome, all is ready."' => 'Welcome, all is ready.',
+        ];
+
+        foreach ($expected as $text => $body) {
+            $reading = $this->read($text, [$this->loft], $this->maya);
+            $this->assertSame(['send_guest_message'], $this->tools($reading), $text);
+            $this->assertSame([$this->maya->getKey(), $body], [$reading->calls[0]->arguments['conversation_id'], $reading->calls[0]->arguments['body']], $text);
+        }
+    }
+
+    public function test_marking_as_handled_needs_no_name_with_a_guest_on_screen(): void
+    {
+        foreach (['Mark as handled', 'Mark this as handled', 'Mark it done', 'Mark Maya as handled'] as $text) {
+            $reading = $this->read($text, [$this->loft], $this->maya);
+            $this->assertSame([$this->maya->getKey()], array_column(array_column($reading->calls, 'arguments'), 'conversation_id'), $text);
+        }
+    }
+
+    /** June is a month and a guest. With Maya on screen it must not become Maya. */
+    public function test_a_message_never_goes_to_somebody_other_than_the_name_said(): void
+    {
+        $reading = $this->read('Tell June: the door code is 4711', [$this->loft], $this->maya);
+        $this->assertSame([], $reading->calls);
+        $this->assertSame('There is no conversation with a guest called June here.', $reading->clarify->body);
+
+        $june = $this->thread($this->loft, 'June Abbott');
+        $reading = $this->read('Tell June: the door code is 4711', [$this->loft], $this->maya);
+        $this->assertSame($june->getKey(), $reading->calls[0]->arguments['conversation_id']);
+    }
+
+    public function test_telling_an_agent_something_is_not_a_message_to_a_guest(): void
+    {
+        $this->loft->forceFill(['settings' => ['agent' => ['bot_name' => 'Ada'] + ($this->loft->settings['agent'] ?? [])] + (array) $this->loft->settings])->save();
+
+        $reading = $this->read('Tell Ada to turn off learning', [$this->loft], $this->maya);
+
+        $this->assertSame(['agent_setting'], $this->tools($reading));
+        $this->assertSame(['setting' => HomeSettings::LEARNING, 'value' => false], $reading->calls[0]->arguments);
+    }
+
+    /** Looking at one guest does not say where a switch should go. */
+    public function test_a_guest_on_screen_does_not_turn_a_switch_into_one_for_every_property(): void
+    {
+        $reading = $this->read('Turn on automatic replies', [], $this->maya);
+
+        $this->assertSame([], $reading->calls);
+        $this->assertStringStartsWith('At which properties?', $reading->clarify->body);
+        $options = $reading->clarify->blocks[0]['options'];
+        $this->assertSame($this->loft->displayName(), $options[0]['label'], 'The property of that guest comes first.');
+        $this->assertStringStartsWith('All ', end($options)['label']);
+    }
+
+    public function test_a_second_property_outside_the_conversation_is_asked_about_not_dropped(): void
+    {
+        $reading = $this->read('Turn off learning at Alfama Loft and Baixa Studio', [$this->loft]);
+
+        $this->assertSame([], $reading->calls);
+        $this->assertStringStartsWith('Baixa Studio is not part of this conversation', $reading->clarify->body);
+        $this->assertEqualsCanonicalizing([$this->loft->getKey(), $this->studio->getKey()], $reading->clarify->blocks[0]['options'][0]['property_ids']);
+    }
+
     public function test_a_question_it_cannot_place_is_left_open_rather_than_forced(): void
     {
         $this->assertTrue($this->read('Does the oven have a grill?', [$this->loft])->openQuestion);

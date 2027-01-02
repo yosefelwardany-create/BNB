@@ -54,7 +54,7 @@ class BlockDatesTool extends Changes
         $from = CarbonImmutable::parse($arguments['from']);
         $to = CarbonImmutable::parse($arguments['to']);
 
-        if ($arguments['to'] < $context->today->toDateString()) {
+        if ($arguments['to'] < $context->dayThere()->toDateString()) {
             $this->refuse('Those nights are already over.');
         }
 

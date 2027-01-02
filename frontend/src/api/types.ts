@@ -111,6 +111,11 @@ export interface MeResponse {
    * here as well as at sign-in so a reload keeps the account selector.
    */
   organizations: OrganizationSummary[]
+  /**
+   * Habitat Home for this person: their homepage (`on`), in the menu while the
+   * dashboard stays the homepage (`available`), or neither. Missing is `off`.
+   */
+  home?: 'on' | 'available' | 'off'
 }
 
 export interface HostexProperty {

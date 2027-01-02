@@ -17,6 +17,7 @@ import {
   Globe,
   KeyRound,
   Landmark,
+  LayoutDashboard,
   LogOut,
   MessageCircle,
   Moon,
@@ -46,6 +47,7 @@ import { initials } from '@/lib/format'
 import { DEFAULT_DISPLAY } from '@/lib/datetime'
 import { usePinnedNav } from '@/lib/pinnedNav'
 import type { NewFeatureKey } from '@/lib/newFeatures'
+import type { MeResponse } from '@/api/types'
 import { usePrefetchRoute } from '@/routes/prefetch'
 import { useWhatsAppUnread } from '@/api/whatsapp'
 
@@ -189,6 +191,24 @@ const TURNOVERS_ONLY_NAVIGATION: typeof NAVIGATION = [
   },
 ]
 
+/**
+ * The homepage's own place in the sidebar. Habitat Home sits first wherever it
+ * is switched on, at "/" when it is the homepage; the dashboard keeps its link
+ * either way.
+ */
+function withHome(items: NavItem[], home: MeResponse['home']): NavItem[] {
+  if (home !== 'on' && home !== 'available') return items
+
+  return items.flatMap((item) =>
+    item.to === '/'
+      ? [
+          { to: home === 'on' ? '/' : '/home', label: 'Home', icon: Home, end: true, isNew: 'habitat-home', keywords: 'habitat today agents ask chat brief' },
+          { ...item, to: home === 'on' ? '/dashboard' : '/', icon: LayoutDashboard },
+        ]
+      : [item],
+  )
+}
+
 export function AppLayout({ children }: { children: ReactNode }) {
   const { session, organizations, signOut, switchOrganization, canAny } = useAuth()
   const turnoversOnly = useTurnoversOnly()
@@ -222,7 +242,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   ).map((group) => ({
     section: group.section,
     foldedByDefault: group.foldedByDefault,
-    items: group.items
+    items: withHome(group.items, session?.home)
       .filter((item) => {
         if (item.platformAdminOnly === true) return isPlatformAdmin
 

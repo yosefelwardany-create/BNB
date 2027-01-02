@@ -108,7 +108,10 @@ class HomeTools
             return new HomeAnswer('You do not have access to that. ('.$tool->describe().'.)');
         }
 
-        return $tool->read($context, $this->arguments($tool, $call->arguments));
+        [$answer, $leaned] = $context->noting(fn (): HomeAnswer => $tool->read($context, $this->arguments($tool, $call->arguments)));
+        $answer->requires = array_values(array_unique([...$answer->requires, ...$tool->permissions(), ...$leaned]));
+
+        return $answer;
     }
 
     /** @throws ValidationException */

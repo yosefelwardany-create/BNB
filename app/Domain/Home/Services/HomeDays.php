@@ -71,6 +71,12 @@ class HomeDays
     /** A day that exists, this person's own. Never makes one. */
     public function find(User $user, string $date): ?HomeDay
     {
+        [$year, $month, $number] = array_map(intval(...), explode('-', $date));
+
+        if (! checkdate($month, $number, $year)) {
+            return null;
+        }
+
         return HomeDay::query()->where('user_id', $user->getKey())->whereDate('day', $date)->first();
     }
 

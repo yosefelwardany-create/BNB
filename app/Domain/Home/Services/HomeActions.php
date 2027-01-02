@@ -7,6 +7,7 @@ namespace App\Domain\Home\Services;
 use App\Domain\Audit\Services\AuditLogger;
 use App\Domain\Home\Contracts\WriteTool;
 use App\Domain\Home\Data\HomeContext;
+use App\Domain\Home\Data\HomeRecord;
 use App\Domain\Home\Data\TargetDraft;
 use App\Domain\Home\Data\TargetOutcome;
 use App\Domain\Home\Data\ToolCall;
@@ -344,8 +345,10 @@ class HomeActions
 
         $visible = $this->access->restrictedPropertyIds($user, $action->organization_id);
 
+        // A conversation on no property is open to whoever reads the inbox;
+        // its tool asks the conversation's own rule.
         return $target->property_id === null
-            ? $visible === null
+            ? $visible === null || $target->record_type === HomeRecord::CONVERSATION
             : Property::query()->visibleTo($visible)->whereKey($target->property_id)->exists();
     }
 

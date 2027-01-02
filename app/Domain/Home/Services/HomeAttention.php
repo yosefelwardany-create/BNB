@@ -168,8 +168,8 @@ class HomeAttention
 
         $soon = CarbonImmutable::now()->addHours(self::ARRIVAL_HOURS);
 
-        return $this->stays->arrivals($context->properties)
-            ->concat($this->stays->arrivals($context->properties, 1))
+        return $this->stays->arrivals($context)
+            ->concat($this->stays->arrivals($context, 1))
             ->filter(fn (Reservation $arrival): bool => $arrival->arrivalMoment()->lessThanOrEqualTo($soon))
             ->map(fn (Reservation $arrival): array => [$arrival, $this->stays->readiness($arrival)])
             // Only a switched-on photo check says "unchecked"; a place without

@@ -107,9 +107,9 @@ class HomeRoom
             $doing !== null => ['working', $doing['label']],
             $attention === null || $activity === null => ['unknown', 'Not known just now'],
             ($offline[$id] ?? null) !== null => ['disconnected', $offline[$id]],
-            ! $brief->enabled => ['paused', 'Off. Drafts only, and sends nothing'],
+            ! $brief->enabled => ['paused', 'Off. Drafts only'],
             AgentRoster::repliesOnItsOwn($brief) => ['on', 'On. Nothing waiting'],
-            default => ['drafting_only', 'Drafts replies for a person to send'],
+            default => ['drafting_only', 'Drafts, you send'],
         };
 
         return [

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Home\Services;
 
+use App\Domain\Home\Data\HomeContext;
 use App\Domain\Home\Support\Words;
 use App\Domain\Operations\Enums\TaskKind;
 use App\Domain\Operations\Enums\TaskStatus;
@@ -33,19 +34,36 @@ class HomeStays
 
     public const UNKNOWN = 'unknown';
 
+    /** Where an arrival keeps the look it shares with the others of its list. */
+    private const BATCH = 'home_readiness';
+
     public function __construct(private readonly PhotoCheckArrivals $checks) {}
 
     /**
      * Arrivals on each property's own day, `$offset` days from its today,
-     * earliest first.
+     * earliest first. Today's and tomorrow's are looked up together, once.
      *
-     * @param  Collection<int, Property>  $properties
      * @return Collection<int, Reservation>
      */
-    public function arrivals(Collection $properties, int $offset = 0): Collection
+    public function arrivals(HomeContext $context, int $offset = 0): Collection
     {
-        return $this->on($properties, 'check_in_date', $offset, [ReservationStatus::Confirmed, ReservationStatus::CheckedIn])
-            ->sortBy(fn (Reservation $stay): int => $stay->arrivalMoment()->getTimestamp())->values();
+        $both = $context->once('arrivals:'.implode(',', $context->ids()), function () use ($context): Collection {
+            $arrivals = $this->on($context->properties, 'check_in_date', [0, 1], [ReservationStatus::Confirmed, ReservationStatus::CheckedIn])
+                ->sortBy(fn (Reservation $stay): int => $stay->arrivalMoment()->getTimestamp())->values();
+            $states = null;
+
+            // Whether each is ready is looked up for all, the first time one is asked about.
+            $ready = function (string $id) use (&$states, $arrivals): array {
+                $states ??= $this->look($arrivals);
+
+                return $states[$id];
+            };
+
+            return $arrivals->each(fn (Reservation $stay): Reservation => $stay->setRelation(self::BATCH, $ready));
+        });
+        $days = $this->days($context->properties, $offset);
+
+        return $both->filter(fn (Reservation $stay): bool => $stay->check_in_date->toDateString() === $days[$stay->property_id])->values();
     }
 
     /**
@@ -54,7 +72,7 @@ class HomeStays
      */
     public function departures(Collection $properties, int $offset = 0): Collection
     {
-        return $this->on($properties, 'check_out_date', $offset, [ReservationStatus::Confirmed, ReservationStatus::CheckedIn, ReservationStatus::CheckedOut])
+        return $this->on($properties, 'check_out_date', [$offset], [ReservationStatus::Confirmed, ReservationStatus::CheckedIn, ReservationStatus::CheckedOut])
             ->sortBy(fn (Reservation $stay): int => $stay->departureMoment()->getTimestamp())->values();
     }
 
@@ -84,24 +102,45 @@ class HomeStays
      */
     public function readiness(Reservation $arrival): array
     {
-        $photos = $this->checks->readiness($arrival);
+        return $arrival->relationLoaded(self::BATCH)
+            ? $arrival->getRelation(self::BATCH)((string) $arrival->getKey())
+            : $this->look(collect([$arrival]))[$arrival->getKey()];
+    }
 
-        if ($photos !== null) {
+    /**
+     * @param  Collection<int, Reservation>  $arrivals
+     * @return array<string, array{state: string, label: string, reason: string|null, check: PhotoCheck|null, task: Task|null}>
+     */
+    private function look(Collection $arrivals): array
+    {
+        $photos = $this->checks->readiness($arrivals);
+        $lasts = collect($photos)->reject(fn (array $one): bool => $one['watched'])->pluck('last')->filter()->map->getKey()->unique()->values();
+
+        // Without a photo check, the clean after the last stay is what there
+        // is to go on.
+        $cleans = $lasts->isEmpty() ? collect() : Task::query()
+            ->whereIn('reservation_id', $lasts->all())
+            ->where('kind', TaskKind::Cleaning->value)
+            ->where('status', '!=', TaskStatus::Cancelled->value)
+            ->orderBy('id')
+            ->get()
+            // The newest of each.
+            ->keyBy('reservation_id');
+
+        return array_map(fn (array $one): array => $this->verdict($one, $one['last'] === null ? null : $cleans->get($one['last']->getKey())), $photos);
+    }
+
+    /**
+     * @param  array{watched: bool, check: PhotoCheck|null, problem: string|null, last: Reservation|null}  $photos
+     * @return array{state: string, label: string, reason: string|null, check: PhotoCheck|null, task: Task|null}
+     */
+    private function verdict(array $photos, ?Task $clean): array
+    {
+        if ($photos['watched']) {
             return $photos['problem'] === null
                 ? ['state' => self::READY, 'label' => 'Checked', 'reason' => null, 'check' => $photos['check'], 'task' => null]
                 : ['state' => self::NOT_READY, 'label' => 'Unchecked', 'reason' => $photos['problem'], 'check' => $photos['check'], 'task' => null];
         }
-
-        // No photo check here, so the clean after the last stay is what there
-        // is to go on.
-        $last = $this->checks->lastStay($arrival);
-        $clean = $last === null ? null : Task::query()
-            ->where('property_id', $arrival->property_id)
-            ->where('reservation_id', $last->getKey())
-            ->where('kind', TaskKind::Cleaning->value)
-            ->where('status', '!=', TaskStatus::Cancelled->value)
-            ->orderByDesc('id')
-            ->first();
 
         if ($clean === null) {
             return ['state' => self::UNKNOWN, 'label' => 'Not known', 'reason' => 'No photo check is switched on here, and no clean is recorded since the last stay.', 'check' => null, 'task' => null];
@@ -132,22 +171,23 @@ class HomeStays
 
     /**
      * @param  Collection<int, Property>  $properties
+     * @param  list<int>  $offsets
      * @param  list<ReservationStatus>  $statuses
      * @return Collection<int, Reservation>
      */
-    private function on(Collection $properties, string $column, int $offset, array $statuses): Collection
+    private function on(Collection $properties, string $column, array $offsets, array $statuses): Collection
     {
         if ($properties->isEmpty()) {
             return collect();
         }
 
-        $days = $this->days($properties, $offset);
+        $days = array_map(fn (int $offset): array => $this->days($properties, $offset), $offsets);
 
         return $this->query($properties)
             ->whereIn('status', array_map(static fn (ReservationStatus $status): string => $status->value, $statuses))
-            ->whereIn($column, array_values(array_unique($days)))
+            ->whereIn($column, array_values(array_unique(array_merge(...array_map(array_values(...), $days)))))
             ->get()
-            ->filter(fn (Reservation $stay): bool => $stay->{$column}->toDateString() === $days[$stay->property_id])
+            ->filter(fn (Reservation $stay): bool => in_array($stay->{$column}->toDateString(), array_column($days, $stay->property_id), true))
             ->each(fn (Reservation $stay) => $stay->setRelation('property', $properties->firstWhere('id', $stay->property_id)))
             ->values();
     }

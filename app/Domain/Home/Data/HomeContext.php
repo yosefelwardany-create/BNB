@@ -25,22 +25,65 @@ final readonly class HomeContext
         public Collection $properties,
         /** The workspace's own day, at midnight in its timezone. */
         public CarbonImmutable $today,
+        private Notebook $notes = new Notebook,
     ) {}
 
     /** @param  Collection<int, Property>  $properties */
     public function only(Collection $properties): self
     {
-        return new self($this->user, $this->organization, $this->scope, $properties->values(), $this->today);
+        return new self($this->user, $this->organization, $this->scope, $properties->values(), $this->today, $this->notes);
     }
 
     public function about(HomeRecord $record): self
     {
-        return new self($this->user, $this->organization, new HomeScope($this->scope->mode, $this->scope->properties, $record), $this->properties, $this->today);
+        return new self($this->user, $this->organization, new HomeScope($this->scope->mode, $this->scope->properties, $record), $this->properties, $this->today, $this->notes);
     }
 
     public function can(string $permission): bool
     {
-        return app(AccessControl::class)->allowsAny($this->user, explode('|', $permission), $this->organization);
+        $can = app(AccessControl::class)->allowsAny($this->user, explode('|', $permission), $this->organization);
+
+        if ($can) {
+            $this->notes->leaned($permission);
+        }
+
+        return $can;
+    }
+
+    /**
+     * The permissions an answer leaned on: the ones that let it show
+     * something. Kept with it, so that losing one closes the answer too.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $read
+     * @return array{0: T, 1: list<string>}
+     */
+    public function noting(callable $read): array
+    {
+        return $this->notes->during($read);
+    }
+
+    /**
+     * Worked out once for everything one request draws.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $work
+     * @return T
+     */
+    public function once(string $key, callable $work): mixed
+    {
+        return $this->notes->once($key, $work);
+    }
+
+    /**
+     * The day it is where something happens: a property's own, when it is
+     * about one property, and the workspace's otherwise.
+     */
+    public function dayThere(): CarbonImmutable
+    {
+        return $this->one()?->localNow()->startOfDay() ?? $this->today;
     }
 
     /** @return list<string> */

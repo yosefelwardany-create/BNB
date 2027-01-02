@@ -9,11 +9,13 @@ use App\Domain\Agents\Models\AgentLearningRun;
 use App\Domain\Agents\Models\ReplySuggestion;
 use App\Domain\Home\Data\HomeContext;
 use App\Domain\Home\Models\HomeEntry;
+use App\Domain\Home\Support\AtOnce;
 use App\Domain\Messaging\Models\AttachmentReading;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Models\Message;
 use App\Domain\Operations\Models\PhotoShot;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Database\Query\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -52,67 +54,73 @@ class HomeActivity
         };
 
         // In this order: what reaches a guest soonest is what it is "doing".
-        Message::query()
-            ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
-            ->whereIn('conversations.property_id', $ids)
-            ->whereIn('messages.metadata->automatic_reply->status', ['processing', 'sending'])
-            ->where('messages.updated_at', '>=', $fresh)
-            ->select('messages.*')
-            ->with('conversation.guest')
-            ->get()
-            ->each(fn (Message $message) => $add(
-                $message->conversation->property_id,
-                'typing',
-                $named ? 'Writing to '.$message->conversation->displayTitle() : 'Writing to a guest',
-                $message->metadata['automatic_reply']['started_at'] ?? $message->updated_at,
-            ));
+        $kinds = [
+            'typing' => [
+                Message::query()
+                    ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
+                    ->whereIn('conversations.property_id', $ids)
+                    ->whereIn('messages.metadata->automatic_reply->status', ['processing', 'sending'])
+                    ->where('messages.updated_at', '>=', $fresh)
+                    ->select('messages.*')
+                    ->with('conversation.guest'),
+                fn (Message $message) => $add(
+                    $message->conversation->property_id,
+                    'typing',
+                    $named ? 'Writing to '.$message->conversation->displayTitle() : 'Writing to a guest',
+                    $message->metadata['automatic_reply']['started_at'] ?? $message->updated_at,
+                ),
+            ],
+            'reviewing' => [
+                PhotoShot::query()
+                    ->with('check')
+                    ->where('status', PhotoShot::CHECKING)
+                    ->where('checking_at', '>=', CarbonImmutable::now()->subMinutes(PhotoShot::STALE_MINUTES))
+                    ->whereHas('check', fn ($query) => $query->whereIn('property_id', $ids)),
+                fn (PhotoShot $shot) => $add($shot->check->property_id, 'reviewing_photo', 'Comparing a photo with its reference', $shot->checking_at),
+            ],
+            'reading' => [
+                AttachmentReading::query()
+                    ->addSelect(['attachment_readings.*', 'place' => Conversation::query()->whereColumn('conversations.id', 'attachment_readings.conversation_id')->select('property_id')->limit(1)])
+                    ->where('status', AttachmentReading::STATUS_PENDING)
+                    ->where('started_at', '>=', $fresh)
+                    ->whereIn('conversation_id', Conversation::query()->whereIn('property_id', $ids)->select('id')),
+                fn (AttachmentReading $reading) => $add($reading->getAttribute('place'), 'reading', 'Looking at a file from a conversation', $reading->started_at),
+            ],
+            'asked' => [
+                HomeEntry::query()
+                    ->whereIn('property_id', $ids)
+                    ->where('user_id', $context->user->getKey())
+                    ->where('status', HomeEntry::PENDING)
+                    ->where('created_at', '>=', $fresh),
+                fn (HomeEntry $entry) => $add($entry->property_id, 'thinking', 'Working on your question', $entry->created_at),
+            ],
+            'drafting' => [
+                ReplySuggestion::query()
+                    ->whereIn('property_id', $ids)
+                    ->where('status', ReplySuggestion::STATUS_PENDING)
+                    ->where('created_at', '>=', $fresh),
+                fn (ReplySuggestion $suggestion) => $add($suggestion->property_id, 'thinking', 'Drafting replies for a person', $suggestion->created_at),
+            ],
+            'answering' => [
+                AgentAsk::query()
+                    ->pending()
+                    ->whereIn('property_id', $ids)
+                    ->where('created_at', '>=', $fresh),
+                fn (AgentAsk $ask) => $add($ask->property_id, 'thinking', 'Answering a question from the team', $ask->created_at),
+            ],
+            'learning' => [
+                AgentLearningRun::query()
+                    ->whereIn('property_id', $ids)
+                    ->where('status', AgentLearningRun::STATUS_RUNNING)
+                    ->where('created_at', '>=', CarbonImmutable::now()->subMinutes(15)),
+                fn (AgentLearningRun $run) => $add($run->property_id, 'learning', 'Reading finished conversations', $run->created_at),
+            ],
+        ];
 
-        PhotoShot::query()
-            ->with('check')
-            ->where('status', PhotoShot::CHECKING)
-            ->where('checking_at', '>=', CarbonImmutable::now()->subMinutes(PhotoShot::STALE_MINUTES))
-            ->whereHas('check', fn ($query) => $query->whereIn('property_id', $ids))
-            ->get()
-            ->each(fn (PhotoShot $shot) => $add($shot->check->property_id, 'reviewing_photo', 'Comparing a photo with its reference', $shot->checking_at));
-
-        AttachmentReading::query()
-            ->where('status', AttachmentReading::STATUS_PENDING)
-            ->where('started_at', '>=', $fresh)
-            ->whereIn('conversation_id', Conversation::query()->whereIn('property_id', $ids)->select('id'))
-            ->get()
-            ->pipe(function (Collection $readings) use ($add): void {
-                $places = Conversation::query()->whereIn('id', $readings->pluck('conversation_id'))->pluck('property_id', 'id');
-                $readings->each(fn (AttachmentReading $reading) => $add($places[$reading->conversation_id] ?? null, 'reading', 'Looking at a file from a conversation', $reading->started_at));
-            });
-
-        HomeEntry::query()
-            ->whereIn('property_id', $ids)
-            ->where('user_id', $context->user->getKey())
-            ->where('status', HomeEntry::PENDING)
-            ->where('created_at', '>=', $fresh)
-            ->get()
-            ->each(fn (HomeEntry $entry) => $add($entry->property_id, 'thinking', 'Working on your question', $entry->created_at));
-
-        ReplySuggestion::query()
-            ->whereIn('property_id', $ids)
-            ->where('status', ReplySuggestion::STATUS_PENDING)
-            ->where('created_at', '>=', $fresh)
-            ->get()
-            ->each(fn (ReplySuggestion $suggestion) => $add($suggestion->property_id, 'thinking', 'Drafting replies for a person', $suggestion->created_at));
-
-        AgentAsk::query()
-            ->pending()
-            ->whereIn('property_id', $ids)
-            ->where('created_at', '>=', $fresh)
-            ->get()
-            ->each(fn (AgentAsk $ask) => $add($ask->property_id, 'thinking', 'Answering a question from the team', $ask->created_at));
-
-        AgentLearningRun::query()
-            ->whereIn('property_id', $ids)
-            ->where('status', AgentLearningRun::STATUS_RUNNING)
-            ->where('created_at', '>=', CarbonImmutable::now()->subMinutes(15))
-            ->get()
-            ->each(fn (AgentLearningRun $run) => $add($run->property_id, 'learning', 'Reading finished conversations', $run->created_at));
+        // Most of the time nobody is doing anything, and one look says so.
+        foreach (AtOnce::present(array_map(static fn (array $kind): Builder => $kind[0], $kinds)) as $busy) {
+            $kinds[$busy][0]->get()->each($kinds[$busy][1]);
+        }
 
         return $now;
     }

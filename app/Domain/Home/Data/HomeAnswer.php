@@ -22,5 +22,7 @@ final class HomeAnswer
         /** Something is open here that may be picked up on another day. */
         public bool $open = false,
         public ?string $simulated = null,
+        /** @var list<string> What a person has to be allowed to go on seeing it. */
+        public array $requires = [],
     ) {}
 }

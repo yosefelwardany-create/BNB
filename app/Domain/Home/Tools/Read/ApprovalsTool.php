@@ -72,7 +72,7 @@ class ApprovalsTool extends Looks
     {
         $route = $this->changes->route($request);
         $ids = [$request->reservation->property_id];
-        $may = $context->can('reservations.update') && ($request->conversation_id === null || $context->can('messages.send'));
+        $may = $context->can('reservations.update') && $context->can('messages.send');
         $decide = fn (string $label, string $decision): array => Blocks::tool($label, 'decide_change_request', ['change_request_id' => $request->getKey(), 'decision' => $decision], $ids);
 
         return Blocks::record(
