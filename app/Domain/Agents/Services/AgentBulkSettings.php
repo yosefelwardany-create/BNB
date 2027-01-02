@@ -125,33 +125,87 @@ class AgentBulkSettings
     }
 
     /**
-     * @return array{ok: bool, changed: bool, reason: string|null}
+     * Why this person may not make this change to this agent, in plain words,
+     * or null when they may. Looks only: a preview asks this, and `apply`
+     * asks it again before writing, so the two cannot disagree.
      */
-    private function preapproval(User $user, Property $property, bool $on): array
+    public function refusal(User $user, Property $property, string $setting, bool|string $value): ?string
+    {
+        return match ($setting) {
+            self::INQUIRY_PREAPPROVAL => $this->preapprovalRefusal($user, $property, (bool) $value),
+            self::LEARNING => $this->learningRefusal($user, $property),
+            self::REVIEW_REPLIES => $this->reviewRefusal($user, $property, (string) $value),
+            default => 'That setting cannot be switched from here.',
+        };
+    }
+
+    private function preapprovalRefusal(User $user, Property $property, bool $on): ?string
     {
         // The single route's middleware, then its policy check.
         if (! $this->access->allows($user, 'properties.update', $property->organization_id)
             || ! Gate::forUser($user)->allows('update', $property)) {
-            return self::refused('You may not change this property’s agent.');
+            return 'You may not change this property’s agent.';
         }
 
         if (! $this->access->allows($user, 'messages.send', $property->organization_id)) {
-            return self::refused('Letting the agent pre-approve inquiries needs permission to message guests.');
+            return 'Letting the agent pre-approve inquiries needs permission to message guests.';
         }
 
         if ($on) {
             $unsupported = $this->preapproval->unsupported($property);
 
             if ($unsupported !== null) {
-                return self::refused($unsupported);
+                return $unsupported;
             }
 
             // The setting would save, and do nothing: an agent that is off
             // pre-approves nothing. Its own screen will not offer the switch
             // then either.
             if (! (bool) ($property->settings['agent']['enabled'] ?? false)) {
-                return self::refused('The agent is off. Turn it on first: switched off, it pre-approves nothing.');
+                return 'The agent is off. Turn it on first: switched off, it pre-approves nothing.';
             }
+        }
+
+        return null;
+    }
+
+    private function learningRefusal(User $user, Property $property): ?string
+    {
+        // Its own route: `agents.manage`, then sight of the property.
+        if (! Gate::forUser($user)->allows('view', $property)) {
+            return 'You may not change this property’s agent.';
+        }
+
+        return $this->access->allows($user, 'agents.manage', $property->organization_id)
+            ? null
+            : 'Switching learning on or off needs permission to manage agent learning.';
+    }
+
+    private function reviewRefusal(User $user, Property $property, string $mode): ?string
+    {
+        if (! in_array($mode, ReviewReplySetting::MODES, true)) {
+            return 'That is not a way the bot can answer reviews.';
+        }
+
+        // Its own route: `reviews.auto_reply`, then sight of the property.
+        if (! Gate::forUser($user)->allows('view', $property)) {
+            return 'You may not change this property’s review replies.';
+        }
+
+        return $this->access->allows($user, 'reviews.auto_reply', $property->organization_id)
+            ? null
+            : 'Choosing how the bot answers reviews needs permission to set review replies.';
+    }
+
+    /**
+     * @return array{ok: bool, changed: bool, reason: string|null}
+     */
+    private function preapproval(User $user, Property $property, bool $on): array
+    {
+        $refusal = $this->preapprovalRefusal($user, $property, $on);
+
+        if ($refusal !== null) {
+            return self::refused($refusal);
         }
 
         if ($this->preapproval->enabledFor($property) === $on) {
@@ -172,13 +226,10 @@ class AgentBulkSettings
      */
     private function learning(User $user, Property $property, bool $on): array
     {
-        // Its own route: `agents.manage`, then sight of the property.
-        if (! Gate::forUser($user)->allows('view', $property)) {
-            return self::refused('You may not change this property’s agent.');
-        }
+        $refusal = $this->learningRefusal($user, $property);
 
-        if (! $this->access->allows($user, 'agents.manage', $property->organization_id)) {
-            return self::refused('Switching learning on or off needs permission to manage agent learning.');
+        if ($refusal !== null) {
+            return self::refused($refusal);
         }
 
         if ((bool) $this->learning->settingsFor($property)->enabled === $on) {
@@ -195,17 +246,10 @@ class AgentBulkSettings
      */
     private function reviewReplies(User $user, Property $property, string $mode): array
     {
-        if (! in_array($mode, ReviewReplySetting::MODES, true)) {
-            return self::refused('That is not a way the bot can answer reviews.');
-        }
+        $refusal = $this->reviewRefusal($user, $property, $mode);
 
-        // Its own route: `reviews.auto_reply`, then sight of the property.
-        if (! Gate::forUser($user)->allows('view', $property)) {
-            return self::refused('You may not change this property’s review replies.');
-        }
-
-        if (! $this->access->allows($user, 'reviews.auto_reply', $property->organization_id)) {
-            return self::refused('Choosing how the bot answers reviews needs permission to set review replies.');
+        if ($refusal !== null) {
+            return self::refused($refusal);
         }
 
         if (ReviewReplySetting::modeFor($property->getKey()) === $mode) {

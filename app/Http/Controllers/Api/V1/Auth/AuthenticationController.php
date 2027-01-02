@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Auth;
 
+use App\Domain\Home\Services\HomeAccess;
 use App\Domain\Organization\Models\Organization;
 use App\Domain\Users\Models\LoginHistory;
 use App\Domain\Users\Models\Membership;
@@ -32,6 +33,7 @@ class AuthenticationController extends Controller
     public function __construct(
         private readonly AccessControl $access,
         private readonly MfaService $mfa,
+        private readonly HomeAccess $home,
     ) {}
 
     /**
@@ -248,6 +250,9 @@ class AuthenticationController extends Controller
             'restricted_property_ids' => $organization === null
                 ? null
                 : $this->access->restrictedPropertyIds($user, $organization),
+            // Whether Habitat Home is this person's homepage, in their menu
+            // or not theirs at all.
+            'home' => $organization === null ? HomeAccess::OFF : $this->home->for($user),
             // The accounts this session may act for. Returned here as well as
             // at sign-in so that a reload does not lose the list the account
             // selector is built from.

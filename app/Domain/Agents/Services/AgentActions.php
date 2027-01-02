@@ -73,6 +73,9 @@ class AgentActions
     /**
      * Record what the agent wants to do, and run it if it is allowed to.
      *
+     * `$hold` keeps it waiting for a person whatever the agent may do alone:
+     * a chat that promises a preview before every change passes it.
+     *
      * @param  array<string, mixed>  $arguments
      */
     public function propose(
@@ -81,6 +84,7 @@ class AgentActions
         array $arguments,
         string $summary,
         ?User $requestedBy = null,
+        bool $hold = false,
     ): AgentAction {
         $brief = AgentBrief::fromSettings($property->settings);
         if ($capability->isLivePropertyWrite()) {
@@ -105,7 +109,8 @@ class AgentActions
             ));
         }
 
-        $autonomous = $capability->mayEverBeAutonomous()
+        $autonomous = ! $hold
+            && $capability->mayEverBeAutonomous()
             && in_array($capability->value, $brief->mayDoAlone, true);
 
         $action = AgentAction::query()->create([

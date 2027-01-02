@@ -70,23 +70,11 @@ final class PhotoCheckArrivals
             return false;
         }
 
-        $standard = PhotoStandard::forPlace((string) $property->getKey(), $arrival->unit_id);
-
-        if ($standard === null || ! $standard->is_active || ! $standard->readyAngles()->exists()) {
+        if ($this->standard($arrival) === null) {
             return false;
         }
 
-        // A property with one unit is one apartment, whether or not a row names the unit.
-        $unitId = $property->units_count > 1 ? $arrival->unit_id : null;
-        $here = fn (Builder $query): Builder => $query->where('property_id', $property->getKey())
-            ->when($unitId !== null, fn (Builder $q): Builder => $q->where(fn (Builder $w): Builder => $w->where('unit_id', $unitId)->orWhereNull('unit_id')));
-
-        $last = $here(Reservation::query())
-            ->whereKeyNot($arrival->getKey())
-            ->whereIn('status', [ReservationStatus::Confirmed->value, ReservationStatus::CheckedIn->value, ReservationStatus::CheckedOut->value])
-            ->where('check_out_date', '<=', $arrival->check_in_date->toDateString())
-            ->orderByDesc('check_out_date')->orderByDesc('id')
-            ->first();
+        [$here, $last] = $this->stayBefore($arrival);
 
         $sameDay = $last !== null && $last->check_out_date->isSameDay($arrival->check_in_date);
         $due = $arrival->status === ReservationStatus::CheckedIn || $at->lessThanOrEqualTo($now);
@@ -105,6 +93,63 @@ final class PhotoCheckArrivals
         $this->notifications->arrivalNotReady($arrival, $check, $problem, $due);
 
         return true;
+    }
+
+    /**
+     * Whether the apartment an arrival is coming to has been checked, by the
+     * same reading the warning makes, whatever the hour. Null where no photo
+     * check is switched on: nothing is known from photos there. Looks only;
+     * never warns anybody.
+     *
+     * @return array{check: PhotoCheck|null, problem: string|null}|null
+     */
+    public function readiness(Reservation $arrival): ?array
+    {
+        if ($arrival->property === null || $this->standard($arrival) === null) {
+            return null;
+        }
+
+        [$check, $problem] = $this->state(...$this->stayBefore($arrival));
+
+        return ['check' => $check, 'problem' => $problem];
+    }
+
+    /** The last stay in the space an arrival is coming to. */
+    public function lastStay(Reservation $arrival): ?Reservation
+    {
+        return $this->stayBefore($arrival)[1];
+    }
+
+    /** The check an arrival's place answers to, when it is switched on and can be made. */
+    private function standard(Reservation $arrival): ?PhotoStandard
+    {
+        $standard = PhotoStandard::forPlace((string) $arrival->property->getKey(), $arrival->unit_id);
+
+        return $standard === null || ! $standard->is_active || ! $standard->readyAngles()->exists() ? null : $standard;
+    }
+
+    /**
+     * The same space, as a query filter, and the last stay in it.
+     *
+     * @return array{0: callable(Builder): Builder, 1: Reservation|null}
+     */
+    private function stayBefore(Reservation $arrival): array
+    {
+        $property = $arrival->property;
+
+        // A property with one unit is one apartment, whether or not a row names the unit.
+        $unitId = ($property->units_count ?? $property->units()->count()) > 1 ? $arrival->unit_id : null;
+        $here = fn (Builder $query): Builder => $query->where('property_id', $property->getKey())
+            ->when($unitId !== null, fn (Builder $q): Builder => $q->where(fn (Builder $w): Builder => $w->where('unit_id', $unitId)->orWhereNull('unit_id')));
+
+        $last = $here(Reservation::query())
+            ->whereKeyNot($arrival->getKey())
+            ->whereIn('status', [ReservationStatus::Confirmed->value, ReservationStatus::CheckedIn->value, ReservationStatus::CheckedOut->value])
+            ->where('check_out_date', '<=', $arrival->check_in_date->toDateString())
+            ->orderByDesc('check_out_date')->orderByDesc('id')
+            ->first();
+
+        return [$here, $last];
     }
 
     /**

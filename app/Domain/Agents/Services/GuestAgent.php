@@ -59,6 +59,9 @@ class GuestAgent
      * is read for a manager's question only: a guest's agent is never told
      * about another guest, or about themselves beyond their own stay.
      *
+     * `$hold` is for a manager's chat that shows every change before it is
+     * made: whatever the agent asks to do waits for approval.
+     *
      * @param  list<array{role: string, body: string}>  $history
      */
     public function answer(
@@ -71,6 +74,7 @@ class GuestAgent
         ?User $asker = null,
         ?Guest $guest = null,
         ?ThreadFiles $files = null,
+        bool $hold = false,
     ): AgentAnswer {
         $brief = AgentBrief::fromSettings($property->settings);
         $provider = $this->providerFor($property, $brief);
@@ -163,6 +167,7 @@ class GuestAgent
                     trim($completion->text),
                     $provider->isLive(),
                     refused: $aboutGuest !== null ? [AgentCapability::SendMessage] : [],
+                    hold: $hold,
                 )
                 : trim($completion->text),
             intent: $intent,

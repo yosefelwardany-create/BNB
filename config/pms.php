@@ -4,6 +4,22 @@ declare(strict_types=1);
 
 return [
     'operating_currency' => env('PMS_OPERATING_CURRENCY', 'CAD'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Habitat Home
+    |--------------------------------------------------------------------------
+    |
+    | `on` makes Home the homepage, with the Dashboard one click away.
+    | `available` keeps the Dashboard as the homepage and puts Home in the
+    | menu. `off` hides Home everywhere and refuses its API; nothing said or
+    | decided there is deleted, and it is back as it was when switched on.
+    |
+    */
+    'home' => [
+        'mode' => env('HABITAT_HOME', 'on'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Reservation defaults

@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Home\Data;
+
+use App\Domain\Organization\Models\Organization;
+use App\Domain\Properties\Models\Property;
+use App\Domain\Users\Models\User;
+use App\Domain\Users\Services\AccessControl;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+
+/**
+ * Everything a tool is given: who asks, in which account, on which day, and
+ * the properties it may look at. A tool never widens it.
+ */
+final readonly class HomeContext
+{
+    /** @param  Collection<int, Property>  $properties */
+    public function __construct(
+        public User $user,
+        public Organization $organization,
+        public HomeScope $scope,
+        public Collection $properties,
+        /** The workspace's own day, at midnight in its timezone. */
+        public CarbonImmutable $today,
+    ) {}
+
+    /** @param  Collection<int, Property>  $properties */
+    public function only(Collection $properties): self
+    {
+        return new self($this->user, $this->organization, $this->scope, $properties->values(), $this->today);
+    }
+
+    public function can(string $permission): bool
+    {
+        return app(AccessControl::class)->allowsAny($this->user, explode('|', $permission), $this->organization);
+    }
+
+    /** @return list<string> */
+    public function ids(): array
+    {
+        return $this->properties->pluck('id')->values()->all();
+    }
+
+    public function property(?string $id): ?Property
+    {
+        return $id === null ? null : $this->properties->firstWhere('id', $id);
+    }
+
+    public function one(): ?Property
+    {
+        return $this->properties->count() === 1 ? $this->properties->first() : null;
+    }
+
+    public function record(string $type): ?HomeRecord
+    {
+        return $this->scope->record?->type === $type ? $this->scope->record : null;
+    }
+
+    public function zone(): string
+    {
+        return $this->today->getTimezone()->getName();
+    }
+}
