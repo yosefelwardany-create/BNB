@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { Alert, FlatList, Platform, Pressable, RefreshControl, Text, TextInput, View } from 'react-native'
+import { placeOf, useTappedAlert } from '../lib/alerts'
 import type { Place } from '../lib/api'
 import { useSigned } from '../lib/session'
+import { AlertsCard } from '../ui/AlertsCard'
 import { Chip, Loading, styles } from '../ui/parts'
 import { colour, type Tone } from '../ui/theme'
 import type { ScreenProps } from './routes'
@@ -29,6 +31,15 @@ export function Places({ navigation }: ScreenProps<'Places'>) {
   const { session, signOut } = useSigned()
   const places = usePlaces()
   const [search, setSearch] = useState('')
+  const alert = useTappedAlert()
+
+  // Tapping an alert opens its apartment; this screen is always underneath.
+  useEffect(() => {
+    if (alert === null || places.data === undefined) return
+    const place = placeOf(alert.data, places.data.data)
+    alert.done()
+    if (place !== undefined) navigation.navigate('Place', { placeKey: place.key })
+  }, [alert, places.data, navigation])
 
   useLayoutEffect(() => {
     const leave = () => {
@@ -62,7 +73,10 @@ export function Places({ navigation }: ScreenProps<'Places'>) {
       keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={places.isRefetching} onRefresh={() => void places.refetch()} />}
       ListHeaderComponent={
-        <TextInput accessibilityLabel="Search apartments" placeholder="Search apartments" placeholderTextColor={colour.muted} value={search} onChangeText={setSearch} style={styles.input} />
+        <View style={{ gap: 12 }}>
+          <AlertsCard />
+          <TextInput accessibilityLabel="Search apartments" placeholder="Search apartments" placeholderTextColor={colour.muted} value={search} onChangeText={setSearch} style={styles.input} />
+        </View>
       }
       ListEmptyComponent={<Text style={styles.body}>{wanted === '' ? 'No apartments yet. Ask your manager which ones are yours.' : 'No apartment matches that.'}</Text>}
       renderItem={({ item }) => {

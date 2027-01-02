@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Image } from 'expo-image'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { disconnectAlerts } from './alerts'
 import { createApi, type Api, type Organization } from './api'
 import { vault } from './vault'
 
@@ -40,6 +41,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // The next person on this phone must not see this one's apartments.
     queries.clear()
     setSession(null)
+    disconnectAlerts()
     void vault.clear().catch(() => undefined)
     void Image.clearDiskCache()
     void Image.clearMemoryCache()

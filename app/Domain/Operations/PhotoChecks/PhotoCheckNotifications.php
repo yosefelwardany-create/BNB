@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Operations\PhotoChecks;
 
+use App\Domain\Notifications\Jobs\SendPhoneAlert;
 use App\Domain\Notifications\Services\Notifier;
 use App\Domain\Operations\Models\PhotoCheck;
 use App\Domain\Operations\Models\PhotoFinding;
@@ -29,6 +30,9 @@ final class PhotoCheckNotifications
     public const WANTED = 'photo_check.wanted';
 
     public const ARRIVAL = 'photo_check.arrival';
+
+    /** Also shown on phones with the app: what somebody on site has to go and do. */
+    private const ON_PHONES = [self::WANTED, self::ARRIVAL];
 
     public function __construct(
         private readonly Notifier $notifier,
@@ -152,7 +156,7 @@ final class PhotoCheckNotifications
 
     private function send(User $user, string $type, string $title, string $body, Task|Reservation $subject, string $url, string $priority): void
     {
-        $this->notifier->notify(
+        $notification = $this->notifier->notify(
             recipient: $user,
             type: $type,
             title: Str::limit($title, 250),
@@ -164,5 +168,10 @@ final class PhotoCheckNotifications
             data: [$subject instanceof Task ? 'task_id' : 'reservation_id' => $subject->getKey(), 'property_id' => $subject->property_id],
             organizationId: (string) $subject->organization_id,
         );
+
+        // Nothing for somebody who turned this notification off.
+        if ($notification !== null && in_array($type, self::ON_PHONES, true)) {
+            SendPhoneAlert::dispatch($notification->getKey(), (string) $subject->organization_id, ['property_id' => $subject->property_id, 'unit_id' => $subject->unit_id]);
+        }
     }
 }

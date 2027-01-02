@@ -136,9 +136,11 @@ class GenerateDueOwnerStatements extends Command
     {
         $option = $this->option('period');
 
+        // Neither may start from today's day: there is no 31 November, and PHP
+        // turns it into 1 December.
         $month = $option !== null
-            ? CarbonImmutable::createFromFormat('Y-m', $option)->startOfMonth()
-            : CarbonImmutable::today()->subMonth()->startOfMonth();
+            ? CarbonImmutable::createFromFormat('!Y-m', $option)
+            : CarbonImmutable::today()->subMonthNoOverflow()->startOfMonth();
 
         return [$month->startOfMonth(), $month->endOfMonth()->startOfDay()];
     }

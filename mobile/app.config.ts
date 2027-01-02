@@ -1,3 +1,4 @@
+import { existsSync } from 'fs'
 import type { ExpoConfig } from 'expo/config'
 
 /** The Expo project's id, printed by `npx eas-cli init`. Not a secret. */
@@ -23,12 +24,14 @@ const config: ExpoConfig = {
   android: {
     package: process.env.APP_IDENTIFIER ?? 'com.habitatpms.supervisor',
     allowBackup: false,
+    // Firebase's file, which Android alerts need (README.md). Not a secret.
+    ...(existsSync('./google-services.json') ? { googleServicesFile: './google-services.json' } : {}),
     adaptiveIcon: {
       backgroundColor: '#1e271b',
       foregroundImage: './assets/android-icon-foreground.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },
-    // The camera is the only thing it asks for: no gallery, no microphone.
+    // It asks for the camera and for alerts: no gallery, no microphone.
     blockedPermissions: [
       'android.permission.RECORD_AUDIO',
       'android.permission.READ_EXTERNAL_STORAGE',
@@ -51,6 +54,7 @@ const config: ExpoConfig = {
     ],
     // Apple wants the reason in the app even though the guide never asks for it.
     ['expo-sensors', { motionPermission: 'Habitat uses how the phone is held to line each photo up with its reference photo.' }],
+    ['expo-notifications', { icon: './assets/android-icon-monochrome.png', color: '#1e271b', defaultChannel: 'checks' }],
     ['expo-secure-store', { faceIDPermission: false }],
     ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#1e271b' }],
   ],

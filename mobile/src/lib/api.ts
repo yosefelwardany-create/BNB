@@ -215,6 +215,9 @@ export function createApi({ server, token, organizationId, onSignedOut }: Connec
       request<SignedIn>('POST', 'auth/mfa/challenge', { challenge, code, device_name: `Habitat Supervisor (${Platform.OS})` }),
     logout: () => request('POST', 'auth/logout'),
 
+    /** Alerts on this phone, at the address Expo gave it. */
+    addPhone: (address: string) => request('PUT', 'photo-checks/device', { token: address, platform: Platform.OS }),
+
     places: () => request<{ data: Place[]; meta: { may_manage: boolean } }>('GET', 'photo-checks/places'),
 
     openStandard: (place: Pick<Place, 'property_id' | 'unit_id'>) =>
