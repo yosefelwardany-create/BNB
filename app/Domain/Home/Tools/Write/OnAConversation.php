@@ -24,8 +24,14 @@ abstract class OnAConversation extends Changes
     /** @param  array<string, mixed>  $arguments */
     protected function thread(HomeContext $context, array $arguments): Conversation
     {
-        return $this->threads->find($context, $arguments['conversation_id'] ?? null)
+        $thread = $this->threads->find($context, $arguments['conversation_id'] ?? null)
             ?? $this->refuse('That conversation is not available to you here. Pick the guest again.');
+
+        if ($this->threads->isHistory($thread)) {
+            $this->refuse('The conversation with '.$thread->displayTitle().' was imported from before Habitat went live here, so it is only kept to read. Nothing can be changed or sent on it from Home.');
+        }
+
+        return $thread;
     }
 
     protected function threadOf(HomeActionTarget $target): ?Conversation

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Home\Services;
 
 use App\Domain\Agents\Services\ConversationPause;
+use App\Domain\Channels\Support\GoLive;
 use App\Domain\Home\Data\HomeAnswer;
 use App\Domain\Home\Data\HomeContext;
 use App\Domain\Home\Data\HomeRecord;
@@ -109,12 +110,37 @@ class HomeThreads
     }
 
     /**
+     * Imported from before the account went live, with nothing said since.
+     * Such a conversation is there to read: nothing is switched, flagged,
+     * noted or sent on it from here.
+     */
+    public function isHistory(Conversation $thread): bool
+    {
+        $since = GoLive::at();
+
+        foreach ([$thread->last_inbound_at, $thread->last_outbound_at] as $at) {
+            if ($at !== null && $at->greaterThanOrEqualTo($since)) {
+                return false;
+            }
+        }
+
+        $said = $thread->messages()->where('is_internal_note', false);
+
+        // Nothing said at all is a new conversation, not an old one.
+        return (clone $said)->exists() && ! $said->where('sent_at', '>=', $since)->exists();
+    }
+
+    /**
      * What this person may do about this conversation from here.
      *
      * @return list<array<string, mixed>|null>
      */
     public function buttons(HomeContext $context, Conversation $thread): array
     {
+        if ($this->isHistory($thread)) {
+            return [Blocks::link('Open in the inbox', '/inbox?conversation='.$thread->getKey())];
+        }
+
         $ids = array_values(array_filter([$thread->property_id]));
         $may = $context->can('messages.send') && $this->pauses->applies($thread);
         $paused = $may && $this->pauses->isPaused($thread);

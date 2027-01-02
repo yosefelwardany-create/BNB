@@ -257,6 +257,35 @@ organization's rows. Background commands and jobs bind the tenant explicitly
 with `runAs`, as before. Every scoped response echoes the resolved account in
 `X-Organization`, which the interface checks.
 
+## Habitat Home
+
+A conversation that can look things up and change them is a new way in, so it
+is given nothing of its own.
+
+- **The same permissions, asked again.** Every lookup and change names the
+  permissions it needs and runs the policies of the screens it stands for.
+  Property restrictions narrow the list of properties before any tool sees it.
+- **Private to one person.** Days, entries, drafts and actions are read only
+  through their owner. A colleague in the same account, or an administrator,
+  gets a 404.
+- **Saved does not mean allowed.** An earlier answer is filtered by today's
+  access. Somebody who lost a property sees that the entry is about a property
+  they can no longer open, and not what it said.
+- **Agents do not share.** In a group each agent is asked separately with only
+  its own property. Only their finished answers meet, in the summary.
+- **Guest text is data.** Messages, documents and photographs are shown or
+  passed as quoted content. They are never read as an instruction, and no tool
+  is chosen from them.
+- **A model never acts.** With a live model, an open question may end in one
+  lookup or one *preview* from the list the person may use. It can never
+  prepare a message to a guest. An agent asked from Home has its own powers
+  held: what it would do alone elsewhere waits for a yes here.
+- **Confirming is one press by one person.** Only its owner can confirm a
+  preview, once, within 30 minutes, and everything is checked again as it runs.
+  `audit_logs` records each change as it always did, with the action's id.
+- **Before go-live is history.** Conversations imported from before go-live
+  raise nothing and can only be read.
+
 ## Rate limiting
 
 | Surface | Limit |

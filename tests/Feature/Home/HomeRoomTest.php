@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Home;
 
+use App\Domain\Home\Models\HomeAction;
 use App\Domain\Home\Services\HomeActivity;
 use App\Domain\Reservations\Models\ReservationAlterationRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Tests\Feature\Home\Concerns\BuildsHome;
 use Tests\TestCase;
@@ -85,9 +87,29 @@ class HomeRoomTest extends TestCase
         // It can still be read, and reading it sets nothing off.
         [$answer] = $this->answers($this->say('Show me the last messages from Maya', [$this->loft]));
         $this->assertSame('I want a refund', $this->block($answer, 'messages')['items'][0]['body']);
+        $this->assertStringNotContainsString('pause_guest_replies', json_encode($answer['blocks']));
         $this->assertStringContainsString('No guest is waiting for a person.', $this->answers($this->say('Which guests are waiting?', [$this->loft]))[0]['body']);
+
+        // Nothing can be switched, written down or sent on it from here,
+        // by asking or by calling the tool directly.
+        $record = ['type' => 'conversation', 'id' => $old->getKey()];
+        foreach (['Pause replies for this guest', 'Resume replies for this guest', 'Mark this as handled', 'Add a note for Maya: asked again', 'Tell Maya: We will call you today'] as $text) {
+            [$refused] = $this->answers($this->say($text, [$this->loft], $record));
+            $this->assertNull($refused['action'], $text);
+            $this->assertStringContainsString('only kept to read', $refused['body'], $text);
+        }
+        $this->postJson('/api/v1/home/actions', [
+            'tool' => 'send_guest_message', 'arguments' => ['conversation_id' => $old->getKey(), 'body' => 'Hello'], 'property_ids' => [$this->loft->getKey()], 'client_key' => (string) Str::uuid(),
+        ])->assertJsonMissingPath('data.0.action.id');
+        $this->assertSame(0, HomeAction::query()->count());
         $this->assertSame(1, $old->messages()->count());
         $this->assertNull($old->fresh()->needs_human_at);
+        $this->assertNull($old->fresh()->agent_paused_at);
+
+        // A guest who writes again is a guest of today.
+        $old->forceFill(['last_inbound_at' => now()])->save();
+        [$live] = $this->answers($this->say('Pause replies for this guest', [$this->loft], $record));
+        $this->assertTrue($live['action']['can_confirm']);
     }
 
     public function test_a_part_that_cannot_be_read_is_said_and_the_rest_still_stands(): void

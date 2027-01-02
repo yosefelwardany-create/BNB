@@ -233,6 +233,29 @@ empty, so nothing configured before it existed had to be re-entered.
 rather than adds — two rates for one day would make every conversion a coin
 toss between them.
 
+### Habitat Home
+
+```
+home_days             one per person, organization and workspace date
+home_entries          what was said and answered, in order
+home_drafts           what is half-written, per person and scope
+home_actions          a change that was previewed, and what became of it
+home_action_targets   the same, per property
+```
+
+`home_days` is unique on organization, person and date, so two tabs at midnight
+cannot make two Tuesdays. `home_entries` is unique on person and client key, so
+a message sent again after a lost connection is one message.
+
+An entry keeps the blocks it showed as jsonb, with the ids of records rather
+than copies of guest messages or photographs. `property_ids` on the entry is
+what the presenter checks against the reader's access each time.
+
+An action moves `awaiting → running → succeeded | partial | failed`, or to
+`cancelled` or `expired`. `unconfirmed` is a change that was sent and could not
+be verified; it is never shown as done. The move to `running` is a single conditional update:
+whoever loses it gets the first one's result.
+
 ### The platform console
 
 ```

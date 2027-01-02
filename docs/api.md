@@ -131,6 +131,7 @@ explaining its permission model. The areas:
 | File | Covers |
 |---|---|
 | `organization.php` | Organization, users, roles, teams, invitations, notifications |
+| `home.php` | Habitat Home: the room, one private conversation per person and day, previews and confirmed changes |
 | `properties.php` | Portfolios, properties, units, listings, photos, amenities, each property's guest agent |
 | `reservations.php` | Bookings, calendar, quotes, charges, cancellation |
 | `people.php` | Guests, owners, ownerships, agreements, owner portal access |
@@ -260,6 +261,45 @@ the guest may come in.
 
 `GET damage` lists damage across apartments; `POST findings/{id}/ticket` and
 `/claim` act on one, once each.
+
+## Habitat Home
+
+Under `/api/v1/home`, for anybody with `properties.view` whose portal is the
+management workspace. `GET auth/me` says whether it is the first screen:
+`home` is `on`, `available` (in the menu only) or `off`, from `HABITAT_HOME`.
+
+| Method and path | What it does |
+|---|---|
+| `GET room` | The agents, what needs somebody, the sentence of the day |
+| `POST visit` | Marks the visit and says what changed since the last one |
+| `GET today` | Today's conversation, drafts and focus. Nothing is written by reading |
+| `GET days`, `GET days/{date}` | Earlier days, read-only |
+| `PUT focus`, `PUT drafts` | Who the next message is for, and what is half-written, across devices |
+| `POST messages` | Say something to Habitat, one agent or several (`mode`, `property_ids`) |
+| `POST open` | Opens one alert in the conversation. It never marks it resolved |
+| `POST carry` | Brings an entry of an earlier day into today, looked up again |
+| `POST actions` | Prepares a change from a button or switch: a preview, nothing else |
+| `POST actions/{id}/confirm` | Runs it, once |
+| `POST actions/{id}/cancel`, `retry`, `undo`, `elsewhere` | Drops it, retries the failures only, previews setting it back, previews the same rule at other properties |
+
+Rules a client can rely on:
+
+- **Asking changes nothing.** `messages`, `open`, `carry`, `actions`, `undo`
+  and `elsewhere` answer with entries; an entry that proposes something carries
+  an `action` with `can_confirm` and one row per property (`ready`, `already`,
+  `ineligible`, `unavailable`).
+- **Sending twice is saying once.** `client_key` is unique per person, and a
+  confirmed action is never run again: confirming it a second time returns the
+  first result.
+- **Checked twice.** Permissions, property access and the current value are
+  looked at for the preview and again as it runs. A value somebody changed in
+  between is reported as `failed` for that property, not overwritten.
+- **A preview lasts 30 minutes** and only on the day it was made.
+- `send_guest_message` is the only change that reaches a guest. Its preview
+  holds the exact text and recipient, and a live model may never prepare it.
+- Entries hold keys, not copies of guest messages or photos: those are read
+  again, with the reader's permissions of that moment, every time a day is
+  opened.
 
 ## Webhooks
 
