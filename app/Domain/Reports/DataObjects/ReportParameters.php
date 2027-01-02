@@ -58,7 +58,7 @@ final class ReportParameters
             'last_7_days' => [$today->subDays(6), $today],
             'last_30_days' => [$today->subDays(29), $today],
             'this_month' => [$today->startOfMonth(), $today->endOfMonth()],
-            'last_month' => [$today->subMonth()->startOfMonth(), $today->subMonth()->endOfMonth()],
+            'last_month' => [$today->subMonthNoOverflow()->startOfMonth(), $today->subMonthNoOverflow()->endOfMonth()],
             'this_year' => [$today->startOfYear(), $today->endOfYear()],
             'last_year' => [$today->subYear()->startOfYear(), $today->subYear()->endOfYear()],
             'next_30_days' => [$today, $today->addDays(29)],

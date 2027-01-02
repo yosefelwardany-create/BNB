@@ -259,6 +259,10 @@ them on, approves by hand and decides findings.
 passed since the last guest left: ahead of the next arrival, and once more when
 the guest may come in.
 
+`PUT device` (`token`, `platform`) adds the phone the supervisor app is on. It
+then also shows `photo_check.arrival` and `photo_check.wanted`, sent through
+Expo's push service. The phone is removed with its sign-in.
+
 `GET damage` lists damage across apartments; `POST findings/{id}/ticket` and
 `/claim` act on one, once each.
 

@@ -342,7 +342,7 @@ class ReportingTest extends TestCase
         // Not frozen at save time: that is how a scheduled monthly report ends
         // up emailing the same January figures every month for a year.
         $this->assertSame(
-            CarbonImmutable::today()->subMonth()->startOfMonth()->toDateString(),
+            CarbonImmutable::today()->subMonthNoOverflow()->startOfMonth()->toDateString(),
             $parameters->from->toDateString(),
         );
     }

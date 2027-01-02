@@ -4,8 +4,12 @@ The iOS and Android app supervisors use on site: live photos of each apartment
 from fixed angles, compared with its standard by Habitat. React Native, Expo
 SDK 58.
 
-It asks for the camera and nothing else. There is no gallery picker, on
-purpose; do not add one.
+It asks for the camera, and for alerts if the supervisor turns them on. There
+is no gallery picker, on purpose; do not add one.
+
+Alerts say that an apartment is ready for its check, or that a guest is about
+to arrive at one that has not passed. Habitat sends them through Expo's push
+service; tapping one opens the apartment. Signing out stops them.
 
 The camera guides each photo to its reference. `src/lib/pose.ts` reads how the
 phone is held; the shutter unlocks when tilt and level match, or after 12
@@ -38,6 +42,18 @@ Expo account.
    `npx eas-cli build --platform android --profile preview`
 3. iPhone, to TestFlight:
    `npx eas-cli build --platform ios --profile production --auto-submit`
+   Answer yes when it asks to set up push notifications.
+
+Alerts on Android also need Firebase, once, before the Android build:
+
+1. In the Firebase console, create a project and add an Android app with the
+   package `com.habitatpms.supervisor`. Save its `google-services.json` in this
+   folder.
+2. In Firebase, Project settings > Service accounts, generate a private key.
+   Upload it with `npx eas-cli credentials` (Android > Google Service Account >
+   push notifications). That file is a secret: never commit it.
+
+Alerts work on a real phone in an installed build, not in Expo Go.
 
 The app's identifier is `com.habitatpms.supervisor`. It is permanent: a store
 treats another one as another app. Builds sign in to the address in `eas.json`
