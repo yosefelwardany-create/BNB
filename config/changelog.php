@@ -88,6 +88,42 @@ return [
 
     'releases' => [
 
+        // Habitat Home.
+        [
+            'id' => '2027-01-02-habitat-home',
+            'date' => '2027-01-02',
+            'title' => 'Habitat Home: run the day from one conversation',
+            'visibility' => 'public',
+            'audience' => ['host'],
+            'items' => [
+                [
+                    'category' => 'new',
+                    'title' => 'A new first screen',
+                    'description' => 'Habitat now opens on your agents, one short line from each of them and a place to type. Each agent has its own colour: it glows when all is well, flashes orange for something to look at and red when it is urgent. Point at one to see its property. The Dashboard is still in the menu.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Ask Habitat, one agent, or several at once',
+                    'description' => 'Ask about all your properties, press one agent to talk about that property only, or select several and speak to them together. The edge of the screen takes their colours, and each answer says which agent and property it comes from.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'Change things by asking',
+                    'description' => 'Pause replies for a guest, switch a setting, block nights, create a task and more. You always see exactly what will change and confirm it first, and you get a result for each property. Nothing goes to a guest unless you press send on that message.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'One conversation a day, kept for you',
+                    'description' => 'Today opens by itself on any device. Earlier days are in the date picker, and an open question can be brought into today with its status checked again.',
+                ],
+                [
+                    'category' => 'new',
+                    'title' => 'A menu that gets out of the way',
+                    'description' => 'On Home the menu shows only its icons and comes out while you point at it. To keep it open there, go to Settings > Display. Every other page looks as it did.',
+                ],
+            ],
+        ],
+
         // The warning before an arrival.
         [
             'id' => '2026-12-30-unchecked-arrivals',

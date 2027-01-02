@@ -17,6 +17,7 @@ import {
   FinancialsPage,
   ForgotPasswordPage,
   GuestsPage,
+  HomePage,
   InboxPage,
   LoginPage,
   OperationsPage,
@@ -180,6 +181,7 @@ function OwnerRoutes({ preview = false }: { preview?: boolean }) {
 
 function TenantRoutes() {
   const { session } = useAuth()
+  const location = useLocation()
   const editingSite = useMatch('/websites/:websiteId/edit')
   const turnoversOnly = useTurnoversOnly()
 
@@ -237,7 +239,13 @@ function TenantRoutes() {
         {session?.is_platform_admin === true && <Route path="/websites" element={<WebsitesPage />} />}
         {/* The old console's address. Everything it did lives in the workspace now. */}
         <Route path="/platform/*" element={<Navigate to="/" replace />} />
-        <Route path="/" element={<HomeRoute dashboard={<DashboardPage />} />} />
+        <Route path="/" element={<HomeRoute dashboard={<DashboardPage />} home={<HomePage />} />} />
+        {/* Each by name too, whichever of them the homepage is. */}
+        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route
+          path="/home"
+          element={session?.home === 'available' ? <HomePage /> : <Navigate to={{ pathname: '/', search: location.search }} replace />}
+        />
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/reservations" element={<ReservationsPage />} />
         <Route path="/inbox" element={<InboxPage />} />

@@ -56,12 +56,18 @@ PROMPT
     /**
      * @param  list<AgentCapability>  $refused  Actions this chat may never take, whatever is enabled:
      *                                          a chat about one guest never writes to the guest.
+     * @param  bool  $hold  Nothing runs or is saved from this chat: a request waits for a person,
+     *                      even one the agent may otherwise carry out alone.
      */
-    public function respond(Property $property, ?User $user, string $text, bool $live = true, array $refused = []): string
+    public function respond(Property $property, ?User $user, string $text, bool $live = true, array $refused = [], bool $hold = false): string
     {
         $json = preg_replace('/^```(?:json)?\s*|\s*```$/', '', trim($text));
         $payload = json_decode($json, true);
         if (is_array($payload) && array_key_exists('knowledge', $payload) && ! array_key_exists('action', $payload)) {
+            if ($hold) {
+                return 'Nothing was saved. What I know about this property is added and changed on my own page, under Knowledge.';
+            }
+
             return app(TeamKnowledge::class)->saveFromChat($property, $user, $payload['knowledge'], $live);
         }
         if (! is_array($payload) || ! array_key_exists('action', $payload)) {
@@ -131,13 +137,13 @@ PROMPT
             // row used by reservation creation, before checking recent receipts.
             ksort($arguments);
             $fingerprint = hash('sha256', json_encode([$user->id, $capability->value, $arguments]));
-            $action = DB::transaction(function () use ($property, $capability, $arguments, $summary, $user, $fingerprint) {
+            $action = DB::transaction(function () use ($property, $capability, $arguments, $summary, $user, $fingerprint, $hold) {
                 Property::query()->whereKey($property->id)->lockForUpdate()->firstOrFail();
                 $existing = AgentAction::query()->where('property_id', $property->id)->where('organization_id', $property->organization_id)
                     ->where('requested_by_id', $user->id)->where('arguments->_chat_fingerprint', $fingerprint)
                     ->where('created_at', '>=', now()->subMinutes(2))->latest()->first();
 
-                return $existing ?? app(AgentActions::class)->propose($property, $capability, $arguments + ['_chat_fingerprint' => $fingerprint], $summary, $user);
+                return $existing ?? app(AgentActions::class)->propose($property, $capability, $arguments + ['_chat_fingerprint' => $fingerprint], $summary, $user, $hold);
             });
 
             return match ($action->status) {

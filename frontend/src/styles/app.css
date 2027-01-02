@@ -14,6 +14,7 @@
  *   reservations  booking cards, and the private chat about one booking
  *   dashboard  the action-first dashboard: places, status cards
  *   ambient    the living background behind the shell
+ *   home       Habitat Home: the agents hovering round the day's conversation
  *   motion     entrance choreography, and the reduced-motion switch
  */
 
@@ -61,6 +62,7 @@
 @import './mobile.css';
 @import './pricing-bot.css';
 @import './operations-board.css';
+@import './home.css';
 
 /*
  * From the future: the backdrop, the floating shell, the surfaces' extra light
@@ -72,3 +74,6 @@
 @import './future/surfaces.css';
 @import './future/brand.css';
 @import './future/motion.css';
+
+/* A page that is only its own content, in plain ink and paper: over all of it. */
+@import './bare.css';

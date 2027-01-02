@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { INBOX_POLL_MS, inboxSummaryQuery } from '@/api/queries'
 import {
@@ -17,6 +17,7 @@ import {
   Globe,
   KeyRound,
   Landmark,
+  LayoutDashboard,
   LogOut,
   MessageCircle,
   Moon,
@@ -46,6 +47,7 @@ import { initials } from '@/lib/format'
 import { DEFAULT_DISPLAY } from '@/lib/datetime'
 import { usePinnedNav } from '@/lib/pinnedNav'
 import type { NewFeatureKey } from '@/lib/newFeatures'
+import type { MeResponse } from '@/api/types'
 import { usePrefetchRoute } from '@/routes/prefetch'
 import { useWhatsAppUnread } from '@/api/whatsapp'
 
@@ -189,10 +191,35 @@ const TURNOVERS_ONLY_NAVIGATION: typeof NAVIGATION = [
   },
 ]
 
+/** Where Habitat Home is for this account, or null where it is switched off. */
+function homePath(home: MeResponse['home']): string | null {
+  return home === 'on' ? '/' : home === 'available' ? '/home' : null
+}
+
+/**
+ * The homepage's own place in the sidebar. Habitat Home sits first wherever it
+ * is switched on, at "/" when it is the homepage; the dashboard keeps its link
+ * either way.
+ */
+function withHome(items: NavItem[], home: MeResponse['home']): NavItem[] {
+  const path = homePath(home)
+  if (path === null) return items
+
+  return items.flatMap((item) =>
+    item.to === '/'
+      ? [
+          { to: path, label: 'Home', icon: Home, end: true, isNew: 'habitat-home', keywords: 'habitat today agents ask chat brief' },
+          { ...item, to: home === 'on' ? '/dashboard' : '/', icon: LayoutDashboard },
+        ]
+      : [item],
+  )
+}
+
 export function AppLayout({ children }: { children: ReactNode }) {
   const { session, organizations, signOut, switchOrganization, canAny } = useAuth()
   const turnoversOnly = useTurnoversOnly()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const prefetchRoute = usePrefetchRoute()
 
   const isPlatformAdmin = session?.is_platform_admin === true
@@ -222,7 +249,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   ).map((group) => ({
     section: group.section,
     foldedByDefault: group.foldedByDefault,
-    items: group.items
+    items: withHome(group.items, session?.home)
       .filter((item) => {
         if (item.platformAdminOnly === true) return isPlatformAdmin
 
@@ -321,6 +348,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       pins={pins}
       commands={commands}
       ambient={session?.user.display?.background_animation !== false}
+      bare={!turnoversOnly && pathname === homePath(session?.home)}
       header={
         <div className="topbar__org">
           {/* The account every screen below is about. For the platform owner

@@ -28,9 +28,13 @@ export function NewBadge({ feature, className }: { feature: NewFeatureKey; class
 
     if (control === null) return
 
-    control.addEventListener('click', markSeen)
+    // Once the click is over. Taken away in the middle of it, a label that was
+    // itself pressed is gone before its link hears of the click, and the
+    // browser then loads the whole page instead.
+    const used = () => void window.setTimeout(markSeen)
+    control.addEventListener('click', used)
 
-    return () => control.removeEventListener('click', markSeen)
+    return () => control.removeEventListener('click', used)
   }, [markSeen, show])
 
   if (!show) return null

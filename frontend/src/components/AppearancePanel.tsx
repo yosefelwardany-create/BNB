@@ -10,6 +10,7 @@ import {
   useTheme,
   type ThemePreference,
 } from '@/lib/theme'
+import { setMenuFolds, useMenuFolds } from '@/lib/menuFolds'
 import { setMotionLevel, useMotionLevel, type MotionLevel } from '@/lib/motionLevel'
 
 const THEME_OPTIONS: { value: ThemePreference; label: string; example: string }[] = [
@@ -24,10 +25,10 @@ const MOTION_OPTIONS: { value: MotionLevel; label: string; example: string }[] =
 ]
 
 /**
- * Settings > Display: light or dark, how light the dark theme is, and how
- * much the interface moves.
+ * Settings > Display: light or dark, how light the dark theme is, whether the
+ * menu folds away on Home, and how much the interface moves.
  *
- * Both are kept in this browser, the way the theme switch in the top bar
+ * All are kept in this browser, the way the theme switch in the top bar
  * always was, and take effect as they are changed: there is nothing to save,
  * and a phone and a laptop can each have their own. The brightness only
  * changes the dark theme's backgrounds and surfaces (and the soft text drawn
@@ -38,6 +39,7 @@ export function AppearancePanel() {
   const { theme, preference } = useTheme()
   const lift = useDarkLift()
   const motion = useMotionLevel()
+  const folds = useMenuFolds()
 
   return (
     <section className="card mb-3">
@@ -101,6 +103,25 @@ export function AppearancePanel() {
             Kept in this browser.
           </p>
         </div>
+
+        <label className="toggle-row">
+          <span className="toggle-row__text">
+            <span className="toggle-row__title">
+              Fold the menu away on Home <NewBadge feature="menu-folds" />
+            </span>
+            <span className="small muted">
+              On: Home shows only the icons, and the whole menu comes out while you point at them. Off: the menu stays open
+              on Home. Other pages are not affected. Kept in this browser.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={folds}
+            onChange={(event) => setMenuFolds(event.target.checked)}
+          />
+        </label>
 
         <fieldset className="field choice-cards" aria-describedby={`${id}-motion-hint`}>
           <legend className="field__label">

@@ -197,6 +197,19 @@ revenue after the management commission, all from `portal/owner/*`. Account
 administration (creating clients, suspending them, platform administrators) is
 a page inside the workspace; there is no separate console any more.
 
+The owner workspace opens on **Habitat Home** (`pages/HomePage.tsx`,
+`app/Domain/Home`): the agents in a row over one daily conversation, a line from
+each, and the box to answer in, which goes to the bottom once somebody writes.
+The shell draws it `bare` (`components/Shell.tsx`): no top bar, a menu folded to
+its icons (Settings > Display), and a plain palette that is on the document only
+while Home is open (`styles/bare.css`). No other page is styled by it.
+Home holds no business rules. Each thing it can look up or change is a small
+class under `app/Domain/Home/Tools` that calls the service the matching screen
+calls, so a switch flipped in the conversation is the switch on the settings
+page. Plain phrases are understood by `HomeReader` without any model; a live
+model is only asked about what it cannot place, and may only choose from the
+same list. The Dashboard stays at `/dashboard`.
+
 Component tests run the real client, the real `AuthProvider` and the real
 screens with only `fetch` replaced. That is deliberate: a chip that quietly
 stops rendering is not a type error and not a build failure, so the honesty

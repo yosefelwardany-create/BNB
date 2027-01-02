@@ -154,6 +154,28 @@ class RevenueAnalytics
     }
 
     /**
+     * Nights sold in a period, per property: which ones account for a change
+     * in {@see occupancy()}, counted the same way.
+     *
+     * @param  list<string>  $propertyIds  Empty means the whole portfolio.
+     * @return array<string, int>
+     */
+    public function nightsSoldByProperty(CarbonImmutable $from, CarbonImmutable $to, array $propertyIds = []): array
+    {
+        return DB::table('reservation_nights as rn')
+            ->join('reservations as r', 'r.id', '=', 'rn.reservation_id')
+            ->where('rn.organization_id', $this->tenancy->id())
+            ->whereBetween('rn.stay_date', [$from->toDateString(), $to->toDateString()])
+            ->whereIn('r.status', ReservationStatus::revenueValues())
+            ->when($propertyIds !== [], fn ($q) => $q->whereIn('r.property_id', $propertyIds))
+            ->groupBy('r.property_id')
+            ->selectRaw('r.property_id, count(*) as nights')
+            ->pluck('nights', 'property_id')
+            ->map(fn (mixed $nights): int => (int) $nights)
+            ->all();
+    }
+
+    /**
      * The same figures, one row per day.
      *
      * What a pace chart is drawn from. Each day's available count is the

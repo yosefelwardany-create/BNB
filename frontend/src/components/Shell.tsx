@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -20,8 +21,10 @@ import { NewBadge } from '@/components/NewBadge'
 import { useNewFeature, type NewFeatureKey } from '@/lib/newFeatures'
 import { CommandPalette, type Command } from '@/components/CommandPalette'
 import { useCommandPaletteShortcut } from '@/lib/shortcuts'
+import { useMediaQuery } from '@/components/inbox/guestSidebarState'
 import { NotificationBell } from '@/components/NotificationBell'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { useMenuFolds } from '@/lib/menuFolds'
 import { TopProgress } from '@/components/TopProgress'
 import { RouteBoundary } from '@/routes/RouteBoundary'
 import { usePreloadIntent } from '@/routes/usePreloadIntent'
@@ -123,6 +126,7 @@ export function Shell({
   header,
   commands,
   ambient = false,
+  bare = false,
   children,
 }: {
   brandSub?: string
@@ -139,10 +143,26 @@ export function Shell({
   commands: Command[]
   /** The living background behind the workspace (Settings > Display). */
   ambient?: boolean
+  /**
+   * A page that is only its own content, such as Home: no top bar and no
+   * backdrop, and the menu starts folded to its icons. Search, notifications
+   * and the theme move into the menu.
+   */
+  bare?: boolean
   children: ReactNode
 }) {
   const location = useLocation()
-  const [collapsed, setCollapsed] = useState(readCollapsed)
+  /** Settings > Display. Only a bare page asks: everywhere else the menu is folded by hand, as it always was. */
+  const folds = useMenuFolds()
+  const [remembered, setRemembered] = useState(readCollapsed)
+  /** Kept open on a bare page, until it is left. */
+  const [heldOpen, setHeldOpen] = useState(false)
+  /** Out for as long as the pointer or the keyboard is in it. */
+  const [peek, setPeek] = useState(false)
+  // On a phone the menu is a drawer, which is either open or away.
+  const drawer = useMediaQuery('(max-width: 880px)')
+  const rail = bare ? folds && !drawer && !heldOpen : remembered
+  const collapsed = rail && !peek
   // Pinning is new: a line saying how, until the first pin or until put away.
   const pinHint = useNewFeature('pinned-nav')
   const [folded, setFolded] = useState(readFolded)
@@ -181,17 +201,42 @@ export function Shell({
   if (drawerPath !== location.pathname) {
     setDrawerPath(location.pathname)
     setNavOpen(false)
+    setHeldOpen(false)
   }
 
+  // The page's own plain palette covers what is drawn outside it too (dialogs,
+  // the drawer, toasts), so it is set on the document.
+  useLayoutEffect(() => {
+    if (!bare) return
+    document.documentElement.dataset.bare = ''
+
+    return () => {
+      delete document.documentElement.dataset.bare
+    }
+  }, [bare])
+
+  useEffect(() => {
+    if (!peek) return
+    const leave = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setPeek(false)
+    }
+    window.addEventListener('keydown', leave)
+
+    return () => window.removeEventListener('keydown', leave)
+  }, [peek])
+
   function toggleCollapsed() {
-    setCollapsed((value) => {
-      try {
-        localStorage.setItem(COLLAPSE_KEY, value ? 'expanded' : 'collapsed')
-      } catch {
-        // Remembered for this visit only.
-      }
-      return !value
-    })
+    setPeek(false)
+    if (bare) {
+      setHeldOpen(rail)
+      return
+    }
+    setRemembered(!rail)
+    try {
+      localStorage.setItem(COLLAPSE_KEY, rail ? 'expanded' : 'collapsed')
+    } catch {
+      // Remembered for this visit only.
+    }
   }
 
   const current = groups
@@ -330,28 +375,63 @@ export function Shell({
   }
 
   const classes = ['shell']
+  if (bare) classes.push('shell--bare')
   if (collapsed) classes.push('shell--collapsed')
+  // Out over the page, which keeps its place.
+  if (rail && peek) classes.push('shell--peek')
   if (navOpen) classes.push('shell--nav-open')
 
   const allCommands: Command[] = [
     ...commands,
-    {
-      id: 'shell:collapse',
-      label: collapsed ? 'Expand the sidebar' : 'Collapse the sidebar',
-      group: 'Interface',
-      icon: PanelLeftClose,
-      keywords: 'sidebar menu navigation',
-      run: toggleCollapsed,
-    },
+    ...(!bare || (folds && !drawer)
+      ? [
+          {
+            id: 'shell:collapse',
+            label: rail ? 'Expand the sidebar' : 'Collapse the sidebar',
+            group: 'Interface',
+            icon: PanelLeftClose,
+            keywords: 'sidebar menu navigation',
+            run: toggleCollapsed,
+          },
+        ]
+      : []),
   ]
+
+  const search = (
+    <button type="button" className="search-trigger" onClick={openPalette}>
+      <Search size={16} aria-hidden="true" />
+      <span className="search-trigger__label">Search or jump to…</span>
+      <span className="search-trigger__keys" aria-hidden="true">
+        <kbd>⌘</kbd>
+        <kbd>K</kbd>
+      </span>
+      <span className="sr-only">Open the command palette</span>
+    </button>
+  )
 
   return (
     <div className={classes.join(' ')}>
-      <FutureBackdrop animated={ambient} />
-      {ambient && <AmbientBackground />}
+      {!bare && <FutureBackdrop animated={ambient} />}
+      {!bare && ambient && <AmbientBackground />}
       <TopProgress />
 
-      <nav className="sidebar" aria-label="Main">
+      <nav
+        className="sidebar"
+        aria-label="Main"
+        // What the menu opens over the page (What's New, for one) is a child of
+        // it here and not on the screen: being in that is not being in the menu.
+        onPointerEnter={(event) => {
+          if (bare && rail && event.pointerType === 'mouse' && event.currentTarget.contains(event.target as Node)) setPeek(true)
+        }}
+        onPointerLeave={() => setPeek(false)}
+        onFocus={(event) => {
+          // From the keyboard, the names are needed to know where one is.
+          if (bare && rail && event.currentTarget.contains(event.target) && event.target.matches(':focus-visible')) setPeek(true)
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setPeek(false)
+        }}
+      >
         <div className="sidebar__brand">
           <BrandMark size={34} />
           <div className="sidebar__brand-text">
@@ -361,6 +441,13 @@ export function Shell({
           </div>
         </div>
 
+        {bare && (
+          <div className="sidebar__tools">
+            {search}
+            <NotificationBell />
+            <ThemeToggle />
+          </div>
+        )}
         {account}
 
         {pins !== undefined && pinned.length === 0 && pinHint.show && !collapsed && (
@@ -469,60 +556,66 @@ export function Shell({
           </span>
         )}
 
+        {bare && <div className="sidebar__where">{header}</div>}
         <div className="sidebar__footer">
           {footer}
 
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm sidebar__collapse"
-            onClick={toggleCollapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-expanded={!collapsed}
-          >
-            <PanelLeftClose size={16} className="nav-link__icon" aria-hidden />
-            <span className="btn__label">Collapse</span>
-          </button>
+          {(!bare || folds) && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm sidebar__collapse"
+              onClick={toggleCollapsed}
+              aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!collapsed}
+            >
+              <PanelLeftClose size={16} className="nav-link__icon" aria-hidden />
+              <span className="btn__label">{bare && rail ? 'Keep open' : 'Collapse'}</span>
+            </button>
+          )}
         </div>
       </nav>
 
       <div className="sidebar-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />
 
       <div className="main">
-        <header className="topbar">
-          <div className="topbar__left">
-            <button
-              type="button"
-              className="icon-btn topbar__menu"
-              onClick={() => setNavOpen(true)}
-              aria-label="Open navigation"
-            >
-              <Menu size={18} />
-            </button>
-            {header}
-            {current !== undefined && (
-              <span className="topbar__page" aria-hidden="true">
-                / {current.label}
-              </span>
-            )}
-          </div>
+        {bare ? (
+          <button
+            type="button"
+            className="icon-btn topbar__menu bare-menu"
+            onClick={() => setNavOpen(true)}
+            aria-label="Open navigation"
+          >
+            <Menu size={18} />
+          </button>
+        ) : (
+          <header className="topbar">
+            <div className="topbar__left">
+              <button
+                type="button"
+                className="icon-btn topbar__menu"
+                onClick={() => setNavOpen(true)}
+                aria-label="Open navigation"
+              >
+                <Menu size={18} />
+              </button>
+              {header}
+              {current !== undefined && (
+                <span className="topbar__page" aria-hidden="true">
+                  / {current.label}
+                </span>
+              )}
+            </div>
 
-          <div className="topbar__right" id="topbar-actions">
-            <button type="button" className="search-trigger" onClick={openPalette}>
-              <Search size={16} aria-hidden="true" />
-              <span className="search-trigger__label">Search or jump to…</span>
-              <span className="search-trigger__keys" aria-hidden="true">
-                <kbd>⌘</kbd>
-                <kbd>K</kbd>
-              </span>
-              <span className="sr-only">Open the command palette</span>
-            </button>
-            {/* What happened while you were not looking. Beside the search
-                because both answer "what is going on", one on demand and one
-                without being asked. */}
-            <NotificationBell />
-            <ThemeToggle />
-          </div>
-        </header>
+            <div className="topbar__right" id="topbar-actions">
+              {search}
+              {/* What happened while you were not looking. Beside the search
+                  because both answer "what is going on", one on demand and one
+                  without being asked. */}
+              <NotificationBell />
+              <ThemeToggle />
+            </div>
+          </header>
+        )}
 
         <main className="content">
           <div className="page" key={location.pathname} style={sectionLabel(groups, current)}>

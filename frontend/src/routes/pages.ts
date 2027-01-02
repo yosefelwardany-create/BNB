@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react'
 import { apiRequestsInFlight, currentAuth, whenApiIdle } from '@/api/client'
 import { lazyPage } from '@/routes/lazyPage'
+import { readHint } from '@/routes/sessionHint'
 
 /**
  * Every screen, each in its own chunk.
@@ -20,6 +21,7 @@ export const AcceptInvitationPage = lazyPage(() =>
 )
 
 // The workspace.
+export const HomePage = lazyPage(() => import('@/pages/HomePage').then((m) => m.HomePage))
 export const DashboardPage = lazyPage(() => import('@/pages/DashboardPage').then((m) => m.DashboardPage))
 export const CalendarPage = lazyPage(() => import('@/pages/CalendarPage').then((m) => m.CalendarPage))
 export const ReservationsPage = lazyPage(() => import('@/pages/ReservationsPage').then((m) => m.ReservationsPage))
@@ -82,7 +84,8 @@ type Preload = () => Promise<unknown>
 
 /** The workspace's screens by the address the sidebar links to. */
 const WORKSPACE: Record<string, Preload> = {
-  '/': DashboardPage.preload,
+  '/home': HomePage.preload,
+  '/dashboard': DashboardPage.preload,
   '/calendar': CalendarPage.preload,
   '/reservations': ReservationsPage.preload,
   '/inbox': InboxPage.preload,
@@ -140,7 +143,10 @@ const AREAS: Record<RouteArea, Record<string, Preload>> = {
  */
 export function preloadRoute(path: string, area: RouteArea = 'workspace'): void {
   const table = AREAS[area]
-  const clean = path.split(/[?#]/)[0]?.replace(/\/+$/, '') || '/'
+  const address = path.split(/[?#]/)[0]?.replace(/\/+$/, '') || '/'
+  // The homepage is Habitat Home for some and the dashboard for the rest.
+  const clean =
+    area === 'workspace' && address === '/' ? (readHint()?.home === true ? '/home' : '/dashboard') : address
 
   if (area === 'workspace' && /^\/websites\/[^/]+\/edit$/.test(clean)) {
     void SiteEditorPage.preload().catch(() => undefined)

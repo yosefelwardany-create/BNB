@@ -6,6 +6,7 @@ namespace Tests\Feature\Operations\PhotoChecks;
 
 use App\Domain\Notifications\Models\Notification;
 use App\Domain\Operations\Models\PhotoCheck;
+use App\Domain\Operations\PhotoChecks\PhotoCheckArrivals;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Users\Models\User;
 use Carbon\CarbonImmutable;
@@ -13,6 +14,7 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Operations\Concerns\BuildsPhotoChecks;
 use Tests\TestCase;
 
@@ -111,6 +113,39 @@ class PhotoCheckArrivalsTest extends TestCase
         $this->at('13:10');
 
         $this->assertSame([], $this->warnings($this->host));
+    }
+
+    /** Home asks about every arrival at once, and has to read each as the warning does. */
+    public function test_many_arrivals_are_read_at_once_each_by_its_own_place(): void
+    {
+        $checked = $this->arrival('2026-12-12');
+        $this->start()->update(['status' => PhotoCheck::PASSED, 'finished_at' => now()->addHour()]);
+
+        // The same apartment again after that guest, and one where nothing is switched on.
+        $later = $this->stay($this->property, '2026-12-14', '2026-12-16');
+        $elsewhere = $this->stay($this->propertyIn($this->organization, 'Europe/Lisbon', ['name' => 'Baixa Studio']), '2026-12-12', '2026-12-13');
+        $arrivals = Reservation::query()->with('property')->whereKey([$checked->getKey(), $later->getKey(), $elsewhere->getKey()])->get();
+
+        $queries = 0;
+        DB::listen(function () use (&$queries): void {
+            $queries++;
+        });
+        $ready = app(PhotoCheckArrivals::class)->readiness($arrivals);
+        $forThree = $queries;
+
+        $this->assertSame([true, null], [$ready[$checked->getKey()]['watched'], $ready[$checked->getKey()]['problem']]);
+        $this->assertSame([true, 'It has had no photo check since the last guest left.'], [$ready[$later->getKey()]['watched'], $ready[$later->getKey()]['problem']]);
+        $this->assertSame($checked->getKey(), $ready[$later->getKey()]['last']->getKey());
+        $this->assertSame([false, null], [$ready[$elsewhere->getKey()]['watched'], $ready[$elsewhere->getKey()]['problem']]);
+
+        // And no more looks for more arrivals.
+        foreach (range(1, 4) as $i) {
+            $this->stay($this->property, "2026-12-1{$i}", '2026-12-20');
+        }
+        $many = Reservation::query()->with('property')->get();
+        $queries = 0;
+        app(PhotoCheckArrivals::class)->readiness($many);
+        $this->assertLessThanOrEqual($forThree + 1, $queries);
     }
 
     public function test_it_is_on_the_schedule(): void

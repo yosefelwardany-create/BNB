@@ -96,6 +96,15 @@ property is double-booked, every access code is marked simulated, every payment
 is either simulated or held by somebody else, no channel adapter reports itself
 as live, and running the seeder twice changes nothing.
 
+**Home says only what is so, and does only what was confirmed.** `tests/Feature/Home`
+walks the whole path: an alert, its conversation, a preview, a confirmed
+change, the verified result and the saved day. It covers the wrong guest never
+being guessed, double confirms, changes made in between, partly failed bulk
+changes and retrying only the failures, midnight in the workspace's timezone,
+months compared on the 31st, and a quiet day staying quiet.
+`tests/Security/HomeIsolationTest.php` holds it to one person, one account and
+today's permissions.
+
 ## What the frontend tests hold
 
 The providers are the real ones — the real client, the real `AuthProvider`, the
