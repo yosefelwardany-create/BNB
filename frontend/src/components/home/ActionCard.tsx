@@ -274,13 +274,15 @@ function Targets({ targets, title }: { targets: HomeTarget[]; title: string }) {
           </span>
           {(target.before !== null || target.after !== null) && (
             <span className="home-target__change">
-              <span className="home-target__before">
-                <span className="sr-only">Now: </span>
-                {target.before ?? 'Not set'}
-              </span>
+              {target.before !== null && (
+                <span className="home-target__before">
+                  <span className="sr-only">Now: </span>
+                  {target.before}
+                </span>
+              )}
               {target.after !== null && target.after !== target.before && (
                 <>
-                  <ArrowRight size={13} aria-hidden />
+                  {target.before !== null && <ArrowRight size={13} aria-hidden />}
                   <span className="home-target__after">
                     <span className="sr-only">After: </span>
                     {target.after}

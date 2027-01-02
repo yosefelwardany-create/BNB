@@ -1,31 +1,25 @@
-import type { HomeAgent, HomeAgentState, HomeEntry, HomeFocus } from '@/api/home'
-import { botFace } from '@/lib/botAvatars'
+import type { HomeAgent, HomeBrief, HomeChange, HomeEntry, HomeFocus, HomeLevel } from '@/api/home'
 
 /**
- * Who is in the room, and who is being spoken to.
+ * Who is on Home, and who is being spoken to.
  */
 
 export const HABITAT: HomeFocus = { mode: 'habitat', property_ids: [], record: null }
 
-/** The colour an agent keeps everywhere on Home: its face's, else its property's. */
-export function accentOf(agent: Pick<HomeAgent, 'avatar' | 'color'> | null | undefined): string {
-  const face = botFace(agent?.avatar)?.bg
-  if (face !== undefined) return face
-
-  return agent?.color?.startsWith('#') === true ? agent.color : '#b8cc4a'
+/** An agent's own colour, or a grey for one that is no longer in the room. */
+export function accentOf(agent: Pick<HomeAgent, 'color'> | null | undefined): string {
+  return agent?.color ?? '#8b8f9a'
 }
 
-export type Outline = 'antenna' | 'headphones' | 'cap' | 'bun' | 'beret' | 'ears'
+/** The light an agent glows in, which says how it is from across the room. */
+export type Light = 'good' | 'urgent' | 'note' | 'off' | 'unknown'
 
-const OUTLINES: Outline[] = ['antenna', 'headphones', 'cap', 'bun', 'beret', 'ears']
+export function lightOf(agent: Pick<HomeAgent, 'state' | 'says'>): Light {
+  if (agent.says.level === 'urgent') return 'urgent'
+  if (agent.says.level === 'note' || agent.state === 'disconnected') return 'note'
+  if (agent.state === 'unknown') return 'unknown'
 
-/** The shape an agent is known by across the room, before its colour or name. */
-export function outlineOf(agent: Pick<HomeAgent, 'property_id'>): Outline {
-  // Counted from the id, so it is the same on every screen and every visit.
-  let sum = 7
-  for (const letter of agent.property_id) sum = (sum * 31 + letter.charCodeAt(0)) % 1_000_003
-
-  return OUTLINES[sum % OUTLINES.length] ?? 'antenna'
+  return agent.state === 'paused' ? 'off' : 'good'
 }
 
 /** "Alex, Alfama Terrace": an agent is never named without its property. */
@@ -51,35 +45,55 @@ export function agentsCount(count: number): string {
   return `${count} ${count === 1 ? 'agent' : 'agents'}`
 }
 
-const URGENCY: Record<HomeAgentState, number> = {
-  needs_you: 0,
-  working: 1,
-  disconnected: 2,
-  unknown: 3,
-  drafting_only: 4,
-  on: 5,
-  paused: 6,
+const RANK: Record<HomeLevel, number> = { urgent: 0, note: 1, working: 2, good: 3, info: 4, calm: 5 }
+
+/** Who has the most to say first, and otherwise in the order the room lists them. */
+export function byWeight(agents: HomeAgent[]): HomeAgent[] {
+  return agents
+    .map((agent, index) => ({ agent, index }))
+    .sort((a, b) => RANK[a.agent.says.level] - RANK[b.agent.says.level] || a.index - b.index)
+    .map(({ agent }) => agent)
 }
 
 /**
- * The few agents worth a desk in view, in the order the room lists them.
+ * The few agents there is room to draw, in the order the room lists them.
  *
  * Chosen by what matters now (who is being spoken to, who needs a person, who
- * is at work), then put back in the room's own order, so a desk does not jump
+ * is at work), then put back in the room's own order, so a bot does not jump
  * across the screen because a state changed.
  */
-export function desksFor(agents: HomeAgent[], limit: number, kept: string[] = []): HomeAgent[] {
+export function inView(agents: HomeAgent[], limit: number, kept: string[] = []): HomeAgent[] {
   if (agents.length <= limit) return agents
 
+  const isKept = (agent: HomeAgent) => kept.includes(agent.property_id)
+  const ranked = byWeight(agents)
   const chosen = new Set(
-    agents
-      .map((agent, index) => ({ agent, index, rank: kept.includes(agent.property_id) ? -1 : URGENCY[agent.state] }))
-      .sort((a, b) => a.rank - b.rank || a.index - b.index)
-      .slice(0, limit)
-      .map(({ agent }) => agent.property_id),
+    [...ranked.filter(isKept), ...ranked.filter((agent) => !isKept(agent))].slice(0, limit).map((agent) => agent.property_id),
   )
 
   return agents.filter((agent) => chosen.has(agent.property_id))
+}
+
+/** How the day stands, in one short line: the first thing read on Home. */
+export function headlineFor(brief: HomeBrief, agents: HomeAgent[], focus: HomeFocus): string {
+  const spoken = agents.filter((agent) => focus.property_ids.includes(agent.property_id))
+  if (focus.mode === 'group') return spoken.length === 0 ? 'Who do you want to talk to?' : `Talking to ${agentsCount(spoken.length)}`
+  const [one] = spoken
+  if (one !== undefined) return one.agent_name ?? one.property_name
+
+  // Nothing to count, or not all of it could be read: the server's own words say why.
+  if (agents.length === 0 || agents.some((agent) => agent.state === 'unknown')) return brief.sentence
+
+  const urgent = agents.filter((agent) => lightOf(agent) === 'urgent').length
+  const notes = agents.filter((agent) => lightOf(agent) === 'note').length
+  if (urgent > 0) return `${agentsCount(urgent)} ${urgent === 1 ? 'needs' : 'need'} you now`
+
+  return notes > 0 ? `Nothing urgent. ${notes} to look at` : 'All good today'
+}
+
+export interface SinceLastVisit {
+  at: string
+  changes: HomeChange[]
 }
 
 export function sameFocus(a: HomeFocus, b: HomeFocus): boolean {

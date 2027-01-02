@@ -1,8 +1,8 @@
-import { forwardRef, useId } from 'react'
-import { ArrowLeft, Plus, SendHorizontal, Users, X } from 'lucide-react'
+import { forwardRef, useId, type CSSProperties } from 'react'
+import { ArrowUp, Plus, Users, X } from 'lucide-react'
 import type { HomeAgent, HomeFocus } from '@/api/home'
-import { AgentAvatar } from '@/components/AgentAvatar'
-import { accentOf, agentsCount, fullNameOf } from '@/components/home/people'
+import { Bot } from '@/components/home/Bot'
+import { accentOf, agentsCount, fullNameOf, HABITAT } from '@/components/home/people'
 
 /** On a phone's keyboard Return makes a new line; the Send button sends. */
 function returnMakesNewLine(): boolean {
@@ -12,8 +12,8 @@ function returnMakesNewLine(): boolean {
 /**
  * Where everything is asked and told from, and who exactly hears it.
  *
- * Who a message goes to is always written above the box: the one agent, or a
- * chip for each of a group. It changes only when the person changes it.
+ * Who a message goes to is always written in the box itself: Habitat, or a
+ * chip for each agent. It changes only when the person changes it.
  */
 export const Composer = forwardRef<
   HTMLTextAreaElement,
@@ -27,37 +27,39 @@ export const Composer = forwardRef<
     onType: (text: string) => void
     onSend: () => void
     onFocus: (focus: HomeFocus) => void
+    /** Start choosing several agents, or go on choosing. */
     onAddAgents: () => void
-    /** Start choosing several agents, from Habitat. */
-    onChoose: () => void
+    /** Somebody pressed into the box to write. */
+    onStart: () => void
   }
->(function Composer({ focus, agents, text, sending, unsent, onType, onSend, onFocus, onAddAgents, onChoose }, box) {
+>(function Composer({ focus, agents, text, sending, unsent, onType, onSend, onFocus, onAddAgents, onStart }, box) {
   const id = useId()
   const nobody = focus.mode === 'group' && focus.property_ids.length === 0
   const { label, placeholder } = wording(focus, agents)
 
   return (
     <form
-      className={`home-composer home-composer--${focus.mode}`}
+      className="home-composer"
       aria-label="Speak to Habitat"
       onSubmit={(event) => {
         event.preventDefault()
         onSend()
       }}
     >
-      <Audience focus={focus} agents={agents} onFocus={onFocus} onAddAgents={onAddAgents} onChoose={onChoose} />
-
       <div className="home-composer__box">
+        <Audience focus={focus} agents={agents} onFocus={onFocus} />
+
         <label className="sr-only" htmlFor={id}>
           {label}
         </label>
         <textarea
           id={id}
           ref={box}
-          rows={2}
+          rows={1}
           value={text}
           placeholder={placeholder}
           aria-describedby={`${id}-private`}
+          onPointerDown={onStart}
           onChange={(event) => onType(event.target.value)}
           onKeyDown={(event) => {
             // Enter sends and Shift+Enter makes a new line, at a desk. A word
@@ -67,15 +69,29 @@ export const Composer = forwardRef<
             onSend()
           }}
         />
-        <button
-          type="submit"
-          className="btn btn--primary home-composer__send"
-          disabled={text.trim() === '' || sending || nobody}
-          aria-busy={sending}
-        >
-          <SendHorizontal size={17} aria-hidden />
-          <span>Send</span>
-        </button>
+
+        <div className="home-composer__foot">
+          {agents.length > 1 && (
+            <button type="button" className="home-quiet" onClick={onAddAgents}>
+              {focus.mode === 'habitat' ? <Users size={15} aria-hidden /> : <Plus size={15} aria-hidden />}
+              {focus.mode === 'habitat' ? 'Choose agents' : 'Add agents'}
+            </button>
+          )}
+          {focus.mode !== 'habitat' && (
+            <button type="button" className="home-quiet" onClick={() => onFocus(HABITAT)}>
+              Back to Habitat
+            </button>
+          )}
+          <button
+            type="submit"
+            className="home-send"
+            aria-label="Send"
+            disabled={text.trim() === '' || sending || nobody}
+            aria-busy={sending}
+          >
+            <ArrowUp size={19} strokeWidth={2.4} aria-hidden />
+          </button>
+        </div>
       </div>
 
       {unsent !== null && (
@@ -102,7 +118,7 @@ function wording(focus: HomeFocus, agents: HomeAgent[]): { label: string; placeh
     const agent = agents.find((one) => one.property_id === focus.property_ids[0])
     if (agent === undefined) return { label: 'Message to this agent', placeholder: 'Ask or tell this agent…' }
 
-    return { label: `Message to ${fullNameOf(agent)}`, placeholder: `Ask or tell ${agent.agent_name ?? 'the agent'} about ${agent.property_name}…` }
+    return { label: `Message to ${fullNameOf(agent)}`, placeholder: `Ask or tell ${agent.agent_name ?? 'the agent'}…` }
   }
 
   const count = focus.property_ids.length
@@ -113,122 +129,66 @@ function wording(focus: HomeFocus, agents: HomeAgent[]): { label: string; placeh
   }
 }
 
-/** Who hears this, and the ways to change it. */
-function Audience({
-  focus,
-  agents,
-  onFocus,
-  onAddAgents,
-  onChoose,
-}: {
-  focus: HomeFocus
-  agents: HomeAgent[]
-  onFocus: (focus: HomeFocus) => void
-  onAddAgents: () => void
-  onChoose: () => void
-}) {
-  const back = (
-    <button
-      type="button"
-      className="btn btn--sm btn--ghost"
-      onClick={() => onFocus({ mode: 'habitat', property_ids: [], record: null })}
-    >
-      <ArrowLeft size={14} aria-hidden /> Back to Habitat
-    </button>
-  )
-  const add = (
-    <button type="button" className="btn btn--sm btn--ghost" onClick={onAddAgents}>
-      <Plus size={14} aria-hidden /> Add agents
-    </button>
-  )
-  const record = focus.record !== null && (
-    <span className="home-audience__record">
-      About {focus.record.label}
-      <button type="button" aria-label={`Stop talking about ${focus.record.label}`} onClick={() => onFocus({ ...focus, record: null })}>
-        <X size={13} aria-hidden />
-      </button>
-    </span>
-  )
-
-  if (focus.mode === 'habitat') {
-    if (agents.length < 2) return record === false ? null : <div className="home-audience">{record}</div>
-
-    return (
-      <div className="home-audience home-audience--habitat" role="group" aria-label="Who you are talking to">
-        <span>
-          To <strong>Habitat</strong>, for all {agents.length} properties
-        </span>
-        {record}
-        <span className="home-audience__ways">
-          <button type="button" className="btn btn--sm btn--ghost" onClick={onChoose}>
-            <Users size={14} aria-hidden /> Choose several agents
-          </button>
-        </span>
-      </div>
-    )
-  }
-
-  const people = focus.property_ids.map((id) => ({ id, agent: agents.find((one) => one.property_id === id) }))
-
-  if (focus.mode === 'agent') {
-    const agent = people[0]?.agent
-
-    return (
-      <div
-        className="home-audience"
-        role="group"
-        aria-label="Who you are talking to"
-        style={{ '--desk-accent': accentOf(agent) } as React.CSSProperties}
-      >
-        {agent !== undefined && <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={28} />}
-        <span className="home-audience__who">
-          <strong>{agent?.agent_name ?? 'Agent'}</strong>
-          <span>{agent?.property_name ?? 'No longer available to you'}</span>
-        </span>
-        {record}
-        <span className="home-audience__ways">
-          {add}
-          {back}
-        </span>
-      </div>
-    )
-  }
-
-  const count = people.length
+/** Who hears this, and a way to take each of them out. */
+function Audience({ focus, agents, onFocus }: { focus: HomeFocus; agents: HomeAgent[]; onFocus: (focus: HomeFocus) => void }) {
+  const count = focus.property_ids.length
 
   return (
-    <div className="home-audience home-audience--group" role="group" aria-label="Who you are talking to">
-      {count > 0 && (
+    <div className="home-audience" role="group" aria-label="Who you are talking to">
+      {focus.mode === 'habitat' ? (
+        <span className="home-audience__habitat">
+          To <strong>Habitat</strong>
+          {agents.length > 1 && `, for all ${agents.length} properties`}
+        </span>
+      ) : (
         <ul className="home-audience__chips" aria-label="Chosen agents">
-          {people.map(({ id, agent }) => (
-            <li key={id} style={{ '--desk-accent': accentOf(agent) } as React.CSSProperties}>
-              <span>
-                <strong>{agent?.agent_name ?? agent?.property_name ?? 'Agent'}</strong>
-                {agent === undefined ? ' no longer available to you' : agent.agent_name !== null && ` ${agent.property_name}`}
-              </span>
-              <button
-                type="button"
-                aria-label={`Remove ${agent === undefined ? 'this agent' : fullNameOf(agent)}`}
-                onClick={() => onFocus({ ...focus, record: null, property_ids: focus.property_ids.filter((other) => other !== id) })}
-              >
-                <X size={13} aria-hidden />
-              </button>
-            </li>
-          ))}
+          {focus.property_ids.map((id) => {
+            const agent = agents.find((one) => one.property_id === id)
+
+            return (
+              <li key={id} className="home-chip" style={{ '--agent': accentOf(agent) } as CSSProperties}>
+                {agent !== undefined && <Bot agent={agent} size={25} still />}
+                <span>
+                  <strong>{agent?.agent_name ?? agent?.property_name ?? 'Agent'}</strong>
+                  {agent === undefined ? ' no longer available to you' : agent.agent_name !== null && ` ${agent.property_name}`}
+                </span>
+                {focus.mode === 'group' && (
+                  <button
+                    type="button"
+                    className="home-x"
+                    aria-label={`Remove ${agent === undefined ? 'this agent' : fullNameOf(agent)}`}
+                    onClick={() => onFocus({ ...focus, record: null, property_ids: focus.property_ids.filter((other) => other !== id) })}
+                  >
+                    <X size={13} aria-hidden />
+                  </button>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
-      <p className="home-audience__line" aria-live="polite">
-        {count === 0
-          ? 'Nobody is chosen yet. Pick desks, or add agents.'
-          : count === 1
-            ? 'Only this agent gets this.'
-            : `Only these ${count} agents get this.`}
-      </p>
-      {record}
-      <span className="home-audience__ways">
-        {add}
-        {back}
-      </span>
+      {focus.record !== null && (
+        <span className="home-chip home-chip--record">
+          About {focus.record.label}
+          <button
+            type="button"
+            className="home-x"
+            aria-label={`Stop talking about ${focus.record.label}`}
+            onClick={() => onFocus({ ...focus, record: null })}
+          >
+            <X size={13} aria-hidden />
+          </button>
+        </span>
+      )}
+      {focus.mode === 'group' && (
+        <p className="home-audience__line" aria-live="polite">
+          {count === 0
+            ? 'Nobody is chosen yet. Press the bots you want.'
+            : count === 1
+              ? 'Only this agent gets this.'
+              : `Only these ${count} agents get this.`}
+        </p>
+      )}
     </div>
   )
 }

@@ -7,6 +7,7 @@ import type {
   HomeFocus,
   HomeReply,
   HomeRoom,
+  HomeSays,
   HomeTarget,
 } from '@/api/home'
 
@@ -33,14 +34,24 @@ export function homeAgent(overrides: Partial<HomeAgent> = {}): HomeAgent {
     state_label: 'Ready',
     activity: null,
     since: null,
+    says: homeSays(),
     needs: 0,
     ...overrides,
   }
 }
 
+export function homeSays(overrides: Partial<HomeSays> = {}): HomeSays {
+  return { level: 'calm', text: 'All quiet', detail: null, key: null, deadline_at: null, ...overrides }
+}
+
 /** One of each: at work, needing a person, and quiet. */
 export const ROOM_AGENTS: HomeAgent[] = [
-  homeAgent({ state: 'working', activity: 'typing', state_label: 'Writing to Maria G.' }),
+  homeAgent({
+    state: 'working',
+    activity: 'typing',
+    state_label: 'Writing to Maria G.',
+    says: homeSays({ level: 'working', text: 'Writing to Maria G.' }),
+  }),
   homeAgent({
     property_id: 'prp_2',
     property_name: 'Baixa Loft',
@@ -48,9 +59,23 @@ export const ROOM_AGENTS: HomeAgent[] = [
     initial: 'B',
     state: 'needs_you',
     state_label: 'Kitchen photo needs you',
+    says: homeSays({
+      level: 'urgent',
+      text: 'Kitchen photo still needs review',
+      detail: 'The cleaner sent it at 11:20 and nobody has looked.',
+      key: 'check:prp_2',
+    }),
     needs: 1,
   }),
-  homeAgent({ property_id: 'prp_3', property_name: 'Graça Studio', agent_name: 'Cy', initial: 'C', state: 'paused', state_label: 'Off' }),
+  homeAgent({
+    property_id: 'prp_3',
+    property_name: 'Graça Studio',
+    agent_name: 'Cy',
+    initial: 'C',
+    state: 'paused',
+    state_label: 'Off',
+    says: homeSays({ text: 'Off. You answer the guests here' }),
+  }),
 ]
 
 export function attentionItem(overrides: Partial<HomeAttention> = {}): HomeAttention {
@@ -77,7 +102,13 @@ export function homeRoom(overrides: Partial<HomeRoom> = {}): HomeRoom {
   return {
     workspace: { id: 'org_1', name: 'Demo Hospitality Group', timezone: 'Europe/Lisbon', timezone_label: 'WET' },
     today: TODAY,
-    brief: { sentence: 'Two guests arrive today, and one apartment still needs you.', tone: 'needs_you', detail: null },
+    brief: {
+      sentence: 'Two guests arrive today, and one apartment still needs you.',
+      tone: 'needs_you',
+      detail: null,
+      glance: { properties: 3, arrivals: 2, departures: 1, staying: 2 },
+      slip: null,
+    },
     agents: ROOM_AGENTS,
     attention: [],
     since_last_visit: null,

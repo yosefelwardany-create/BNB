@@ -1,0 +1,256 @@
+/*
+ * A bare page: only its own content (components/Shell.tsx, `bare`).
+ *
+ *   The palette   the same tokens in plain ink and paper, for the page and for
+ *                 whatever it opens over itself (dialogs, drawers, toasts)
+ *   The menu      icons alone, and the whole menu while it is pointed at
+ *
+ * Set on the document as `data-bare`. The only colours left are the ones that
+ * mean something: amber and red for what needs a person, and an agent's own.
+ */
+
+/* ---------- The palette ---------- */
+
+:root[data-bare] {
+  --font: 'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: var(--font);
+  --hud: var(--font);
+
+  --bg: #fafafb;
+  --bg-subtle: #f4f4f6;
+  --surface: #fff;
+  --surface-2: #f6f6f8;
+  --surface-3: #eeeef1;
+  --glass: rgb(255 255 255 / 80%);
+  --glass-border: rgb(20 21 28 / 8%);
+  --border: #e6e6ea;
+  --border-strong: #cfd0d7;
+
+  --text: #15161b;
+  --text-muted: #5a5d68;
+  --text-faint: #696c77;
+
+  /* Ink where the brand's lime would be, with paper written on it. */
+  --forest-900: #fff;
+  --lime-200: #ececf0;
+  --lime-300: #34363f;
+  --lime-400: #2a2c34;
+  --lime-500: #1c1d23;
+  --lime-600: #15161b;
+  --lime-700: #15161b;
+  --lime-800: #15161b;
+  --lime-glow: transparent;
+  --lime-glow-soft: transparent;
+  --accent: #1c1d23;
+  --accent-hover: #34363f;
+  --accent-ink: #fff;
+  --accent-text: #15161b;
+  --accent-subtle: #f1f1f4;
+  --accent-soft: rgb(20 21 28 / 7%);
+  --ring: #15161b;
+  --ring-glow: rgb(20 21 28 / 18%);
+
+  /* All is well needs no colour. */
+  --emerald: #15161b;
+  --emerald-subtle: #eeeef1;
+  --slate: #4b4e59;
+  --slate-subtle: #eeeef1;
+  --zinc: #5a5d68;
+  --zinc-subtle: #f1f1f4;
+
+  --shadow-xs: 0 1px 2px rgb(20 21 28 / 5%);
+  --shadow-sm: 0 1px 2px rgb(20 21 28 / 5%), 0 2px 8px rgb(20 21 28 / 4%);
+  --shadow: 0 1px 2px rgb(20 21 28 / 5%), 0 10px 28px -8px rgb(20 21 28 / 12%);
+  --shadow-lg: 0 2px 6px rgb(20 21 28 / 5%), 0 24px 60px -16px rgb(20 21 28 / 24%);
+  --shadow-accent: none;
+  --card-lift: 0 1px 2px rgb(20 21 28 / 4%), 0 12px 32px -18px rgb(20 21 28 / 22%);
+  --glow: 0 0 0 1px var(--border-strong);
+
+  --glass-card: var(--surface);
+  --glass-card-strong: var(--surface);
+  --glass-bar: var(--surface);
+  --edge: linear-gradient(var(--border), var(--border));
+  --edge-quiet: linear-gradient(var(--border), var(--border));
+  --edge-hover: linear-gradient(var(--border-strong), var(--border-strong));
+  --hud-ink: var(--text-muted);
+
+  --chrome-bg: var(--surface);
+  --chrome-bg-2: var(--surface-2);
+  --chrome-border: var(--border);
+  --chrome-ink: var(--text);
+  --chrome-muted: var(--text-muted);
+  --chrome-hover: var(--surface-3);
+  --chrome-active-bg: var(--surface-3);
+  --chrome-active-ink: var(--text);
+  --chrome-accent: var(--text);
+  --paper: var(--text);
+
+  --mark-ink: #15161b;
+  --mark-olive: #15161b;
+  --mark-cream: #15161b;
+  --mark-lime: #15161b;
+}
+
+:root[data-theme='dark'][data-bare] {
+  --bg: color-mix(in srgb, #08080a, #fff var(--dark-lift));
+  --bg-subtle: color-mix(in srgb, #0e0e11, #fff var(--dark-lift));
+  --surface: color-mix(in srgb, #141519, #fff var(--dark-lift));
+  --surface-2: color-mix(in srgb, #1a1b20, #fff var(--dark-lift));
+  --surface-3: color-mix(in srgb, #23242a, #fff var(--dark-lift));
+  --glass: color-mix(in srgb, rgb(20 21 25 / 80%), rgb(255 255 255 / 80%) var(--dark-lift));
+  --glass-border: rgb(255 255 255 / 9%);
+  --border: color-mix(in srgb, #26272e, #fff var(--dark-lift));
+  --border-strong: color-mix(in srgb, #3d3f49, #fff var(--dark-lift));
+
+  --text: #f3f3f6;
+  --text-muted: color-mix(in srgb, #a5a8b4, #fff var(--_text-lift));
+  --text-faint: color-mix(in srgb, #8b8e9b, #fff var(--_text-lift));
+
+  --forest-900: #101116;
+  --lime-200: #2a2b32;
+  --lime-300: #fff;
+  --lime-400: #f3f3f6;
+  --lime-500: #ececf1;
+  --lime-600: #d9dae1;
+  --lime-700: #d9dae1;
+  --lime-800: #f3f3f6;
+  --accent: #ececf1;
+  --accent-hover: #fff;
+  --accent-ink: #101116;
+  --accent-text: #f3f3f6;
+  --accent-subtle: rgb(255 255 255 / 8%);
+  --accent-soft: rgb(255 255 255 / 11%);
+  --ring: #f3f3f6;
+  --ring-glow: rgb(255 255 255 / 25%);
+
+  --emerald: #f3f3f6;
+  --emerald-subtle: rgb(255 255 255 / 10%);
+  --slate: #b9bcc8;
+  --slate-subtle: rgb(255 255 255 / 10%);
+  --zinc: #a5a8b4;
+  --zinc-subtle: rgb(255 255 255 / 8%);
+
+  --card-lift: 0 1px 2px rgb(0 0 0 / 30%), 0 16px 40px -20px rgb(0 0 0 / 80%);
+
+  --mark-ink: #f3f3f6;
+  --mark-olive: #f3f3f6;
+  --mark-cream: #f3f3f6;
+  --mark-lime: #f3f3f6;
+}
+
+/* The mark's glow is the brand's lime, written as a colour. */
+:root[data-bare] .brand-mark::before { display: none; }
+:root[data-bare] .sidebar__brand .brand-wordmark,
+:root[data-bare] .sidebar__brand-text { filter: none; text-shadow: none; }
+
+:root[data-bare] .btn--primary,
+:root[data-bare] .btn--primary:hover:not(:disabled) {
+  background: var(--accent);
+  box-shadow: none;
+}
+:root[data-bare] .btn--primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+/* ---------- The menu ---------- */
+
+/* Popped out it lies over the page, which keeps its place beside the icons. */
+@media (min-width: 881px) {
+  .shell--peek .sidebar {
+    margin-right: calc(var(--sidebar-collapsed) - var(--sidebar-width));
+    box-shadow: var(--shadow-lg);
+  }
+  .sidebar { transition-property: width, flex-basis, margin-right; }
+}
+
+.shell--bare .sidebar {
+  color: var(--chrome-ink);
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.shell--bare.shell--collapsed .sidebar { background: none; border-color: transparent; }
+.shell--bare.shell--peek .sidebar { box-shadow: var(--shadow-lg); }
+.shell--bare .sidebar::before { display: none; }
+
+/* An icon stays where it is as the menu opens around it. */
+.shell--bare .sidebar__brand { justify-content: flex-start; min-height: 58px; padding: 4px 7px 16px; }
+.shell--bare .nav-link { justify-content: flex-start; font-weight: 500; }
+.shell--bare .sidebar .nav-link { padding-left: 15px; }
+.shell--bare.shell--collapsed .nav-link__badge { position: absolute; top: 3px; right: 3px; min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
+.shell--bare .nav-link:hover { color: var(--text); }
+.shell--bare .nav-link:hover .nav-link__icon { color: var(--text); filter: none; transform: none; }
+.shell--bare .nav-link::before { display: none; }
+.shell--bare .nav-link--active { font-weight: 600; }
+.shell--bare .nav-link__pill { background: var(--surface-3); box-shadow: none; }
+.shell--bare .nav-link__pill::before,
+.shell--bare .nav-link__pill::after { display: none; }
+
+.shell--bare .sidebar .sidebar__section,
+.shell--bare .sidebar .sidebar__section--toggle {
+  box-sizing: border-box;
+  height: 34px;
+  min-height: 0;
+  padding: 14px 15px 4px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 16px;
+  text-transform: none;
+}
+.shell--bare .sidebar .sidebar__section::after { display: none; }
+.shell--bare.shell--collapsed .sidebar .sidebar__section { color: transparent; }
+.shell--bare.shell--collapsed .sidebar .sidebar__section > * { opacity: 0; }
+
+.sidebar__tools { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 6px; height: 88px; padding: 0 5px 6px; }
+.sidebar__tools .search-trigger { grid-column: 1 / -1; width: 100%; min-width: 0; height: 38px; padding: 0 10px 0 10px; box-shadow: none; }
+.sidebar__tools .search-trigger__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar__tools .icon-btn { width: 38px; height: 38px; border-color: transparent; background: none; box-shadow: none; }
+.sidebar__tools .icon-btn:hover { background: var(--surface-3); transform: none; }
+.shell--collapsed .sidebar__tools { grid-template-columns: 38px; }
+.shell--collapsed .sidebar__tools .search-trigger { border-color: transparent; background: none; }
+.shell--collapsed .sidebar__tools .search-trigger__keys,
+.shell--collapsed .sidebar__tools > .theme-toggle,
+.shell--collapsed .sidebar__where { display: none; }
+.shell--collapsed .sidebar__tools .search-trigger__label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* Beside the menu: inside it there is no room, and the menu would clip it. */
+.sidebar__tools .bell__panel {
+  position: fixed;
+  top: 100px;
+  right: auto;
+  left: calc(var(--dock-gap) * 2 + var(--sidebar-width));
+  transform-origin: top left;
+}
+.shell--collapsed .sidebar__tools .bell__panel { left: calc(var(--dock-gap) * 2 + var(--sidebar-collapsed)); }
+
+.sidebar__where { margin-top: auto; padding: 14px 8px 4px; }
+.sidebar__where .topbar__org { flex-wrap: wrap; gap: 6px 8px; }
+.sidebar__where .topbar__org strong { font-size: 13.5px; }
+.sidebar__where select { width: 100%; }
+.shell--bare .sidebar__where ~ .sidebar__footer { margin-top: 0; }
+.shell--bare .sidebar__footer::before { background: var(--border); }
+.shell--bare .user-card,
+.shell--bare .account-switch { border-color: var(--border); background: var(--surface-2); box-shadow: none; }
+.shell--bare.shell--collapsed .user-card { border-color: transparent; background: none; }
+.shell--bare .account-switch__select { color-scheme: inherit; }
+.shell--bare .avatar { background: var(--surface-3); box-shadow: none; color: var(--text); }
+
+/* ---------- The page ---------- */
+
+.shell--bare .content { max-width: none; }
+.icon-btn.bare-menu { position: fixed; top: max(10px, env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); z-index: 21; }
+
+@media (max-width: 880px) {
+  .sidebar__tools { position: relative; }
+  .sidebar__tools .bell { position: static; }
+  .sidebar__tools .bell__panel { position: absolute; top: 92px; right: 0; left: 0; width: auto; }
+  .shell--bare .sidebar { box-shadow: var(--shadow-lg); }
+}
+@media (pointer: coarse), (any-pointer: coarse) {
+  .sidebar__tools { height: 98px; }
+  .sidebar__tools .search-trigger { height: 44px; }
+  .sidebar__tools .icon-btn { width: 44px; height: 44px; }
+  .shell--bare .sidebar .sidebar__section--toggle { height: 44px; padding-top: 20px; }
+}

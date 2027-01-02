@@ -2,11 +2,26 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import type { HomeEntry } from '@/api/home'
 import { Transcript } from '@/components/home/Transcript'
-import { homeEntry, operatorEntry } from '@/test/homeFixtures'
+import { agentEntry, homeEntry, operatorEntry, ROOM_AGENTS } from '@/test/homeFixtures'
 
 vi.mock('@/components/home/EntryView', () => ({ EntryView: ({ entry }: { entry: HomeEntry }) => <p>{entry.body}</p> }))
 
 afterEach(() => vi.restoreAllMocks())
+
+describe('answers to one question', () => {
+  it('counts agents, not answers', () => {
+    const [alex, bea] = ROOM_AGENTS
+    if (alex === undefined || bea === undefined) throw new Error('two agents')
+    const asked = operatorEntry('Pause her and show me the messages.', { id: 'a' })
+    const { rerender } = render(
+      <Transcript entries={[asked, agentEntry(alex, 'Paused.', { id: 'b', reply_to_id: 'a' }), agentEntry(alex, 'Messages.', { id: 'c', reply_to_id: 'a' })]} label="Today" />,
+    )
+    expect(screen.queryByText(/agents? answered/)).not.toBeInTheDocument()
+
+    rerender(<Transcript entries={[asked, agentEntry(alex, 'Yes.', { id: 'b', reply_to_id: 'a' }), agentEntry(bea, 'No.', { id: 'c', reply_to_id: 'a' })]} label="Today" />)
+    expect(screen.getByText('2 agents answered')).toBeInTheDocument()
+  })
+})
 
 /** Where the conversation stands when something new is said. */
 describe('following the conversation', () => {

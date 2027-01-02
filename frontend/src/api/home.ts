@@ -1,6 +1,8 @@
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { FRESH } from '@/api/queries'
+import { botFace } from '@/lib/botAvatars'
+import { isGreen } from '@/lib/isGreen'
 
 /**
  * Habitat Home (routes/api/home.php): the room, the day's conversation and
@@ -48,6 +50,20 @@ export type HomeAgentState =
 
 export type HomeActivity = 'typing' | 'reading' | 'reviewing_photo' | 'thinking' | 'learning'
 
+/** How much an agent's line asks of a person; `calm` is nothing to tell. */
+export type HomeLevel = 'urgent' | 'note' | 'working' | 'good' | 'info' | 'calm'
+
+/** The one thing an agent has to say right now. */
+export interface HomeSays {
+  level: HomeLevel
+  text: string
+  /** A little more, for who looks closer. */
+  detail: string | null
+  /** The item that needs a person, when that is what the line is about. */
+  key: string | null
+  deadline_at: string | null
+}
+
 export interface HomeAgent {
   property_id: string
   property_name: string
@@ -60,13 +76,14 @@ export interface HomeAgent {
   avatar_url: string | null
   /** The property's cover photo, small; null when it has none. */
   photo_url: string | null
-  /** The property's own colour key, when one was chosen (`unit-colors`). */
+  /** The colour it has everywhere on Home, settled as the room is read (`withColours`). */
   color: string | null
   state: HomeAgentState
   /** One short plain line for the state: "Writing to Maria G.", "Off". */
   state_label: string
   activity: HomeActivity | null
   since: string | null
+  says: HomeSays
   /** How many items about this property need a person. */
   needs: number
 }
@@ -111,6 +128,10 @@ export interface HomeBrief {
   tone: 'quiet' | 'good' | 'busy' | 'needs_you'
   /** A second, quieter line, when there is one worth having. */
   detail: string | null
+  /** The day in figures; null for somebody who may not see bookings. */
+  glance: { properties: number; arrivals: number; departures: number; staying: number } | null
+  /** "Occupancy this week is 50%, down from 70%", when it slipped enough to say. */
+  slip: string | null
 }
 
 export interface HomeChange {
@@ -380,19 +401,30 @@ export const HOME_KEYS = {
 
 const unwrap = <T>(response: { data: T }): T => response.data
 
-/** For a property nobody gave a colour. */
-const COLOURS = ['#4fa3a5', '#d9a441', '#d2735c', '#7a8fd6', '#8fb04a', '#cf6f93', '#5c9bd1', '#c98a5b', '#b07cc0', '#5aa97a']
+/**
+ * For an agent nobody gave a colour. No red and no orange, which say that
+ * something is wrong, and no green, which Home does not use at all.
+ */
+const COLOURS = ['#f4b928', '#4c7dff', '#a06bff', '#ff7fb0', '#27b4e6', '#c79a6b', '#5a5fd6', '#b4569e', '#7e95b3', '#e58fd8']
+
+/** The colour somebody chose for it: its face's, else its property's. A green one is not used here. */
+function chosenColour(agent: HomeAgent): string | null {
+  const colour = botFace(agent.avatar)?.bg ?? agent.color
+
+  return colour !== null && /^#[0-9a-f]{6}$/i.test(colour) && !isGreen(colour) ? colour : null
+}
 
 /**
- * A colour for each agent without one, handed out in the order the properties
- * were added: neighbours differ, and a new property never recolours an old one.
+ * One colour for each agent, the same everywhere on Home. Handed out in the
+ * order the properties were added where nobody chose one: neighbours differ,
+ * and a new property never recolours an old one.
  */
 function withColours(room: HomeRoom): HomeRoom {
   const order = room.agents.map((agent) => agent.property_id).sort()
 
   return {
     ...room,
-    agents: room.agents.map((agent) => ({ ...agent, color: agent.color ?? COLOURS[order.indexOf(agent.property_id) % COLOURS.length] ?? null })),
+    agents: room.agents.map((agent) => ({ ...agent, color: chosenColour(agent) ?? COLOURS[order.indexOf(agent.property_id) % COLOURS.length] ?? null })),
   }
 }
 

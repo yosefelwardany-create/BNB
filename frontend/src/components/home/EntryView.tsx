@@ -1,13 +1,13 @@
 import { EyeOff } from 'lucide-react'
 import { useState } from 'react'
 import { homeApi, type HomeEntry } from '@/api/home'
-import { AgentAvatar } from '@/components/AgentAvatar'
 import { AgentReply } from '@/components/AgentReply'
 import { BrandMark } from '@/components/BrandMark'
 import { ActionCard } from '@/components/home/ActionCard'
+import { Bot } from '@/components/home/Bot'
 import { EntryBlocks } from '@/components/home/EntryBlocks'
 import { useHomeTools } from '@/components/home/HomeContext'
-import { accentOf, agentsCount, fullNameOf, listed, speaker } from '@/components/home/people'
+import { agentsCount, fullNameOf, listed, speaker } from '@/components/home/people'
 import { messageOf } from '@/components/home/useConversation'
 import { formatClock, formatDay } from '@/lib/datetime'
 
@@ -99,13 +99,14 @@ function Face({ entry }: { entry: HomeEntry }) {
   const agent = agents.find((known) => known.property_id === entry.author.property_id)
 
   return (
-    <span className="home-entry__face" style={{ '--desk-accent': accentOf(agent) } as React.CSSProperties}>
-      <AgentAvatar
-        avatar={agent?.avatar}
-        url={agent?.avatar_url}
-        initial={agent?.initial ?? entry.author.name.charAt(0).toUpperCase()}
-        size={30}
-      />
+    <span className="home-entry__face">
+      {agent === undefined ? (
+        <span className="home-entry__letter" aria-hidden="true">
+          {entry.author.name.charAt(0).toUpperCase()}
+        </span>
+      ) : (
+        <Bot agent={agent} size={34} still />
+      )}
     </span>
   )
 }

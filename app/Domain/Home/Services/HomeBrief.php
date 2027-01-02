@@ -35,9 +35,22 @@ class HomeBrief
 
     /**
      * @param  Collection<int, Attention>  $attention
-     * @return array{sentence: string, tone: string, detail: string|null}
+     * @return array<string, mixed>
      */
     public function say(HomeContext $context, Collection $attention): array
+    {
+        return [
+            ...$this->sentence($context, $attention),
+            'glance' => $context->can('reservations.view') ? ['properties' => $context->properties->count(), ...$this->today($context)] : null,
+            'slip' => $this->slipping($context)['headline'] ?? null,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, Attention>  $attention
+     * @return array{sentence: string, tone: string, detail: string|null}
+     */
+    private function sentence(HomeContext $context, Collection $attention): array
     {
         $urgent = $attention->filter(fn (Attention $item): bool => $item->interrupts())->values();
         $stays = $context->can('reservations.view') ? $this->today($context) : null;
@@ -73,7 +86,7 @@ class HomeBrief
      */
     public function today(HomeContext $context): array
     {
-        $arrivals = $this->stays->arrivals($context);
+        ['arrivals' => $arrivals, 'departures' => $departures, 'staying' => $staying] = $this->stays->today($context);
         $states = $arrivals->countBy(fn (Reservation $stay): string => $this->stays->readiness($stay)['state']);
 
         return [
@@ -81,8 +94,8 @@ class HomeBrief
             'ready' => (int) ($states[HomeStays::READY] ?? 0),
             'not_ready' => (int) ($states[HomeStays::NOT_READY] ?? 0),
             'unknown' => (int) ($states[HomeStays::UNKNOWN] ?? 0),
-            'departures' => $this->stays->departures($context->properties)->count(),
-            'staying' => $this->stays->staying($context->properties)->count(),
+            'departures' => $departures->count(),
+            'staying' => $staying->count(),
         ];
     }
 
@@ -93,6 +106,22 @@ class HomeBrief
      */
     public function slip(HomeContext $context): ?string
     {
+        return $this->slipping($context)['text'] ?? null;
+    }
+
+    /**
+     * Nights lost at each property, when the whole slipped by enough to say so.
+     *
+     * @return array<string, int>
+     */
+    public function lost(HomeContext $context): array
+    {
+        return $this->slipping($context)['lost'] ?? [];
+    }
+
+    /** @return array{text: string, headline: string, lost: array<string, int>}|null */
+    public function slipping(HomeContext $context): ?array
+    {
         if (! $context->can('revenue.view') || $context->properties->isEmpty()) {
             return null;
         }
@@ -102,15 +131,18 @@ class HomeBrief
 
         // Past nights hardly move, and working them out is most of the room's
         // work. Kept for a few minutes, by exactly the properties asked about.
-        return Cache::remember(
-            'home:slip:'.$context->organization->getKey().':'.$context->today->toDateString().':'.sha1(implode(',', $ids)),
+        return $context->once('slip:'.implode(',', $ids), fn (): array => Cache::remember(
+            'home:slip:v2:'.$context->organization->getKey().':'.$context->today->toDateString().':'.sha1(implode(',', $ids)),
             self::SLIP_SECONDS,
-            fn (): string => $this->slipped($context, $ids) ?? '',
-        ) ?: null;
+            fn (): array => $this->slipped($context, $ids) ?? [],
+        )) ?: null;
     }
 
-    /** @param  list<string>  $ids */
-    private function slipped(HomeContext $context, array $ids): ?string
+    /**
+     * @param  list<string>  $ids
+     * @return array{text: string, headline: string, lost: array<string, int>}|null
+     */
+    private function slipped(HomeContext $context, array $ids): ?array
     {
         $to = $context->today->subDay();
         $from = $to->subDays(6);
@@ -131,15 +163,16 @@ class HomeBrief
         $sold = $this->revenue->nightsSoldByProperty($from, $to, $ids);
         $soldBefore = $this->revenue->nightsSoldByProperty($from->subDays(7), $from->subDay(), $ids);
 
-        $lost = $context->properties
-            ->map(fn (Property $property): array => [$property->displayName(), ($soldBefore[$property->getKey()] ?? 0) - ($sold[$property->getKey()] ?? 0)])
-            ->filter(fn (array $one): bool => $one[1] > 0)
-            ->sortByDesc(fn (array $one): int => $one[1])
-            ->map(fn (array $one): string => sprintf('%s (%s fewer)', $one[0], Words::count($one[1], 'night')))
+        $nights = $context->properties
+            ->mapWithKeys(fn (Property $property): array => [(string) $property->getKey() => ($soldBefore[$property->getKey()] ?? 0) - ($sold[$property->getKey()] ?? 0)])
+            ->filter(fn (int $fewer): bool => $fewer > 0)
+            ->sortDesc();
+        $lost = $nights
+            ->map(fn (int $fewer, string $id): string => sprintf('%s (%s fewer)', $context->property($id)?->displayName(), Words::count($fewer, 'night')))
             ->values()
             ->all();
 
-        return sprintf(
+        $text = sprintf(
             'Occupancy slipped %s points: %s%% for %s, against %s%% for %s.%s',
             self::number($points),
             self::number($now['occupancy_rate']),
@@ -148,6 +181,49 @@ class HomeBrief
             Words::period($from->subDays(7), $from->subDay()),
             $lost === [] ? '' : ' It comes from '.Words::list($lost).'.',
         );
+
+        return [
+            'text' => $text,
+            'headline' => sprintf('Occupancy this week is %d%%, down from %d%%', (int) round($now['occupancy_rate']), (int) round($before['occupancy_rate'])),
+            'lost' => $nights->all(),
+        ];
+    }
+
+    /**
+     * Bookings, cancellations and answers at each property since the last visit.
+     *
+     * @return array<string, array<string, int>>
+     */
+    public function news(HomeContext $context, ?HomeDay $last): array
+    {
+        $at = $last?->last_seen_at;
+
+        if ($at === null || $at->lessThan(CarbonImmutable::now()->subDays(7)) || $context->properties->isEmpty()) {
+            return [];
+        }
+
+        return $context->once('news:'.implode(',', $context->ids()), function () use ($context, $at): array {
+            $asked = [];
+
+            if ($context->can('reservations.view')) {
+                $asked['booked'] = Reservation::query()->whereIn('property_id', $context->ids())
+                    ->whereIn('status', [ReservationStatus::Confirmed->value, ReservationStatus::CheckedIn->value])
+                    ->where('booked_at', '>', $at)->where('created_at', '>', $at)->select('property_id');
+                $asked['cancelled'] = Reservation::query()->whereIn('property_id', $context->ids())->where('cancelled_at', '>', $at)->select('property_id');
+            }
+
+            if ($context->can('messages.view')) {
+                $asked['answered'] = Message::query()
+                    ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
+                    ->whereIn('conversations.property_id', $context->ids())
+                    ->where('messages.direction', Message::INBOUND)
+                    ->where('messages.metadata->automatic_reply->status', 'sent')
+                    ->where('messages.updated_at', '>', $at)
+                    ->select('conversations.property_id');
+            }
+
+            return AtOnce::byProperty($asked);
+        });
     }
 
     /**
@@ -187,26 +263,8 @@ class HomeBrief
             }
         }
 
-        $counting = [];
-
-        if ($context->can('reservations.view') && $context->properties->isNotEmpty()) {
-            $counting['booked'] = Reservation::query()->whereIn('property_id', $context->ids())
-                ->whereIn('status', [ReservationStatus::Confirmed->value, ReservationStatus::CheckedIn->value])
-                ->where('booked_at', '>', $at)->where('created_at', '>', $at)->select('id');
-            $counting['cancelled'] = Reservation::query()->whereIn('property_id', $context->ids())->where('cancelled_at', '>', $at)->select('id');
-        }
-
-        if ($context->can('messages.view') && $context->properties->isNotEmpty()) {
-            $counting['answered'] = Message::query()
-                ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
-                ->whereIn('conversations.property_id', $context->ids())
-                ->where('messages.direction', Message::INBOUND)
-                ->where('messages.metadata->automatic_reply->status', 'sent')
-                ->where('messages.updated_at', '>', $at)
-                ->select('messages.id');
-        }
-
-        $count = AtOnce::counts($counting) + ['booked' => 0, 'cancelled' => 0, 'answered' => 0];
+        $news = collect($this->news($context, $last));
+        $count = ['booked' => (int) $news->sum('booked'), 'cancelled' => (int) $news->sum('cancelled'), 'answered' => (int) $news->sum('answered')];
 
         if ($count['booked'] > 0) {
             $add(Words::spelled($count['booked'], 'new booking').' came in', 'good');

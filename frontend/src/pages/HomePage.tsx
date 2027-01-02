@@ -1,32 +1,31 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { CalendarDays, Users } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BellRing, CalendarDays, Users } from 'lucide-react'
 import { homeApi, type HomeAttention, type HomeFocus } from '@/api/home'
 import { useMediaQuery } from '@/components/inbox/guestSidebarState'
 import { AgentPicker } from '@/components/home/AgentPicker'
-import { Alerts, NeedsYouButton, NeedsYouDialog } from '@/components/home/Attention'
-import { Brief, BriefLine, type SinceLastVisit } from '@/components/home/Brief'
+import { Aura } from '@/components/home/Aura'
+import { auraOf } from '@/components/home/auraOf'
+import type { BotActions } from '@/components/home/BotButton'
+import { Bots } from '@/components/home/Bots'
 import { Composer } from '@/components/home/Composer'
-import { DeskButton, type DeskActions } from '@/components/home/DeskButton'
 import { dayName } from '@/components/home/dayName'
 import { DayPicker, EarlierDay } from '@/components/home/EarlierDays'
 import { HomeContext, type HomeTools } from '@/components/home/HomeContext'
-import { accentOf, agentsCount, desksFor, HABITAT } from '@/components/home/people'
-import { Scene } from '@/components/home/Scene'
+import { Lines } from '@/components/home/Lines'
+import { NeedsYou } from '@/components/home/NeedsYou'
+import { Caveats, Opening, Since } from '@/components/home/Opening'
+import { accentOf, agentsCount, HABITAT, inView, lightOf, type SinceLastVisit } from '@/components/home/people'
 import { Starters } from '@/components/home/Starters'
 import { suggestionsFor } from '@/components/home/suggestions'
 import { Transcript } from '@/components/home/Transcript'
 import { useConversation } from '@/components/home/useConversation'
-import { usePutAway } from '@/components/home/usePutAway'
 import { useSize } from '@/components/home/useSize'
-import { moveBetweenDesks } from '@/components/home/web'
+import { useSlide } from '@/components/home/useSlide'
 import { useAuth } from '@/lib/auth'
 import { useLively } from '@/lib/motionLevel'
 
-/** Desks in the room before the rest wait behind "All agents". */
-const DESKS = 10
-const ALERTS = 3
-/** Width a desk takes where they stand in a row, on a phone or wherever the web would not fit round the brief. */
-const IN_A_ROW = 92
+/** Bots over the chat at once; the rest are one press away, under Agents. */
+const MOST_BOTS = 10
 
 /** Away this long, coming back counts as arriving again. */
 const AWAY_MS = 10 * 60_000
@@ -34,13 +33,13 @@ const AWAY_MS = 10 * 60_000
 type Sheet = 'agents' | 'add' | 'needs' | 'days'
 
 /**
- * Habitat Home: the room the team is already working in.
+ * Habitat Home: one conversation, with the agents floating over it.
  *
- * Before anything is said, the agents sit round the brief and the composer on
- * a slow web of light. Once a conversation starts they settle along the edges
- * and the day's words take the middle. Who is being spoken to changes only
- * when the person presses something; pointing at a desk or a notice shows
- * more about it and nothing else.
+ * Before anything is said, the box is in the middle, under how the day stands
+ * and over a line from each agent. Once somebody starts writing it goes down
+ * to the bottom and the page above it is the conversation's. Everything else
+ * waits in a drawer until it is asked for. Who is being spoken to changes only when the person
+ * presses something; pointing at a bot shows its property and nothing else.
  */
 export function HomePage() {
   const { session } = useAuth()
@@ -59,23 +58,22 @@ function Room({ scope }: { scope: string }) {
 
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [earlier, setEarlier] = useState<string | null>(null)
-  const [preview, setPreview] = useState<{ key: string | null; propertyId: string | null } | null>(null)
+  const [looked, setLooked] = useState<string | null>(null)
+  /** Pressed into, or written in: the box belongs at the bottom. */
+  const [writing, setWriting] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
-  const { ref: stage, width, height } = useSize({ width: 1040, height: 700 })
+  const middle = useRef<HTMLDivElement>(null)
+  const { ref: stage, width, height } = useSize({ width: 1240, height: 760 })
   const phone = useMediaQuery('(max-width: 880px)')
   const lively = useLively()
-  const putAway = usePutAway(scope, room?.attention)
-  const since = useSinceLastVisit(talk.room)
+  const { since, dismiss: dismissSince } = useSinceLastVisit(talk.room)
 
   const date = today?.date ?? room?.today ?? null
   const entries = today?.entries ?? []
   const talking = earlier !== null || entries.length > 0 || talk.outgoing !== null
-  // Too narrow or too short for desks to stand clear of the brief.
-  const compact = phone || width < 700 || (!talking && height < 520)
-
-  const urgent = attention.filter((item) => item.severity === 'interrupt' && !putAway.isAway(item.key))
-  const forward = urgent.slice(0, phone ? 1 : ALERTS)
-  const away = compact ? [] : forward.flatMap((item) => item.property_id ?? [])
+  // On a phone the box is under the thumb from the start.
+  const low = phone || talking || writing || talk.text !== ''
+  useSlide(middle, low ? 'low' : 'middle', lively && !phone)
 
   // Ready at once at a desk. On a phone it would throw the keyboard up.
   useEffect(() => {
@@ -83,10 +81,12 @@ function Room({ scope }: { scope: string }) {
     if (document.activeElement === null || document.activeElement === document.body) box.current?.focus()
   }, [])
 
-  // Escape leaves whatever is being looked at; who is spoken to stays.
+  // Escape leaves whatever is being looked at, and an empty box goes back up; who is spoken to stays.
   useEffect(() => {
     const leave = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPreview(null)
+      if (event.key !== 'Escape') return
+      setLooked(null)
+      setWriting(false)
     }
     window.addEventListener('keydown', leave)
 
@@ -94,13 +94,14 @@ function Room({ scope }: { scope: string }) {
   }, [])
 
   const choosing = focus.mode === 'group'
-  const actions: DeskActions = {
+  const speakTo = (id: string) => setFocus({ mode: 'agent', property_ids: [id], record: null })
+  const actions: BotActions = {
     selected: focus.property_ids,
     choosing,
-    onPreview: (propertyId) => setPreview(propertyId === null ? null : { key: null, propertyId }),
+    onPreview: setLooked,
     onPick: (id, several) => {
       if (!several) {
-        setFocus({ mode: 'agent', property_ids: [id], record: null })
+        speakTo(id)
       } else {
         const ids = focus.property_ids
         setFocus({
@@ -114,7 +115,7 @@ function Room({ scope }: { scope: string }) {
 
   const openItem = (item: HomeAttention) => {
     setSheet(null)
-    setPreview(null)
+    setLooked(null)
     setEarlier(null)
     void talk.open(
       item.key,
@@ -140,72 +141,59 @@ function Room({ scope }: { scope: string }) {
     openDay: (date) => setEarlier(date === today?.date ? null : date),
   }
 
-  const spokenTo = agents.find((agent) => agent.property_id === focus.property_ids[0])
-  const looked = agents.find((agent) => agent.property_id === preview?.propertyId)
-  const lit = preview !== null ? looked : focus.mode === 'agent' ? spokenTo : undefined
-  const style = {
-    '--desk-accent': accentOf(lit),
-    // Looking at somebody tints the room, never the box: that would look like a change of who is spoken to.
-    '--spoken-accent': accentOf(focus.mode === 'agent' ? spokenTo : undefined),
-  } as CSSProperties
-
-  const inARow = Math.min(8, Math.max(3, Math.floor((width - 78) / IN_A_ROW)))
-  const desks = desksFor(agents, compact ? inARow : DESKS, focus.property_ids)
-  // What stands in the middle has to stay inside the ring of desks.
-  const folded = phone ? focus.mode !== 'habitat' : width < 960 || height < 640
-  const crowded = folded || focus.mode === 'group' || (since?.changes.length ?? 0) > 0
-  const starters = phone || !crowded ? 5 : height < 640 ? 1 : 2
-  const sides = desks.filter((agent) => !away.includes(agent.property_id))
-  const left = sides.slice(0, Math.ceil(sides.length / 2))
-  const right = sides.slice(left.length)
-  const side = (who: typeof desks, name: string) =>
-    who.length > 0 && (
-      <div className={`home-side home-side--${name}`} role="group" aria-label={`Agents, ${name}`} onKeyDown={moveBetweenDesks}>
-        {who.map((agent, index) => (
-          <DeskButton key={agent.property_id} agent={agent} size={76} tabIndex={index === 0 ? 0 : -1} actions={actions} />
-        ))}
-      </div>
-    )
-
-  const turning =
-    lively && !talking && !compact && talk.text === '' && preview === null && focus.mode === 'habitat' && sheet === null
+  const spokenTo = agents.filter((agent) => focus.property_ids.includes(agent.property_id))
+  // Nobody's colour while it is Habitat that is spoken to.
+  const colours = earlier === null ? focus.property_ids.flatMap((id) => spokenTo.find((agent) => agent.property_id === id)?.color ?? []) : []
+  const shown = inView(agents, phone ? agents.length : MOST_BOTS, focus.property_ids)
+  const speaking = focus.mode === 'habitat' ? agents : spokenTo
+  const urgent = agents.filter((agent) => lightOf(agent) === 'urgent')
+  // Room left for lines once the bots, the headline, the box and the buttons have theirs.
+  const most = Math.min(low ? 6 : 4, Math.max(2, Math.floor((height - (low ? 420 : 560)) / 58)))
 
   return (
     <HomeContext.Provider value={tools}>
+      <Aura colours={colours} />
       <div
         className="home fill-page"
-        style={style}
+        style={{ ...auraOf(colours), ...(colours.length === 1 ? { '--agent': accentOf(spokenTo[0]) } : {}) }}
         data-phase={talking ? 'talk' : 'room'}
-        data-folded={folded ? true : undefined}
-        data-shape={compact ? 'strip' : 'web'}
-        data-tint={lit === undefined ? undefined : preview !== null ? 'preview' : 'focus'}
-        data-alerts={forward.length > 0 ? true : undefined}
+        data-box={low ? 'low' : 'middle'}
+        data-audience={colours.length === 0 ? 'habitat' : colours.length === 1 ? 'agent' : 'group'}
         data-lively={lively ? true : undefined}
       >
         <header className="home-top">
+          <div className="home-top__ways">
+            <button
+              type="button"
+              className="home-quiet"
+              aria-label={attention.length > 0 ? `Needs you (${attention.length})` : 'Needs you'}
+              onClick={() => setSheet('needs')}
+            >
+              <BellRing size={15} aria-hidden /> Needs you
+              {attention.length > 0 && <span className={`home-count${urgent.length > 0 ? ' is-urgent' : ''}`}>{attention.length}</span>}
+            </button>
+            {agents.length > 0 && (
+              <button type="button" className="home-quiet" onClick={() => setSheet('agents')}>
+                <Users size={15} aria-hidden /> Agents
+              </button>
+            )}
+            <button type="button" className="home-quiet" onClick={() => setSheet('days')}>
+              <CalendarDays size={15} aria-hidden /> Earlier days
+            </button>
+          </div>
           <div className="home-top__day">
             <h1>{date === null ? 'Home' : dayName(earlier ?? date)}</h1>
             {room !== undefined && (
-              <span className="home-top__zone">
-                {room.workspace.timezone.split('/').pop()?.replace(/_/g, ' ')} time, {room.workspace.timezone_label}
+              <span>
+                {room.workspace.name}, {room.workspace.timezone.split('/').pop()?.replace(/_/g, ' ')} time
               </span>
             )}
-          </div>
-          {talking && earlier === null && room !== undefined && <BriefLine room={room} since={since} />}
-          <div className="home-top__ways">
-            <button type="button" className="btn btn--sm btn--ghost" onClick={() => setSheet('days')}>
-              <CalendarDays size={15} aria-hidden /> Earlier days
-            </button>
-            {agents.length > 0 && !compact && (
-              <button type="button" className="btn btn--sm btn--ghost" onClick={() => setSheet('agents')}>
-                <Users size={15} aria-hidden /> All agents ({agents.length})
-              </button>
-            )}
-            <NeedsYouButton count={attention.length} urgent={urgent.length > 0} onClick={() => setSheet('needs')} />
           </div>
         </header>
 
         <div className="home-stage" ref={stage}>
+          {shown.length > 0 && <Bots agents={shown} width={width} small={low} looked={looked} actions={actions} />}
+
           <div className="home-centre">
             {earlier !== null ? (
               <EarlierDay date={earlier} onBack={() => setEarlier(null)} />
@@ -214,98 +202,77 @@ function Room({ scope }: { scope: string }) {
                 {talking ? (
                   <Transcript key={today?.date ?? 'today'} entries={entries} outgoing={talk.outgoing} label="Today’s conversation" />
                 ) : (
-                  <Brief room={room} since={since} folded={folded} />
+                  <>
+                    <Opening room={room} agents={agents} focus={focus} />
+                    <div className="home-words">
+                      {speaking.length > 0 && (
+                        <Lines
+                          key={focus.mode}
+                          agents={speaking}
+                          attention={attention.filter((item) =>
+                            focus.mode === 'habitat' ? true : item.property_id !== null && focus.property_ids.includes(item.property_id),
+                          )}
+                          slip={focus.mode === 'habitat' ? (room?.brief.slip ?? null) : null}
+                          most={most}
+                          onAgent={speakTo}
+                          onItem={openItem}
+                        />
+                      )}
+                      {focus.mode === 'habitat' && <Since since={since} agents={agents} timezone={tools.timezone} />}
+                    </div>
+                  </>
                 )}
 
-                {talk.turnedFrom !== null && today !== undefined && (
-                  <p className="home-newday" role="status">
-                    It is now {dayName(today.date)}, a new day. {dayName(talk.turnedFrom)} is under Earlier days, and what you
-                    were typing is still here.{' '}
-                    <button type="button" className="link-button" onClick={talk.dismissTurn}>
-                      Got it
-                    </button>
-                  </p>
-                )}
-                <LoadErrors talk={talk} />
+                <div className="home-say" ref={middle}>
+                  {talk.turnedFrom !== null && today !== undefined && (
+                    <p className="home-newday" role="status">
+                      It is now {dayName(today.date)}, a new day. {dayName(talk.turnedFrom)} is under Earlier days, and what you
+                      were typing is still here.{' '}
+                      <button type="button" className="link-button" onClick={talk.dismissTurn}>
+                        Got it
+                      </button>
+                    </p>
+                  )}
+                  {talking && <Since since={since} agents={agents} timezone={tools.timezone} onDismiss={dismissSince} />}
+                  <LoadErrors talk={talk} />
 
-                <Composer
-                  ref={box}
-                  focus={focus}
-                  agents={agents}
-                  text={talk.text}
-                  sending={talk.outgoing !== null}
-                  unsent={talk.unsent}
-                  onType={talk.type}
-                  onSend={() => void talk.send()}
-                  onFocus={setFocus}
-                  onAddAgents={() => setSheet('add')}
-                  // With desks in view they are pressed one by one; else from the list.
-                  onChoose={() => (compact || talking ? setSheet('add') : setFocus(several(focus)))}
-                />
-
-                {!talking && (
-                  <Starters
-                    key={focus.mode}
-                    words={suggestionsFor(focus, agents, attention)}
-                    limit={starters}
-                    onPick={(words) => {
-                      talk.type(words)
-                      box.current?.focus()
-                    }}
+                  <Composer
+                    ref={box}
+                    focus={focus}
+                    agents={agents}
+                    text={talk.text}
+                    sending={talk.outgoing !== null}
+                    unsent={talk.unsent}
+                    onType={talk.type}
+                    onSend={() => void talk.send()}
+                    onFocus={setFocus}
+                    onStart={() => setWriting(true)}
+                    // The bots are pressed one by one; on a phone, and after that, from the list.
+                    onAddAgents={() => (phone || choosing ? setSheet('add') : setFocus(several(focus)))}
                   />
-                )}
+                  <Caveats room={room} />
+
+                  {/* A start, until somebody has one. On a phone the box never moves, and these stay over it. */}
+                  {!talking && (phone || !low) && (
+                    <Starters
+                      suggestions={suggestionsFor(focus, agents, attention)}
+                      onPick={(words) => {
+                        talk.type(words)
+                        box.current?.focus()
+                      }}
+                    />
+                  )}
+                </div>
               </>
             )}
           </div>
-
-          {compact ? (
-            agents.length > 0 && (
-              <div className="home-strip" role="group" aria-label="Agents" onKeyDown={moveBetweenDesks}>
-                {desks.map((agent) => (
-                  <DeskButton key={agent.property_id} agent={agent} size={64} actions={actions} />
-                ))}
-                <button type="button" className="home-strip__all" onClick={() => setSheet('agents')}>
-                  <Users size={18} aria-hidden />
-                  All agents ({agents.length})
-                </button>
-              </div>
-            )
-          ) : talking ? (
-            <>
-              {side(left, 'left')}
-              {forward.length === 0 && side(right, 'right')}
-            </>
-          ) : (
-            desks.length > 0 && (
-              <Scene agents={desks} width={width} height={height} turning={turning} away={away} actions={actions} />
-            )
-          )}
         </div>
 
-        {forward.length > 0 && (
-          <Alerts
-            items={forward}
-            waiting={urgent.length - forward.length}
-            agents={agents}
-            previewed={preview?.key ?? null}
-            withDesks={!compact}
-            actions={{
-              onPreview: (item) => setPreview(item === null ? null : { key: item.key, propertyId: item.property_id }),
-              onOpen: openItem,
-            }}
-            onPutAway={(key) => {
-              putAway.putAway(key)
-              setPreview(null)
-            }}
-            onAll={() => setSheet('needs')}
-          />
-        )}
-
         <p className="sr-only" aria-live="polite">
-          {forward[0] === undefined ? '' : `Needs you: ${forward[0].title}${forward[0].property_name === null ? '' : `, ${forward[0].property_name}`}`}
+          {urgent.length === 0 ? '' : `${agentsCount(urgent.length)} ${urgent.length === 1 ? 'needs' : 'need'} you now`}
         </p>
 
-        {sheet === 'needs' && <NeedsYouDialog items={attention} onOpen={openItem} onClose={() => setSheet(null)} />}
+        {sheet === 'needs' && <NeedsYou items={attention} agents={agents} onOpen={openItem} onClose={() => setSheet(null)} />}
         {sheet === 'days' && date !== null && (
           <DayPicker
             today={date}
@@ -319,7 +286,8 @@ function Room({ scope }: { scope: string }) {
         )}
         {(sheet === 'agents' || sheet === 'add') && (
           <AgentPicker
-            title={sheet === 'add' ? 'Add agents' : 'All agents'}
+            title={sheet === 'add' ? 'Add agents' : 'Agents'}
+            className="home-drawer"
             description="What you say goes only to the agents you choose."
             agents={agents}
             picked={focus.property_ids}
@@ -329,7 +297,7 @@ function Room({ scope }: { scope: string }) {
             onOne={(id) => {
               setSheet(null)
               setEarlier(null)
-              setFocus({ mode: 'agent', property_ids: [id], record: null })
+              speakTo(id)
             }}
             onDone={(ids) => {
               setSheet(null)
@@ -382,7 +350,7 @@ function LoadErrors({ talk }: { talk: ReturnType<typeof useConversation> }) {
  * nothing to say; what was read on the way in stays until the person has been
  * away long enough to arrive again.
  */
-function useSinceLastVisit(room: ReturnType<typeof useConversation>['room']): SinceLastVisit | null {
+function useSinceLastVisit(room: ReturnType<typeof useConversation>['room']): { since: SinceLastVisit | null; dismiss: () => void } {
   const [arrival, setArrival] = useState({ number: 1, after: 0 })
   const [read, setRead] = useState<{ number: number; since: SinceLastVisit | null }>({ number: 0, since: null })
   const { data, dataUpdatedAt, refetch } = room
@@ -410,5 +378,5 @@ function useSinceLastVisit(room: ReturnType<typeof useConversation>['room']): Si
     return () => document.removeEventListener('visibilitychange', onChange)
   }, [refetch])
 
-  return read.since
+  return { since: read.since, dismiss: () => setRead((current) => ({ ...current, since: null })) }
 }

@@ -270,7 +270,7 @@ management workspace. `GET auth/me` says whether it is the first screen:
 
 | Method and path | What it does |
 |---|---|
-| `GET room` | The agents, what needs somebody, the sentence of the day |
+| `GET room` | The agents and what each `says`, what needs somebody, the day in figures |
 | `POST visit` | Marks the visit and says what changed since the last one |
 | `GET today` | Today's conversation, drafts and focus. Nothing is written by reading |
 | `GET days`, `GET days/{date}` | Earlier days, read-only |
@@ -281,6 +281,12 @@ management workspace. `GET auth/me` says whether it is the first screen:
 | `POST actions` | Prepares a change from a button or switch: a preview, nothing else |
 | `POST actions/{id}/confirm` | Runs it, once |
 | `POST actions/{id}/cancel`, `retry`, `undo`, `elsewhere` | Drops it, retries the failures only, previews setting it back, previews the same rule at other properties |
+
+In `GET room`, every agent has `says`: one line about its own property, with a
+`level` (`urgent`, `note`, `working`, `good`, `info`, `calm`), the `text`, and the
+`key` of the alert it is about, if any. `brief.glance` counts today's arrivals,
+departures and stays, and is null for somebody who may not see bookings;
+`brief.slip` names the figure that fell most against the week before, or is null.
 
 Rules a client can rely on:
 

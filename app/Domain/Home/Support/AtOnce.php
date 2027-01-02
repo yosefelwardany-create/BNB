@@ -25,14 +25,31 @@ final class AtOnce
     }
 
     /**
-     * How many each of these finds.
+     * How many each of these finds at each property. Each query selects only
+     * the property's id.
      *
      * @param  array<string, Builder>  $queries
-     * @return array<string, int>
+     * @return array<string, array<string, int>> property => [key => count]
      */
-    public static function counts(array $queries): array
+    public static function byProperty(array $queries): array
     {
-        return array_map(intval(...), (array) self::ask($queries, '(select count(*) from (%s) as rows_found)'));
+        $all = null;
+
+        foreach ($queries as $key => $query) {
+            $base = $query->toBase();
+            $one = DB::query()->fromRaw('('.$base->toSql().') as rows_found', $base->getBindings())
+                ->selectRaw('? as found_by, property_id, count(*) as found', [$key])
+                ->groupBy('property_id');
+            $all = $all === null ? $one : $all->unionAll($one);
+        }
+
+        $found = [];
+
+        foreach ($all?->get() ?? [] as $row) {
+            $found[(string) $row->property_id][$row->found_by] = (int) $row->found;
+        }
+
+        return $found;
     }
 
     /** @param  array<string, Builder>  $queries */

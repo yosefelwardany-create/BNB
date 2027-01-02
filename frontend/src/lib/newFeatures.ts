@@ -98,6 +98,7 @@ export const NEW_FEATURES = {
   'photo-checks': { label: 'Photo checks', since: '2026-12-28' },
   // Habitat Home
   'habitat-home': { label: 'Habitat Home', since: '2027-01-02' },
+  'menu-folds': { label: 'Folding the menu away on Home', since: '2027-01-02' },
 } satisfies Record<string, NewFeature>
 
 export type NewFeatureKey = keyof typeof NEW_FEATURES

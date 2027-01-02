@@ -12,6 +12,7 @@ import { App } from '@/App'
 import { preloadCommonRoutes, preloadInitialRoute } from '@/routes/pages'
 import '@fontsource-variable/plus-jakarta-sans'
 import '@fontsource-variable/outfit'
+import '@fontsource-variable/geist'
 import '@/styles/app.css'
 
 // Before the first render, so the page never paints in the wrong theme.

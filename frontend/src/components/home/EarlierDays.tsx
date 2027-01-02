@@ -23,7 +23,7 @@ export function DayPicker({
   const count = (amount: number, one: string, many: string) => `${amount} ${amount === 1 ? one : many}`
 
   return (
-    <AgentDialog title="Earlier days" description="Each day is one conversation. Earlier ones can be read, not changed." className="home-days" onClose={onClose}>
+    <AgentDialog title="Earlier days" description="Each day is one conversation. Earlier ones can be read, not changed." className="home-drawer" onClose={onClose}>
       <label className="home-days__date">
         Go to a date
         <input

@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
 import type { HomeAgent } from '@/api/home'
-import { AgentAvatar } from '@/components/AgentAvatar'
 import { AgentDialog } from '@/components/AgentGroups'
-import { accentOf, agentsCount, fullNameOf } from '@/components/home/people'
+import { Bot } from '@/components/home/Bot'
+import { accentOf, agentsCount, byWeight, fullNameOf, lightOf } from '@/components/home/people'
+import { PropertyPhoto } from '@/components/home/PropertyCard'
 import { agentGroupsQuery } from '@/lib/agentGroups'
 
 /** More agents than this and a search box earns its place. */
@@ -19,6 +20,7 @@ const SEARCH_FROM = 9
 export function AgentPicker({
   title,
   description,
+  className = '',
   agents,
   picked = [],
   several: startSeveral,
@@ -29,6 +31,7 @@ export function AgentPicker({
 }: {
   title: string
   description?: string
+  className?: string
   agents: HomeAgent[]
   picked?: string[]
   several: boolean
@@ -53,7 +56,7 @@ export function AgentPicker({
     setChosen((current) => (current.includes(id) ? current.filter((other) => other !== id) : [...current, id]))
 
   return (
-    <AgentDialog title={title} description={description} className="home-picker" onClose={onClose}>
+    <AgentDialog title={title} description={description} className={`home-picker ${className}`} onClose={onClose}>
       {onOne !== undefined && agents.length > 1 && (
         <label className="home-picker__several">
           <input
@@ -84,7 +87,7 @@ export function AgentPicker({
         <p className="small muted">{agents.length === 0 ? 'There are no other agents to choose.' : 'No agent matches that.'}</p>
       ) : (
         <ul className="home-picker__list" aria-label="Agents">
-          {shown.map((agent) => {
+          {byWeight(shown).map((agent) => {
             const on = several && chosen.includes(agent.property_id)
 
             return (
@@ -92,16 +95,17 @@ export function AgentPicker({
                 <button
                   type="button"
                   className={`home-picker__agent${on ? ' is-on' : ''}`}
-                  style={{ '--desk-accent': accentOf(agent) } as React.CSSProperties}
+                  style={{ '--agent': accentOf(agent) } as React.CSSProperties}
                   aria-pressed={several ? on : undefined}
-                  aria-label={`${fullNameOf(agent)}: ${agent.state_label}`}
+                  aria-label={`${fullNameOf(agent)}: ${agent.says.text}`}
                   onClick={() => (several ? toggle(agent.property_id) : onOne?.(agent.property_id))}
                 >
-                  <AgentAvatar avatar={agent.avatar} url={agent.avatar_url} initial={agent.initial} size={34} />
+                  <PropertyPhoto agent={agent} />
+                  <Bot agent={agent} size={34} />
                   <span className="home-picker__who">
                     <strong>{agent.agent_name ?? agent.property_name}</strong>
                     {agent.agent_name !== null && <span>{agent.property_name}</span>}
-                    <span className={`home-desk__state home-desk__state--${agent.state}`}>{agent.state_label}</span>
+                    <span className={`home-picker__says is-${lightOf(agent)}`}>{agent.says.text}</span>
                   </span>
                   {several && (
                     <span className="home-picker__mark" aria-hidden="true">

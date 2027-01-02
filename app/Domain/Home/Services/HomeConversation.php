@@ -359,8 +359,8 @@ class HomeConversation
     // ------------------------------------------------------------------
 
     /**
-     * Open what an agent needs somebody for: its desk comes forward, and the
-     * evidence is in the conversation. Opening it settles nothing.
+     * Open what an agent needs somebody for, with the evidence in the
+     * conversation. Opening it settles nothing.
      *
      * @return Collection<int, HomeEntry>
      */

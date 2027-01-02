@@ -87,7 +87,11 @@ function starts(entry: HomeEntry): boolean {
 }
 
 function answeredBy(turn: HomeEntry[]): string {
-  return agentsCount(turn.filter((entry) => entry.role === 'agent').length)
+  return agentsCount(agentsIn(turn))
+}
+
+function agentsIn(turn: HomeEntry[]): number {
+  return new Set(turn.filter((entry) => entry.role === 'agent').map((entry) => entry.author.property_id)).size
 }
 
 /**
@@ -114,8 +118,8 @@ function inTurns(entries: HomeEntry[]): HomeEntry[][] {
 
   for (const turn of turns) turn.sort((a, b) => Number(b.role === 'habitat') - Number(a.role === 'habitat'))
 
-  // Two notes from Habitat about the same message are two entries, not a set of answers.
-  return turns.flatMap((turn) => (turn.some((entry) => entry.role === 'agent') ? [turn] : turn.map((entry) => [entry])))
+  // Two answers by one agent, or by Habitat, are two entries and not a set.
+  return turns.flatMap((turn) => (agentsIn(turn) > 1 || turn.length === 1 ? [turn] : turn.map((entry) => [entry])))
 }
 
 /** New answers said aloud, politely. What was there when the page opened is not news. */

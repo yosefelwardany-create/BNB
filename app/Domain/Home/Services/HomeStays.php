@@ -77,6 +77,20 @@ class HomeStays
     }
 
     /**
+     * Who comes, leaves and stays today, read once for everything that asks.
+     *
+     * @return array{arrivals: Collection<int, Reservation>, departures: Collection<int, Reservation>, staying: Collection<int, Reservation>}
+     */
+    public function today(HomeContext $context): array
+    {
+        return $context->once('stays:'.implode(',', $context->ids()), fn (): array => [
+            'arrivals' => $this->arrivals($context),
+            'departures' => $this->departures($context->properties),
+            'staying' => $this->staying($context->properties),
+        ]);
+    }
+
+    /**
      * Who is staying tonight.
      *
      * @param  Collection<int, Property>  $properties

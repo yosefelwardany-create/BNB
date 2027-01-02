@@ -20,8 +20,8 @@ use Illuminate\Support\Collection;
 use Throwable;
 
 /**
- * The room: every agent at its desk, in the state its records support, what
- * needs the person, and one sentence about today.
+ * The room: every agent in the state its records support, what needs the
+ * person, and one sentence about today.
  *
  * Each part is read on its own. One that cannot be read is named as such and
  * the rest of the room still opens: "not known" is an answer here, and a guess
@@ -36,6 +36,7 @@ class HomeRoom
         private readonly HomeAttention $attention,
         private readonly HomeActivity $activity,
         private readonly HomeBrief $brief,
+        private readonly HomeLines $lines,
         private readonly AIProviderRegistry $providers,
         private readonly AccessControl $access,
     ) {}
@@ -62,6 +63,11 @@ class HomeRoom
         $activity = $read('What the agents are doing', fn () => $this->activity->for($context), null);
         $offline = $read('Connections', fn () => $this->offline($context), null);
         $known = $attention ?? collect();
+        $lines = $attention === null || $activity === null ? [] : $read(
+            'What the agents say',
+            fn () => $this->lines->for($context, $known, $activity, $offline ?? [], $lastVisit),
+            [],
+        );
 
         return [
             'workspace' => [
@@ -72,13 +78,14 @@ class HomeRoom
             ],
             'today' => $context->today->toDateString(),
             'brief' => $read('Today’s sentence', fn () => $attention === null
-                ? ['sentence' => 'What needs you could not be read just now.', 'tone' => 'busy', 'detail' => null]
-                : $this->brief->say($context, $known), ['sentence' => 'Today could not be worked out just now.', 'tone' => 'busy', 'detail' => null]),
+                ? ['sentence' => 'What needs you could not be read just now.', 'tone' => 'busy', 'detail' => null, 'glance' => null, 'slip' => null]
+                : $this->brief->say($context, $known), ['sentence' => 'Today could not be worked out just now.', 'tone' => 'busy', 'detail' => null, 'glance' => null, 'slip' => null]),
             'agents' => $context->properties->map(fn (Property $property): array => $this->agent(
                 $property,
                 $attention,
                 $activity,
                 $offline,
+                $lines[(string) $property->getKey()] ?? null,
             ))->values()->all(),
             'attention' => $known->map(fn (Attention $item): array => $item->toArray())->values()->all(),
             'since_last_visit' => $attention === null ? null : $read('What changed', fn () => $this->brief->since($context, $known, $lastVisit), null),
@@ -92,9 +99,10 @@ class HomeRoom
      * @param  Collection<int, Attention>|null  $attention
      * @param  Collection<string, array{activity: string, label: string, since: string}>|null  $activity
      * @param  array<string, string>|null  $offline
+     * @param  array<string, mixed>|null  $says
      * @return array<string, mixed>
      */
-    private function agent(Property $property, ?Collection $attention, ?Collection $activity, ?array $offline): array
+    private function agent(Property $property, ?Collection $attention, ?Collection $activity, ?array $offline, ?array $says): array
     {
         $id = (string) $property->getKey();
         $brief = AgentBrief::fromSettings($property->settings);
@@ -126,6 +134,8 @@ class HomeRoom
             'state_label' => $label,
             'activity' => $doing['activity'] ?? null,
             'since' => $urgent !== null ? $urgent->since?->toIso8601String() : ($doing['since'] ?? null),
+            // Its one line for the front of Home. Without it, the state is what is known.
+            'says' => $says ?? ['level' => $urgent === null ? HomeLines::CALM : HomeLines::level($urgent), 'text' => $label, 'detail' => null, 'key' => $urgent?->key(), 'deadline_at' => null],
             'needs' => (int) $mine->sum(fn (Attention $item): int => $item->count),
         ];
     }

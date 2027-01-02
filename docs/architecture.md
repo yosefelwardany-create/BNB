@@ -198,7 +198,11 @@ administration (creating clients, suspending them, platform administrators) is
 a page inside the workspace; there is no separate console any more.
 
 The owner workspace opens on **Habitat Home** (`pages/HomePage.tsx`,
-`app/Domain/Home`): the agents at their desks around one daily conversation.
+`app/Domain/Home`): the agents in a row over one daily conversation, a line from
+each, and the box to answer in, which goes to the bottom once somebody writes.
+The shell draws it `bare` (`components/Shell.tsx`): no top bar, a menu folded to
+its icons (Settings > Display), and a plain palette that is on the document only
+while Home is open (`styles/bare.css`). No other page is styled by it.
 Home holds no business rules. Each thing it can look up or change is a small
 class under `app/Domain/Home/Tools` that calls the service the matching screen
 calls, so a switch flipped in the conversation is the switch on the settings
