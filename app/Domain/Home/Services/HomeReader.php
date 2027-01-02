@@ -99,6 +99,10 @@ class HomeReader
 
             if ($call !== null) {
                 $calls[$call->tool.($call->tool === 'agent_setting' || $call->tool === 'show_setting' ? ':'.($call->arguments['setting'] ?? '') : '')] ??= $call;
+
+                // "Pause Marta and show me her last messages": the guest named
+                // in one half is the guest of the other.
+                $context = $this->following($call, $context);
             }
         }
 
@@ -159,6 +163,15 @@ class HomeReader
         return $inside->isNotEmpty() && $inside->count() < $context->properties->count()
             ? [$context->only($inside), null, true]
             : [$context, null, false];
+    }
+
+    private function following(ToolCall $call, HomeContext $context): HomeContext
+    {
+        $thread = isset($call->arguments['conversation_id']) && $context->record(HomeRecord::CONVERSATION) === null
+            ? $this->threads->find($context, $call->arguments['conversation_id'])
+            : null;
+
+        return $thread === null ? $context : $context->about(new HomeRecord(HomeRecord::CONVERSATION, (string) $thread->getKey(), $thread->displayTitle()));
     }
 
     private function ofRecord(HomeContext $context): ?Property

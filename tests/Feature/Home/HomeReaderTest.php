@@ -236,4 +236,23 @@ class HomeReaderTest extends TestCase
     {
         return array_map(static fn ($call): string => $call->tool, $reading->calls);
     }
+
+    public function test_a_guest_named_in_one_half_is_the_guest_of_the_other(): void
+    {
+        $ines = $this->thread($this->loft, 'Ines Costa', [['guest', 'One'], ['guest', 'Two']]);
+        $this->thread($this->loft, 'Theo Marsh', [['guest', 'Not this one']]);
+
+        foreach (['Pause replies for Ines and show me the last three messages', 'Show me the last messages from Ines and pause her replies'] as $text) {
+            $answers = $this->answers($this->say($text, [$this->loft]));
+            $this->assertCount(2, $answers, $text);
+            $action = collect($answers)->firstWhere('action', '!==', null)['action'];
+            $this->assertSame(['pause_guest_replies', 'Ines Costa'], [$action['tool'], $action['targets'][0]['record_label']], $text);
+            $messages = collect($answers)->flatMap(fn (array $one): array => $one['blocks'])->firstWhere('type', 'messages');
+            $this->assertSame($ines->getKey(), $messages['conversation_id'], $text);
+        }
+
+        // Half a sentence about "replies" with a guest in view is asked about.
+        [$asked] = $this->answers($this->say('Show me the last messages from Ines and pause replies', [$this->loft]));
+        $this->assertSame('Whose replies?', $asked['body']);
+    }
 }

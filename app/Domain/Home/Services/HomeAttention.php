@@ -14,6 +14,8 @@ use App\Domain\Home\Support\AgentNames;
 use App\Domain\Home\Support\Words;
 use App\Domain\Messaging\Models\Conversation;
 use App\Domain\Messaging\Support\AttentionQueue;
+use App\Domain\Operations\Models\PhotoCheck;
+use App\Domain\Operations\Models\PhotoShot;
 use App\Domain\Properties\Models\Property;
 use App\Domain\Reservations\Models\Reservation;
 use App\Domain\Reservations\Models\ReservationAlterationRequest;
@@ -184,7 +186,7 @@ class HomeAttention
                     severity: Attention::INTERRUPT,
                     property: $property,
                     title: HomeStays::checkInWords($arrival).', and the apartment is unchecked',
-                    explanation: HomeStays::guest($arrival).' arrives at '.Words::localTime($arrival->arrivalMoment(), $property).'. '.$readiness['reason'],
+                    explanation: HomeStays::guest($arrival).' arrives at '.Words::localTime($arrival->arrivalMoment(), $property).'. '.$readiness['reason'].$this->rooms($readiness['check']),
                     href: $readiness['check'] === null ? '/turnovers/photo-checks' : '/turnovers/photo-checks?check='.$readiness['check']->getKey(),
                     records: $pairs->map(fn (array $pair): string => $pair[0]->getKey())->values()->all(),
                     count: $pairs->count(),
@@ -192,6 +194,23 @@ class HomeAttention
                 );
             })
             ->values();
+    }
+
+    /** Which rooms hold it up: " The kitchen photo needs another look." */
+    private function rooms(?PhotoCheck $check): string
+    {
+        $rooms = $check === null ? [] : $check->shots()->with('angle')->orderBy('id')->get()
+            // The last photo of each angle is the one that counts.
+            ->keyBy('photo_angle_id')
+            ->filter(fn (PhotoShot $shot): bool => in_array($shot->status, [PhotoShot::FAIL, PhotoShot::RETAKE, PhotoShot::UNCHECKED], true) && $shot->angle !== null)
+            ->map(fn (PhotoShot $shot): string => mb_strtolower($shot->angle->room))
+            ->unique()->values()->all();
+
+        return match (count($rooms)) {
+            0 => '',
+            1 => " The {$rooms[0]} photo needs another look.",
+            default => ' The '.Words::list($rooms, 4).' photos need another look.',
+        };
     }
 
     /** @return Collection<int, Attention> */

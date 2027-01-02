@@ -117,6 +117,7 @@ class HomePhotoChecksTest extends TestCase
         $this->assertSame('unchecked_arrival', $item['kind']);
         $this->assertSame('Check-in in 42 minutes, and the apartment is unchecked', $item['title']);
         $this->assertSame('15:00', $item['deadline_local']);
+        $this->assertStringContainsString('The kitchen photo needs another look.', $item['explanation']);
 
         // And with nothing switched on it is not known, which alarms nobody.
         $this->standard->update(['is_active' => false]);

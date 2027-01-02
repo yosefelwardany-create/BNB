@@ -113,8 +113,8 @@ class WhyUncheckedTool extends Looks
         $cleared = in_array($check->status, PhotoCheck::CLEARS_A_CLEAN, true);
         $reasons = array_values(array_filter([
             ...$wrong,
-            $missing === [] ? null : 'no photo yet of '.Words::list(array_map('lcfirst', $missing), 4),
-            $waiting === [] ? null : 'still being compared: '.Words::list(array_map('lcfirst', $waiting), 4),
+            $missing === [] ? null : 'No photo yet of '.Words::list(array_map('lcfirst', $missing), 4),
+            $waiting === [] ? null : 'Still being compared: '.Words::list(array_map('lcfirst', $waiting), 4),
         ]));
 
         $body = $cleared
@@ -209,7 +209,7 @@ class WhyUncheckedTool extends Looks
     private function because(array $shot): string
     {
         $notes = array_values(array_filter(array_map(
-            static fn (array $finding): ?string => $finding['status'] === 'open' ? trim((string) ($finding['fix'] ?? $finding['note'])) : null,
+            static fn (array $finding): ?string => $finding['status'] === 'open' ? trim((string) ($finding['note'] ?? $finding['fix'])) : null,
             $shot['findings'],
         )));
 

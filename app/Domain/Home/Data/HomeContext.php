@@ -33,6 +33,11 @@ final readonly class HomeContext
         return new self($this->user, $this->organization, $this->scope, $properties->values(), $this->today);
     }
 
+    public function about(HomeRecord $record): self
+    {
+        return new self($this->user, $this->organization, new HomeScope($this->scope->mode, $this->scope->properties, $record), $this->properties, $this->today);
+    }
+
     public function can(string $permission): bool
     {
         return app(AccessControl::class)->allowsAny($this->user, explode('|', $permission), $this->organization);
